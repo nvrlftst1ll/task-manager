@@ -5,8 +5,8 @@
 // ничего платформо-зависимого.
 // ============================================================
 
-/** Статусы задач канбан-доски (жизненный цикл To Do → In Progress → Done). */
-export type TaskStatus = 'todo' | 'in_progress' | 'done';
+/** Цвет столбца канбан-доски (маркер и полоска в заголовке). */
+export type ColumnColor = 'emerald' | 'amber' | 'rose' | 'teal' | 'slate';
 
 /** Приоритет задачи. */
 export type Priority = 'low' | 'medium' | 'high';
@@ -14,7 +14,34 @@ export type Priority = 'low' | 'medium' | 'high';
 /** Режим темы оформления. */
 export type ThemeMode = 'light' | 'dark' | 'system';
 
-/** Задача (доменная модель). Даты — строки ISO 8601 для нативного JSON-сериализации. */
+/** Язык интерфейса (перевод строк словарём src/lib/i18n.ts). */
+export type Language = 'ru' | 'en';
+
+/**
+ * Столбец канбан-доски. Дефолтные три столбца создаёт миграция БД,
+ * пользовательские — репозиторий через columns.create.
+ * createdAt — строка ISO 8601 для нативного JSON-сериализации.
+ */
+export interface BoardColumn {
+  id: string;
+  title: string;
+  /** Порядковый номер на доске (сортировка по возрастанию). */
+  position: number;
+  color: ColumnColor;
+  /**
+   * Семантика «выполнено». True только у дефолтного столбца Done —
+   * задачи в нём не участвуют в уведомлениях о дедлайнах.
+   */
+  isDone: boolean;
+  createdAt: string;
+}
+
+/**
+ * Задача (доменная модель). Даты — строки ISO 8601 для нативного
+ * JSON-сериализации. columnId ссылается на BoardColumn.id.
+ * archived вынесен из доски: архивная задача не участвует в поиске,
+ * фильтрах, счётчиках и уведомлениях о дедлайнах.
+ */
 export interface Task {
   id: string;
   title: string;
@@ -25,17 +52,44 @@ export interface Task {
   priority: Priority;
   /** Теги-метки; хранятся в SQLite как JSON-строка. */
   tags: string[];
-  status: TaskStatus;
+  /** Столбец доски, в котором находится задача. */
+  columnId: string;
+  /**
+   * Владелец задачи — id профиля из lib/auth. 'local' — задачи,
+   * созданные до появления авторизации (бэкфилл миграции).
+   */
+  ownerId: string;
   createdAt: string;
   updatedAt: string;
+  /** Задача убрана с доски в архив (SQLite: archived INTEGER 0/1). */
+  archived: boolean;
+  /** Момент архивации в ISO 8601 либо null, если задача не в архиве. */
+  archivedAt: string | null;
 }
 
-/** Данные формы создания/редактирования без служебных полей. */
-export type TaskInput = Omit<Task, 'id' | 'createdAt' | 'updatedAt'>;
+/**
+ * Данные формы создания/редактирования без служебных полей.
+ * archived/archivedAt сюда не входят: перевод в архив и возврат —
+ * отдельные операции API (archive/restore), а не поля формы.
+ * ownerId также не входит: владельца проставляет уровень API из
+ * аргумента (tasks.create(input, ownerId)), а не форма.
+ */
+export type TaskInput = Omit<
+  Task,
+  'id' | 'createdAt' | 'updatedAt' | 'archived' | 'archivedAt' | 'ownerId'
+>;
+
+/** Данные для создания пользовательского столбца. */
+export interface ColumnInput {
+  title: string;
+  color: ColumnColor;
+}
 
 /** Настройки приложения (персистятся в SQLite, таблица settings). */
 export interface Settings {
   theme: ThemeMode;
+  /** Язык интерфейса: словарь ru/en в src/lib/i18n.ts. */
+  language: Language;
   notificationsEnabled: boolean;
   /** Порог, за который начинают приходить уведомления о дедлайне. */
   deadlineThresholdHours: 1 | 6 | 12 | 24;
@@ -50,48 +104,57 @@ export interface WindowState {
 
 /** Действия меню приложения, приходящие в renderer по IPC. */
 export type MenuAction =
-  | 'new-task'
-  | 'focus-search'
-  | 'open-settings'
-  | 'theme-light'
-  | 'theme-dark';
+  'new-task' | 'focus-search' | 'open-settings' | 'theme-light' | 'theme-dark';
 
 // ------------------------------------------------------------
 // Справочники значений
 // ------------------------------------------------------------
 
-export const STATUSES: readonly TaskStatus[] = ['todo', 'in_progress', 'done'] as const;
+export const COLUMN_COLORS: readonly ColumnColor[] = [
+  'emerald',
+  'amber',
+  'rose',
+  'teal',
+  'slate',
+] as const;
 
-export const STATUS_LABELS: Record<TaskStatus, string> = {
-  todo: 'To Do',
-  in_progress: 'In Progress',
-  done: 'Done',
-};
+/**
+ * Дефолтные столбцы доски. id совпадают со значениями статуса
+ * старой схемы (до динамических столбцов) — это упрощает миграцию:
+ * column_id существующих задач бэкфиллится из колонки status.
+ */
+export interface DefaultColumnDef {
+  id: string;
+  title: string;
+  position: number;
+  color: ColumnColor;
+  isDone: boolean;
+}
+
+export const DEFAULT_COLUMNS: readonly DefaultColumnDef[] = [
+  { id: 'todo', title: 'To Do', position: 0, color: 'slate', isDone: false },
+  { id: 'in_progress', title: 'In Progress', position: 1, color: 'amber', isDone: false },
+  { id: 'done', title: 'Done', position: 2, color: 'emerald', isDone: true },
+] as const;
+
+/** id дефолтных столбцов (для проверки «пользовательских» столбцов). */
+export const DEFAULT_COLUMN_IDS: readonly string[] = DEFAULT_COLUMNS.map((c) => c.id);
 
 export const PRIORITIES: readonly Priority[] = ['low', 'medium', 'high'] as const;
 
-export const PRIORITY_LABELS: Record<Priority, string> = {
-  low: 'Низкий',
-  medium: 'Средний',
-  high: 'Высокий',
-};
+export const LANGUAGES: readonly Language[] = ['ru', 'en'] as const;
 
-export const THEME_LABELS: Record<ThemeMode, string> = {
-  light: 'Светлая',
-  dark: 'Тёмная',
-  system: 'Системная',
-};
+/** Язык интерфейса по умолчанию (до загрузки настроек и для новых баз). */
+export const DEFAULT_LANGUAGE: Language = 'ru';
 
 export const DEADLINE_THRESHOLDS: readonly Settings['deadlineThresholdHours'][] = [
-  1,
-  6,
-  12,
-  24,
+  1, 6, 12, 24,
 ] as const;
 
 /** Значение настроек по умолчанию (используется и main-процессом). */
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
+  language: DEFAULT_LANGUAGE,
   notificationsEnabled: true,
   deadlineThresholdHours: 24,
   onboarded: false,
@@ -110,10 +173,51 @@ export const DEFAULT_SETTINGS: Settings = {
 export interface TaskApi {
   platform: string;
   tasks: {
-    list(): Promise<Task[]>;
-    create(input: TaskInput): Promise<Task>;
+    /** Только НЕархивированные задачи указанного владельца (доска). */
+    list(ownerId: string): Promise<Task[]>;
+    /** Создаёт задачу; ownerId проставляется на уровне API, не в форме. */
+    create(input: TaskInput, ownerId: string): Promise<Task>;
     update(id: string, patch: Partial<TaskInput>): Promise<Task>;
-    remove(id: string): Promise<boolean>;
+    /** Удаляет задачу (только принадлежащую владельцу). */
+    remove(id: string, ownerId: string): Promise<boolean>;
+    /** Архивные задачи владельца, новые сверху (для окна архива). */
+    listArchived(ownerId: string): Promise<Task[]>;
+    /** Убирает задачу владельца с доски в архив (осознанное действие). */
+    archive(id: string, ownerId: string): Promise<Task>;
+    /**
+     * Архивирует все выполненные (в isDone-столбце) неархивированные
+     * задачи владельца; при непустом tag — только задачи с этим тегом
+     * (сравнение тегов без учёта регистра). Возвращает число
+     * заархивированных.
+     */
+    archiveDone(tag: string | undefined, ownerId: string): Promise<number>;
+    /** Возвращает архивную задачу владельца на доску (в её столбец). */
+    restore(id: string, ownerId: string): Promise<Task>;
+    /**
+     * Полное удаление ВСЕХ задач владельца, включая архив
+     * («сброс данных» в настройках). Возвращает число удалённых
+     * задач (0 — удалять было нечего, это не ошибка).
+     */
+    deleteAll(ownerId: string): Promise<number>;
+  };
+  session: {
+    /**
+     * Сообщает main-процессу id активного профиля: наблюдатель
+     * уведомлений о дедлайнах фильтрует задачи по этому владельцу
+     * (IPC-канал 'session:owner'; в localStorage-адаптере — no-op
+     * с запоминанием значения).
+     */
+    setOwner(ownerId: string): Promise<void>;
+  };
+  columns: {
+    list(): Promise<BoardColumn[]>;
+    create(input: ColumnInput): Promise<BoardColumn>;
+    rename(id: string, title: string): Promise<BoardColumn>;
+    /**
+     * Удаляет столбец. Если в нём есть задачи, обязательно передать
+     * moveToColumnId — задачи транзакционно переедут туда.
+     */
+    remove(id: string, moveToColumnId?: string): Promise<void>;
   };
   settings: {
     getAll(): Promise<Settings>;

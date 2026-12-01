@@ -3,7 +3,7 @@
 // Окно создаётся frameless (frame: false) — рамку рисует renderer
 // (компонент TitleBar), а управление окном идёт по IPC.
 // ============================================================
-import { BrowserWindow, ipcMain } from 'electron';
+import { BrowserWindow, ipcMain, shell, type WebContents } from 'electron';
 import path from 'node:path';
 
 let mainWindow: BrowserWindow | null = null;
@@ -12,6 +12,76 @@ let mainWindow: BrowserWindow | null = null;
 export function getMainWindow(): BrowserWindow | null {
   return mainWindow;
 }
+
+// ============================================================
+// [START: Внешние ссылки из Markdown]
+// Ссылки из Markdown-описаний задач (target="_blank") открываются
+// в системном браузере: окно приложения само никогда не уходит
+// на внешний адрес и не порождает дочерних окон. Внешними считаются
+// только http/https-адреса с чужим origin; внутренняя навигация
+// приложения (dev-сервер Vite на localhost:5173 в dev, file://
+// с dist/index.html в prod) не затрагивается — сравнение идёт с
+// текущим адресом webContents.
+// ============================================================
+
+/**
+ * Проверяет, что адрес использует протокол http или https.
+ * @param url адрес перехода/открытия окна
+ */
+function isHttpUrl(url: string): boolean {
+  try {
+    const protocol = new URL(url).protocol;
+    return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Проверяет, что адрес принадлежит текущему origin окна
+ * (сравнение с webContents.getURL: dev — localhost:5173, prod — file://).
+ * @param url адрес перехода
+ * @param contents webContents главного окна
+ */
+function isSameOrigin(url: string, contents: WebContents): boolean {
+  try {
+    return new URL(url).origin === new URL(contents.getURL()).origin;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Вешает на webContents защиту от внешней навигации:
+ * setWindowOpenHandler — все window.open/target=_blank запрещены,
+ * http/https открываются в системном браузере; will-navigate —
+ * уход с origin приложения отменяется, http/https уходят в браузер,
+ * остальные протоколы (file:, javascript: и пр.) просто блокируются.
+ * @param contents webContents главного окна
+ */
+function secureExternalLinks(contents: WebContents): void {
+  // Новых окон не создаём никогда; ссылку уводим в системный браузер
+  contents.setWindowOpenHandler(({ url }) => {
+    if (isHttpUrl(url)) {
+      void shell.openExternal(url);
+    }
+    return { action: 'deny' };
+  });
+
+  contents.on('will-navigate', (event, url) => {
+    // Внутренняя навигация приложения (dev-сервер/локальный файл) — не наша забота
+    if (isSameOrigin(url, contents)) {
+      return;
+    }
+    event.preventDefault();
+    if (isHttpUrl(url)) {
+      void shell.openExternal(url);
+    }
+  });
+}
+// ============================================================
+// [END: Внешние ссылки из Markdown]
+// ============================================================
 
 /**
  * Создаёт главное окно приложения.
@@ -47,6 +117,10 @@ export function createMainWindow(): BrowserWindow {
     // dist-electron/main.js → соседний каталог dist/
     void mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
   }
+
+  // Ссылки из Markdown-описаний открываются в системном браузере,
+  // окно приложения остаётся на месте (см. блок «Внешние ссылки»)
+  secureExternalLinks(mainWindow.webContents);
 
   // Рассылаем состояние окна для иконки «развернуть/восстановить»
   const sendState = () => {

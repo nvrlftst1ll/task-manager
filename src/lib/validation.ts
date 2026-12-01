@@ -1,16 +1,16 @@
 // ============================================================
-// [START: Чистая валидация задач]
+// [START: Чистая валидация задач и столбцов]
 // Модуль изоморфен (без DOM и Node API): используется формами
 // renderer-процесса, main-процессом (server-side проверка IPC)
 // и localStorage-адаптером. Благодаря этому правила валидации
 // едины во всех слоях и покрыты unit-тестами.
 // ============================================================
 import {
+  COLUMN_COLORS,
   PRIORITIES,
-  STATUSES,
+  type ColumnColor,
   type Priority,
   type TaskInput,
-  type TaskStatus,
 } from '../types';
 
 // ------------------------------------------------------------
@@ -21,6 +21,12 @@ export const MAX_TITLE_LENGTH = 200;
 export const MAX_DESCRIPTION_LENGTH = 2000;
 export const MAX_TAGS_COUNT = 10;
 export const MAX_TAG_LENGTH = 24;
+/** Максимальная длина идентификатора столбца (uuid и слаги). */
+export const MAX_COLUMN_ID_LENGTH = 64;
+/** Максимальная длина названия столбца доски. */
+export const MAX_COLUMN_TITLE_LENGTH = 40;
+/** Максимальная длина идентификатора владельца задачи (id профиля). */
+export const MAX_OWNER_ID_LENGTH = 64;
 
 // ------------------------------------------------------------
 // Валидация формы (renderer)
@@ -34,6 +40,8 @@ export interface TaskFormValues {
   deadline: string;
   priority: Priority;
   tags: string[];
+  /** Столбец доски (id из columnsStore). */
+  columnId: string;
 }
 
 /** Ошибки формы: ключ = поле, 'form' = общая ошибка (например, от IPC). */
@@ -41,6 +49,7 @@ export interface FormErrors {
   title?: string;
   deadline?: string;
   tags?: string;
+  columnId?: string;
   form?: string;
 }
 
@@ -76,23 +85,97 @@ export function validateTaskForm(values: TaskFormValues): FormErrors {
     errors.tags = `Не больше ${MAX_TAGS_COUNT} тегов`;
   }
 
+  if (typeof values.columnId !== 'string' || values.columnId.trim() === '') {
+    errors.columnId = 'Укажите столбец';
+  }
+
   return errors;
 }
 
 /**
  * Приводит значения формы к TaskInput для отправки в API.
- * @param values значения полей формы
- * @param status статус (используется при смене статуса через форму)
+ * @param values значения полей формы (columnId внутри values)
  */
-export function toTaskInput(values: TaskFormValues, status?: TaskStatus): TaskInput {
+export function toTaskInput(values: TaskFormValues): TaskInput {
   return {
     title: values.title.trim(),
     description: values.description.trim(),
     deadline: values.deadline === '' ? null : new Date(values.deadline).toISOString(),
     priority: values.priority,
     tags: [...values.tags],
-    status: status ?? 'todo',
+    // пустой columnId невозможен после валидации формы, но дефолт
+    // подстрахует прямой вызов (например, из тестов)
+    columnId: values.columnId.trim() === '' ? 'todo' : values.columnId,
   };
+}
+
+/**
+ * Проверяет идентификатор владельца задачи на границе API:
+ * непустая строка длиной до 64 символов (id профиля или 'local').
+ * @param value сырое значение из IPC/адаптера
+ * @returns проверенный идентификатор
+ * @throws Error с сообщением на русском
+ */
+export function assertOwnerId(value: unknown): string {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new Error('Некорректный владелец задачи');
+  }
+  if (value.length > MAX_OWNER_ID_LENGTH) {
+    throw new Error(`Идентификатор владельца: не больше ${MAX_OWNER_ID_LENGTH} символов`);
+  }
+  return value;
+}
+
+// ------------------------------------------------------------
+// Валидация столбцов (общая для репозитория и формы)
+// ------------------------------------------------------------
+
+/**
+ * Проверяет заголовок столбца доски: непустой, 1..40 символов
+ * после обрезки пробелов.
+ * @param title сырое значение заголовка
+ * @returns сообщение об ошибке либо null, если заголовок корректен
+ */
+export function validateColumnTitle(title: string): string | null {
+  const trimmed = title.trim();
+  if (trimmed.length === 0) {
+    return 'Укажите название столбца';
+  }
+  if (trimmed.length > MAX_COLUMN_TITLE_LENGTH) {
+    return `Название: не больше ${MAX_COLUMN_TITLE_LENGTH} символов`;
+  }
+  return null;
+}
+
+/**
+ * Нормализует цвет столбца: невалидное значение молча
+ * превращается в 'slate' (как требует контракт репозитория).
+ * @param color сырое значение цвета
+ * @returns один из допустимых ColumnColor
+ */
+export function normalizeColumnColor(color: unknown): ColumnColor {
+  return (COLUMN_COLORS as readonly string[]).includes(color as string)
+    ? (color as ColumnColor)
+    : 'slate';
+}
+
+/**
+ * Проверяет, что заголовок уникален на доске без учёта регистра
+ * (сравнение со всеми столбцами, кроме исключаемого).
+ * @param title проверяемый заголовок (уже обрезанный)
+ * @param columns текущие столбцы доски
+ * @param excludeId id столбца, который не участвует в сравнении
+ * @returns true, если дубликата нет
+ */
+export function isColumnTitleUnique(
+  title: string,
+  columns: ReadonlyArray<{ id: string; title: string }>,
+  excludeId?: string,
+): boolean {
+  const key = title.trim().toLowerCase();
+  return !columns.some(
+    (column) => column.id !== excludeId && column.title.trim().toLowerCase() === key,
+  );
 }
 
 // ------------------------------------------------------------
@@ -105,6 +188,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /**
  * Строгая проверка входных данных задачи на границе API.
+ * Существование столбца с таким columnId здесь НЕ проверяется —
+ * это делает репозиторий/адаптер, у которого есть список столбцов.
  * @param input произвольное значение, пришедшее по IPC/из адаптера
  * @returns проверенный TaskInput
  * @throws Error с человекочитаемым сообщением на русском
@@ -114,7 +199,7 @@ export function assertTaskInput(input: unknown): TaskInput {
     throw new Error('Некорректные данные задачи');
   }
 
-  const { title, description, deadline, priority, tags, status } = input;
+  const { title, description, deadline, priority, tags, columnId } = input;
 
   if (typeof title !== 'string' || title.trim().length === 0) {
     throw new Error('Укажите название задачи');
@@ -138,8 +223,13 @@ export function assertTaskInput(input: unknown): TaskInput {
     throw new Error('Некорректный приоритет');
   }
 
-  if (status !== undefined && !STATUSES.includes(status as TaskStatus)) {
-    throw new Error('Некорректный статус');
+  if (columnId !== undefined) {
+    if (typeof columnId !== 'string' || columnId.trim().length === 0) {
+      throw new Error('Некорректный столбец');
+    }
+    if (columnId.trim().length > MAX_COLUMN_ID_LENGTH) {
+      throw new Error(`Идентификатор столбца: не больше ${MAX_COLUMN_ID_LENGTH} символов`);
+    }
   }
 
   let normalizedTags: string[] = [];
@@ -162,7 +252,7 @@ export function assertTaskInput(input: unknown): TaskInput {
         : new Date(deadline as string).toISOString(),
     priority: (priority as Priority) ?? 'medium',
     tags: normalizedTags,
-    status: (status as TaskStatus) ?? 'todo',
+    columnId: (columnId as string) ?? 'todo',
   };
 }
 

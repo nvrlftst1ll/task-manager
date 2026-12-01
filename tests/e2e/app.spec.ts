@@ -5,21 +5,62 @@
 // и НА CI (GitHub Actions, job e2e): приложение стартует в
 // виртуальном дисплее xvfb, при этом CI=true добавляет флаги
 // --no-sandbox / --disable-gpu (без них headless-запуск падает).
-// Покрытие: запуск, онбординг, создание задачи, поиск.
-// Drag & drop проверяется вручную (см. readme, раздел «Тесты»).
+// Покрытие: запуск, авторизация, онбординг, создание задачи, FAB,
+// поиск, создание столбца, настройки (шестерёнка + смена темы),
+// выход из профиля. Drag & drop
+// проверяется вручную (см. readme, раздел «Тесты»). Локально этот
+// файл НЕ запускается — держим код логически корректным под
+// текущую структуру доски.
 // ============================================================
 import { test, expect } from '@playwright/test';
 import { _electron as electron } from 'playwright';
-import type { ElectronApplication } from 'playwright';
+import type { ElectronApplication, Page } from 'playwright';
 
 // На CI Electron работает в xvfb: сандбокс и GPU недоступны
-const CI_ARGS = process.env.CI
-  ? ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage']
-  : [];
+const CI_ARGS = process.env.CI ? ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'] : [];
 
 /** Единая точка запуска приложения для всех тестов. */
 async function launchApp(): Promise<ElectronApplication> {
   return electron.launch({ args: ['.', ...CI_ARGS] });
+}
+
+/**
+ * Проходит локальную авторизацию и онбординг. Идемпотентен: если сессия
+ * уже восстановлена из userData (повторный прогон в том же окружении),
+ * регистрация пропускается; если онбординг для профиля уже пройден
+ * (или профиль унаследовал глобальный флаг), модалка не трогается.
+ * @param window первое окно приложения
+ * @returns почта зарегистрированного профиля либо null, если сессия
+ *          была восстановлена (почта профиля прогону неизвестна)
+ */
+async function signInAndOnboard(window: Page): Promise<string | null> {
+  // Экран входа показывается только без активной сессии
+  const emailField = window.getByPlaceholder('например, anna@example.com');
+  if (await emailField.isVisible({ timeout: 3000 }).catch(() => false)) {
+    // Регистрация: уникальная почта на каждый прогон
+    await window.getByRole('tab', { name: 'Регистрация' }).click();
+    const email = `user-${Date.now()}-${Math.random().toString(16).slice(2, 6)}@test.local`;
+    await emailField.fill(email);
+    await window.getByPlaceholder('Не меньше 6 символов').fill('e2e-password');
+    await window.getByPlaceholder('Повторите пароль').fill('e2e-password');
+    await window.getByRole('button', { name: 'Создать профиль' }).click();
+
+    // Профиль активирован — карточка входа уходит из DOM
+    await expect(window.locator('.auth-card')).toHaveCount(0, { timeout: 5000 });
+    await completeOnboarding(window);
+    return email;
+  }
+
+  await completeOnboarding(window);
+  return null;
+}
+
+/** Прогоняет онбординг, если модалка показывается для профиля. */
+async function completeOnboarding(window: Page): Promise<void> {
+  const startButton = window.getByRole('button', { name: 'Начать работу' });
+  if (await startButton.isVisible({ timeout: 3000 }).catch(() => false)) {
+    await startButton.click();
+  }
 }
 
 test('приложение запускается и показывает кастомный title bar', async () => {
@@ -32,16 +73,26 @@ test('приложение запускается и показывает кас
   await app.close();
 });
 
+test('регистрация нового профиля с уникальной почтой открывает доску', async () => {
+  const app = await launchApp();
+  const window = await app.firstWindow();
+  await window.waitForLoadState('domcontentloaded');
+
+  await signInAndOnboard(window);
+
+  // Профиль вошёл: чип профиля в шапке, доска (пустое состояние) на месте
+  await expect(window.locator('.titlebar__profile')).toBeVisible({ timeout: 5000 });
+  await expect(window.locator('.auth-card')).toHaveCount(0);
+
+  await app.close();
+});
+
 test('онбординг (первый запуск) → создание задачи → карточка в To Do', async () => {
   const app = await launchApp();
   const window = await app.firstWindow();
   await window.waitForLoadState('domcontentloaded');
 
-  // Онбординг показывается только при первом запуске (чистый userData)
-  const startButton = window.getByRole('button', { name: 'Начать работу' });
-  if (await startButton.isVisible({ timeout: 3000 }).catch(() => false)) {
-    await startButton.click();
-  }
+  await signInAndOnboard(window);
 
   // Пустое состояние → кнопка создания
   const newTaskButton = window.getByRole('button', { name: 'Новая задача', exact: true });
@@ -56,9 +107,38 @@ test('онбординг (первый запуск) → создание зад
   await window.getByPlaceholder('Что нужно сделать?').fill(uniqueTitle);
   await window.getByRole('button', { name: 'Создать задачу' }).click();
 
-  // Карточка появилась в колонке To Do
-  const todoColumn = window.locator('.board-col--todo');
+  // Карточка появилась в столбце To Do (data-column-id вместо классов статуса)
+  const todoColumn = window.locator("[data-column-id='todo']");
   await expect(todoColumn.getByText(uniqueTitle)).toBeVisible({ timeout: 5000 });
+
+  await app.close();
+});
+
+test('FAB открывает форму создания задачи', async () => {
+  const app = await launchApp();
+  const window = await app.firstWindow();
+  await window.waitForLoadState('domcontentloaded');
+
+  await signInAndOnboard(window);
+
+  // После онбординга FAB виден в правом нижнем углу — в том числе
+  // на пустой доске (кнопка empty-state «Новая задача» — отдельный
+  // сценарий, она остаётся на месте)
+  const fab = window.getByRole('button', { name: 'Создать задачу', exact: true });
+  await expect(fab).toBeVisible({ timeout: 5000 });
+
+  // Клик по FAB открывает модальную форму (тот же селектор поля,
+  // что и в тестах через Ctrl+N). Локатор вычисляем ДО открытия
+  // формы: у кнопки отправки формы то же доступное имя
+  // «Создать задачу» — после открытия появился бы неоднозначный матч
+  await fab.click();
+  await expect(window.getByPlaceholder('Что нужно сделать?')).toBeVisible({ timeout: 5000 });
+
+  // Форму закрываем — FAB остаётся на доске: модалка лишь
+  // перекрывала его оверлеем, а не размонтировала
+  await window.keyboard.press('Escape');
+  await expect(window.getByPlaceholder('Что нужно сделать?')).toHaveCount(0);
+  await expect(fab).toBeVisible({ timeout: 5000 });
 
   await app.close();
 });
@@ -67,6 +147,8 @@ test('поиск фильтрует доску', async () => {
   const app = await launchApp();
   const window = await app.firstWindow();
   await window.waitForLoadState('domcontentloaded');
+
+  await signInAndOnboard(window);
 
   const uniqueTitle = `E2E-поиск-${Date.now()}`;
   await window.keyboard.press('Control+n');
@@ -78,6 +160,163 @@ test('поиск фильтрует доску', async () => {
   await window.keyboard.press('Control+f');
   await window.getByPlaceholder(/Поиск по названию/).fill(uniqueTitle);
   await expect(window.locator('.task-card')).toHaveCount(1, { timeout: 5000 });
+
+  await app.close();
+});
+
+test('создание пользовательского столбца через плитку «Добавить столбец»', async () => {
+  const app = await launchApp();
+  const window = await app.firstWindow();
+  await window.waitForLoadState('domcontentloaded');
+
+  await signInAndOnboard(window);
+
+  // Если задач нет — создаём одну, чтобы доска с плиткой была видна
+  const newTaskButton = window.getByRole('button', { name: 'Новая задача', exact: true });
+  if (await newTaskButton.isVisible({ timeout: 3000 }).catch(() => false)) {
+    await newTaskButton.click();
+    await window.getByPlaceholder('Что нужно сделать?').fill(`E2E-столбец-${Date.now()}`);
+    await window.getByRole('button', { name: 'Создать задачу' }).click();
+    await expect(window.locator('.task-card').first()).toBeVisible({ timeout: 5000 });
+  }
+
+  const uniqueColumn = `E2E-столбец-${Date.now()}`;
+  await window.locator('.board-add').click();
+  await window.getByPlaceholder('Например: Ревью').fill(uniqueColumn);
+  await window.getByRole('button', { name: 'Создать', exact: true }).click();
+
+  // Новый столбец появился в конце доски с уникальным названием
+  const createdColumn = window.locator('.board-col', { hasText: uniqueColumn });
+  await expect(createdColumn).toBeVisible({ timeout: 5000 });
+  await expect(createdColumn.locator('.board-col__empty')).toBeVisible();
+
+  await app.close();
+});
+
+test('архивация выполненной задачи и возврат из архива', async () => {
+  const app = await launchApp();
+  const window = await app.firstWindow();
+  await window.waitForLoadState('domcontentloaded');
+
+  await signInAndOnboard(window);
+
+  // Создаём задачу, открываем детали и переносим в столбец Done
+  const uniqueTitle = `E2E-архив-${Date.now()}`;
+  await window.keyboard.press('Control+n');
+  await window.getByPlaceholder('Что нужно сделать?').fill(uniqueTitle);
+  await window.getByRole('button', { name: 'Создать задачу' }).click();
+  await expect(window.locator('.task-card', { hasText: uniqueTitle })).toBeVisible({
+    timeout: 5000,
+  });
+
+  await window.locator('.task-card', { hasText: uniqueTitle }).first().click();
+  await window.getByLabel('Столбец задачи').selectOption('done');
+  // Задача выполнена (в isDone-столбце) → в деталях появляется «В архив»
+  await window.getByRole('button', { name: 'В архив', exact: true }).click();
+
+  // Задача ушла с доски
+  await expect(window.locator('.task-card', { hasText: uniqueTitle })).toHaveCount(0, {
+    timeout: 5000,
+  });
+
+  // Открываем архив: задача в списке (без тегов — группа «Без тегов»)
+  await window.getByRole('button', { name: 'Архив' }).click();
+  const archivedRow = window.locator('.archive__row', { hasText: uniqueTitle });
+  await expect(archivedRow).toBeVisible({ timeout: 5000 });
+
+  // Возвращаем задачу на доску — она появляется в столбце Done
+  await archivedRow.getByRole('button', { name: /^Вернуть задачу/ }).click();
+  await expect(window.locator("[data-column-id='done']").getByText(uniqueTitle)).toBeVisible({
+    timeout: 5000,
+  });
+
+  // Закрываем окно архива
+  await window.getByRole('button', { name: 'Закрыть', exact: true }).click();
+
+  await app.close();
+});
+
+test('markdown-описание рендерится в деталях как разметка, а не сырой текст', async () => {
+  const app = await launchApp();
+  const window = await app.firstWindow();
+  await window.waitForLoadState('domcontentloaded');
+
+  await signInAndOnboard(window);
+
+  // Создаём задачу с Markdown-описанием
+  const uniqueTitle = `E2E-markdown-${Date.now()}`;
+  await window.keyboard.press('Control+n');
+  await window.getByPlaceholder('Что нужно сделать?').fill(uniqueTitle);
+  await window.getByPlaceholder('Детали, ссылки, критерии готовности…').fill('**жирный** и `код`');
+  await window.getByRole('button', { name: 'Создать задачу' }).click();
+
+  // Открываем детали по клику на карточку
+  await window.locator('.task-card', { hasText: uniqueTitle }).first().click();
+
+  // Разметка отрендерена элементами: strong и инлайн-код,
+  // сырых символов ** и ` в деталях нет
+  const descBlock = window.locator('.detail__desc');
+  await expect(descBlock.locator('strong')).toHaveText('жирный');
+  await expect(descBlock.locator('.markdown__code')).toHaveText('код');
+  await expect(descBlock).not.toContainText('**');
+
+  await app.close();
+});
+
+test('шестерёнка открывает модал настроек, смена темы применяется сразу', async () => {
+  const app = await launchApp();
+  const window = await app.firstWindow();
+  await window.waitForLoadState('domcontentloaded');
+
+  await signInAndOnboard(window);
+
+  // Шестерёнка в title bar открывает модальное окно настроек
+  // (доступное имя кнопки — «Настройки», как и заголовок модала)
+  await window.getByRole('button', { name: 'Настройки' }).click();
+  const dialog = window.getByRole('dialog', { name: 'Настройки' });
+  await expect(dialog).toBeVisible({ timeout: 5000 });
+
+  // Радио-карточка «Тёмная» применяется немедленно: data-theme на <html>
+  await dialog.getByRole('radio', { name: 'Тёмная' }).click();
+  await expect(window.locator('html')).toHaveAttribute('data-theme', 'dark');
+
+  // Возврат к системной теме; закрытие модала по Esc
+  await dialog.getByRole('radio', { name: 'Системная' }).click();
+  await window.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0, { timeout: 5000 });
+
+  await app.close();
+});
+
+test('выход из профиля возвращает на экран входа', async () => {
+  const app = await launchApp();
+  const window = await app.firstWindow();
+  await window.waitForLoadState('domcontentloaded');
+
+  const email = await signInAndOnboard(window);
+
+  // Чип профиля открывает дропдаун с данными профиля
+  await expect(window.locator('.titlebar__profile')).toBeVisible({ timeout: 5000 });
+  await window.locator('.titlebar__profile').click();
+  await expect(window.locator('.titlebar__profile-dropdown')).toBeVisible();
+
+  // «Выйти» закрывает сессию — приложение возвращается к экрану входа
+  await window.getByRole('menuitem', { name: 'Выйти' }).click();
+  await expect(window.locator('.auth-card')).toBeVisible({ timeout: 5000 });
+  // чип профиля скрыт, FAB на экране входа нет
+  await expect(window.locator('.titlebar__profile')).toHaveCount(0);
+  await expect(window.getByRole('button', { name: 'Создать задачу', exact: true })).toHaveCount(0);
+
+  // Повторный вход тем же профилем снова открывает доску (когда профиль
+  // создан этим прогоном; при восстановленной сессии почта неизвестна —
+  // этот шаг пропускается)
+  if (email !== null) {
+    await window.getByPlaceholder('например, anna@example.com').fill(email);
+    await window.getByPlaceholder('Не меньше 6 символов').fill('e2e-password');
+    await window.getByRole('button', { name: 'Войти' }).click();
+    await expect(window.locator('.auth-card')).toHaveCount(0, { timeout: 5000 });
+    await expect(window.locator('.titlebar__profile')).toBeVisible({ timeout: 5000 });
+  }
 
   await app.close();
 });

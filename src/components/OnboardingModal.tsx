@@ -1,26 +1,42 @@
 // ============================================================
 // [START: Онбординг — приветствие при первом запуске]
-// Показывается, пока в настройках onboarded === false (флаг
-// хранится в SQLite, поэтому онбординг бывает ровно один раз).
+// Показывается, пока для ТЕКУЩЕГО профиля не пройден онбординг
+// (флаг tm:onboarded:<profileId> в localStorage). Глобальный флаг
+// settings.onboarded остаётся в модели настроек для совместимости
+// со старыми версиями: если он поднят, App помечает новый профиль
+// онбордингнутым автоматически (миграция при активации профиля).
 // ============================================================
 import { useEffect, useState } from 'react';
+import { useTranslation, type TranslationKey } from '../lib/i18n';
 import { useSettingsStore } from '../store/settingsStore';
+import { useSessionStore } from '../store/sessionStore';
 import { useUiStore } from '../store/uiStore';
 import { Modal } from './Modal';
 import { IconCheck, IconMonitor, IconMoon, IconSun } from './icons';
 import type { ThemeMode } from '../types';
 
-const HOTKEYS: ReadonlyArray<[string, string]> = [
-  ['Ctrl+N', 'новая задача'],
-  ['Ctrl+F', 'поиск задач'],
-  ['Ctrl+,', 'настройки'],
-  ['Space / стрелки', 'перетаскивание карточки с клавиатуры'],
+/** Клавиши с переводом комбо: у Space-комбо есть русский вариант. */
+const COMBO_SPACE_ARROWS: TranslationKey = 'onboarding.comboSpaceArrows';
+
+/** Описание: пара «клавиши → ключ перевода» (клавиши тоже переводятся). */
+const HOTKEYS: ReadonlyArray<[string | TranslationKey, TranslationKey]> = [
+  ['Ctrl+N', 'onboarding.hotkeyNewTask'],
+  ['Ctrl+F', 'onboarding.hotkeySearch'],
+  ['Ctrl+,', 'onboarding.hotkeySettings'],
+  [COMBO_SPACE_ARROWS, 'onboarding.hotkeyDrag'],
 ];
 
 export function OnboardingModal() {
   const { settings, loaded, update } = useSettingsStore();
+  const { t } = useTranslation();
   const showToast = useUiStore((s) => s.showToast);
-  const open = loaded && !settings.onboarded;
+  // Онбординг привязан к профилю, а не к глобальным настройкам;
+  // ждём загрузки настроек, чтобы выбор темы стартовал с актуального
+  // значения (как и раньше)
+  const profile = useSessionStore((s) => s.profile);
+  const profileOnboarded = useSessionStore((s) => s.onboarded);
+  const completeOnboarding = useSessionStore((s) => s.completeOnboarding);
+  const open = loaded && profile !== null && !profileOnboarded;
   const [theme, setTheme] = useState<ThemeMode>(settings.theme);
 
   // Если настройки догружаются после монтирования — подтягиваем тему
@@ -29,27 +45,26 @@ export function OnboardingModal() {
   }, [open, settings.theme]);
 
   const finish = async () => {
+    // Профильный флаг — источник истины для UI; глобальный settings.onboarded
+    // сохраняется для совместимости и миграции новых профилей
+    completeOnboarding();
     await update({ onboarded: true, theme });
-    showToast('Добро пожаловать в Task Manager');
+    showToast(t('toast.welcome'));
   };
 
   const themeOptions: ReadonlyArray<{ mode: ThemeMode; label: string; icon: JSX.Element }> = [
-    { mode: 'light', label: 'Светлая', icon: <IconSun size={20} /> },
-    { mode: 'dark', label: 'Тёмная', icon: <IconMoon size={20} /> },
-    { mode: 'system', label: 'Как в системе', icon: <IconMonitor size={20} /> },
+    { mode: 'light', label: t('theme.light'), icon: <IconSun size={20} /> },
+    { mode: 'dark', label: t('theme.dark'), icon: <IconMoon size={20} /> },
+    { mode: 'system', label: t('theme.system'), icon: <IconMonitor size={20} /> },
   ];
 
   return (
-    <Modal open={open} title="Добро пожаловать в Task Manager" onClose={() => undefined} dismissible={false}>
+    <Modal open={open} title={t('onboarding.title')} onClose={() => undefined} dismissible={false}>
       <div className="onboarding">
-        <p className="onboarding__text">
-          Канбан-доска для задач: создавайте карточки, перетаскивайте их между колонками
-          To&nbsp;Do, In&nbsp;Progress и Done, следите за дедлайнами — приложение напомнит
-          о приближающихся системным уведомлением.
-        </p>
+        <p className="onboarding__text">{t('onboarding.text')}</p>
 
         <div className="onboarding__section">
-          <span className="field__label">Выберите тему оформления</span>
+          <span className="field__label">{t('onboarding.themeLabel')}</span>
           <div className="theme-cards">
             {themeOptions.map((option) => (
               <button
@@ -68,12 +83,12 @@ export function OnboardingModal() {
         </div>
 
         <div className="onboarding__section">
-          <span className="field__label">Горячие клавиши</span>
+          <span className="field__label">{t('onboarding.hotkeys')}</span>
           <ul className="onboarding__hotkeys">
-            {HOTKEYS.map(([keys, description]) => (
-              <li key={keys}>
-                <kbd>{keys}</kbd>
-                <span>{description}</span>
+            {HOTKEYS.map(([keys, descriptionKey]) => (
+              <li key={String(keys)}>
+                <kbd>{typeof keys === 'string' ? keys : t(keys)}</kbd>
+                <span>{t(descriptionKey)}</span>
               </li>
             ))}
           </ul>
@@ -81,7 +96,7 @@ export function OnboardingModal() {
 
         <footer className="modal__foot">
           <button type="button" className="btn btn--primary" onClick={() => void finish()}>
-            Начать работу
+            {t('onboarding.start')}
           </button>
         </footer>
       </div>

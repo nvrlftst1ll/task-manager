@@ -3,15 +3,15 @@
 // Чистые функции без побочных эффектов — покрыты unit-тестами
 // (в том числе параметризованными прогонами на граничных датах).
 // ============================================================
-import type { Priority, Task, TaskStatus } from '../types';
+import type { Priority, Task } from '../types';
 
 /** Фильтр по дате дедлайна. */
 export type DateFilter = 'all' | 'today' | 'week' | 'overdue';
 
-/** Полный набор фильтров панели поиска. */
+/** Полный набор фильтров панели поиска. Столбец — id из columnsStore либо null. */
 export interface TaskFilters {
   search: string;
-  status: 'all' | TaskStatus;
+  columnId: string | null;
   priority: 'all' | Priority;
   tag: 'all' | string;
   date: DateFilter;
@@ -19,7 +19,7 @@ export interface TaskFilters {
 
 export const DEFAULT_FILTERS: TaskFilters = {
   search: '',
-  status: 'all',
+  columnId: null,
   priority: 'all',
   tag: 'all',
   date: 'all',
@@ -32,7 +32,7 @@ export const DEFAULT_FILTERS: TaskFilters = {
 export function hasActiveFilters(filters: TaskFilters): boolean {
   return (
     filters.search.trim() !== '' ||
-    filters.status !== 'all' ||
+    filters.columnId !== null ||
     filters.priority !== 'all' ||
     filters.tag !== 'all' ||
     filters.date !== 'all'
@@ -58,7 +58,7 @@ export function filterTasks(tasks: Task[], filters: TaskFilters): Task[] {
   const query = filters.search.trim().toLowerCase();
 
   return tasks.filter((task) => {
-    if (filters.status !== 'all' && task.status !== filters.status) return false;
+    if (filters.columnId !== null && task.columnId !== filters.columnId) return false;
     if (filters.priority !== 'all' && task.priority !== filters.priority) return false;
     if (filters.tag !== 'all' && !task.tags.includes(filters.tag)) return false;
 

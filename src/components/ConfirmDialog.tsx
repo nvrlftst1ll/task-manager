@@ -2,6 +2,7 @@
 // [START: Диалог подтверждения удаления]
 // ============================================================
 import { useState } from 'react';
+import { useTranslation } from '../lib/i18n';
 import { useTasksStore } from '../store/tasksStore';
 import { useUiStore } from '../store/uiStore';
 import { Modal } from './Modal';
@@ -13,16 +14,17 @@ export function ConfirmDialog() {
   const deleteTask = useTasksStore((s) => s.deleteTask);
   const task = useTasksStore((s) => s.tasks.find((t) => t.id === confirmDeleteId) ?? null);
   const [deleting, setDeleting] = useState(false);
+  const { t } = useTranslation();
 
   const confirm = async () => {
     if (!task) return;
     setDeleting(true);
     try {
       await deleteTask(task.id);
-      showToast('Задача удалена');
+      showToast(t('toast.taskDeleted'));
     } catch (error) {
       console.error('[delete] ошибка удаления:', error);
-      showToast('Не удалось удалить задачу', 'error');
+      showToast(t('toast.taskDeleteFailed'), 'error');
     } finally {
       setDeleting(false);
       cancelDelete();
@@ -30,15 +32,18 @@ export function ConfirmDialog() {
   };
 
   return (
-    <Modal open={Boolean(task)} title="Удалить задачу?" onClose={cancelDelete} width={440}>
+    <Modal
+      open={Boolean(task)}
+      title={t('confirm.deleteTaskTitle')}
+      onClose={cancelDelete}
+      width={440}
+    >
       {task && (
         <div>
-          <p className="confirm__text">
-            Задача <b>«{task.title}»</b> будет удалена безвозвратно вместе со всеми данными.
-          </p>
+          <p className="confirm__text">{t('confirm.deleteTaskText', { title: task.title })}</p>
           <footer className="modal__foot">
             <button type="button" className="btn" onClick={cancelDelete}>
-              Отмена
+              {t('common.cancel')}
             </button>
             <button
               type="button"
@@ -46,7 +51,7 @@ export function ConfirmDialog() {
               onClick={() => void confirm()}
               disabled={deleting}
             >
-              {deleting ? 'Удаление…' : 'Удалить'}
+              {deleting ? t('common.deleting') : t('common.delete')}
             </button>
           </footer>
         </div>

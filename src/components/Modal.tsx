@@ -5,6 +5,7 @@
 // ============================================================
 import { useEffect, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from '../lib/i18n';
 import { IconX } from './icons';
 
 interface ModalProps {
@@ -16,6 +17,8 @@ interface ModalProps {
   width?: number;
   /** Можно ли закрыть (Esc/клик по фону/крестик). По умолчанию true. */
   dismissible?: boolean;
+  /** Дополнительный класс для .modal (например, «settings-modal»). */
+  className?: string;
 }
 
 export function Modal({
@@ -25,7 +28,10 @@ export function Modal({
   children,
   width = 560,
   dismissible = true,
+  className,
 }: ModalProps) {
+  const { t } = useTranslation();
+
   // Esc закрывает окно; слушатель вешается только пока окно открыто
   useEffect(() => {
     if (!open || !dismissible) return;
@@ -47,7 +53,7 @@ export function Modal({
       }}
     >
       <div
-        className="modal"
+        className={className ? `modal ${className}` : 'modal'}
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -56,7 +62,12 @@ export function Modal({
         <header className="modal__head">
           <h3 className="modal__title">{title}</h3>
           {dismissible && (
-            <button type="button" className="icon-btn" onClick={onClose} aria-label="Закрыть окно">
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={onClose}
+              aria-label={t('common.closeWindow')}
+            >
               <IconX size={16} />
             </button>
           )}
@@ -64,7 +75,7 @@ export function Modal({
         <div className="modal__body">{children}</div>
       </div>
     </div>,
-    document.body
+    document.body,
   );
 }
 // ============================================================

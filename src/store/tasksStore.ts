@@ -1,45 +1,92 @@
 // ============================================================
 // [START: Стор задач (Zustand) + персистентность через IPC]
-// Все записи идут в main-процесс (SQLite). Обновления статуса
-// применяются оптимистично с откатом при ошибке — доска не
-// «замирает» на время IPC-обмена.
+// Все записи идут в main-процесс (SQLite). Перемещение между
+// столбцами применяется оптимистично с откатом при ошибке — доска
+// не «замирает» на время IPC-обмена. Архив — второй список:
+// list(ownerId) возвращает только НЕархивированные задачи, поэтому
+// load() читает оба списка параллельно.
+// Списки принадлежат владельцу (ownerId — id профиля): load
+// запоминает его, все мутации и повторные загрузки используют
+// сохранённое значение, reset() (выход из профиля) чистит списки
+// без обращения к API.
 // ============================================================
 import { create } from 'zustand';
-import type { Task, TaskInput, TaskStatus } from '../types';
+import type { Task, TaskInput } from '../types';
 import { getTaskApi } from '../lib/api';
+import { pluralizeTasks } from '../lib/archive';
+import { getCurrentLanguage, t } from '../lib/i18n';
 import { useUiStore } from './uiStore';
 
 interface TasksState {
+  /** НЕархивированные задачи (доска). */
   tasks: Task[];
+  /** Архивные задачи (окно архива, группировка по тегам). */
+  archived: Task[];
+  /** Владелец загруженных списков: id профиля либо 'local'. */
+  ownerId: string;
   loading: boolean;
   error: string | null;
-  load: () => Promise<void>;
+  /**
+   * Загружает задачи и архив владельца. Без аргумента — текущий
+   * владелец стора (перезагрузка после мутаций).
+   */
+  load: (ownerId?: string) => Promise<void>;
+  /** Сбрасывает списки без обращения к API (выход из профиля). */
+  reset: () => void;
   createTask: (input: TaskInput) => Promise<Task>;
   updateTask: (id: string, patch: Partial<TaskInput>) => Promise<Task>;
+  /** Полное удаление задачи (с доски или из архива). */
   deleteTask: (id: string) => Promise<void>;
-  moveTask: (id: string, status: TaskStatus) => Promise<void>;
+  /** Переносит задачу в другой столбец доски (drag & drop, детали). */
+  moveTask: (id: string, columnId: string) => Promise<void>;
+  /** Убирает задачу с доски в архив. */
+  archiveTask: (id: string) => Promise<void>;
+  /** Архивирует выполненные задачи (все или с конкретным тегом). */
+  archiveDoneTasks: (tag?: string) => Promise<void>;
+  /** Возвращает архивную задачу на доску (в её прежний столбец). */
+  restoreTask: (id: string) => Promise<void>;
+  /**
+   * Полное удаление ВСЕХ задач текущего владельца, включая архив
+   * («сброс данных» в настройках). Списки перечитываются целиком.
+   */
+  deleteAllTasks: () => Promise<number>;
 }
 
 export const useTasksStore = create<TasksState>()((set, get) => ({
   tasks: [],
+  archived: [],
+  ownerId: 'local',
   loading: true,
   error: null,
 
-  load: async () => {
-    set({ loading: true, error: null });
+  load: async (ownerId) => {
+    const owner = ownerId ?? get().ownerId;
+    set({ ownerId: owner, loading: true, error: null });
     try {
-      const tasks = await getTaskApi().tasks.list();
-      set({ tasks, loading: false });
+      // list() не возвращает архив — читаем оба списка параллельно
+      const [tasks, archived] = await Promise.all([
+        getTaskApi().tasks.list(owner),
+        getTaskApi().tasks.listArchived(owner),
+      ]);
+      // Владелец успел смениться, пока шёл запрос — ответ устарел
+      if (get().ownerId !== owner) return;
+      set({ tasks, archived, loading: false });
     } catch (error) {
       console.error('[tasks] ошибка загрузки:', error);
-      set({ loading: false, error: 'Не удалось загрузить задачи' });
-      useUiStore.getState().showToast('Не удалось загрузить задачи', 'error');
+      if (get().ownerId !== owner) return;
+      const message = t(getCurrentLanguage(), 'toast.tasksLoadFailed');
+      set({ loading: false, error: message });
+      useUiStore.getState().showToast(message, 'error');
     }
+  },
+
+  reset: () => {
+    set({ tasks: [], archived: [], ownerId: 'local', loading: true, error: null });
   },
 
   createTask: async (input) => {
     // Ошибки валидации намеренно пробрасываются в форму
-    const task = await getTaskApi().tasks.create(input);
+    const task = await getTaskApi().tasks.create(input, get().ownerId);
     set((s) => ({ tasks: [task, ...s.tasks] }));
     return task;
   },
@@ -51,32 +98,99 @@ export const useTasksStore = create<TasksState>()((set, get) => ({
   },
 
   deleteTask: async (id) => {
-    const removed = await getTaskApi().tasks.remove(id);
+    const removed = await getTaskApi().tasks.remove(id, get().ownerId);
     if (removed) {
-      set((s) => ({ tasks: s.tasks.filter((t) => t.id !== id) }));
+      // Задача могла лежать как на доске, так и в архиве —
+      // вычищаем из обоих списков
+      set((s) => ({
+        tasks: s.tasks.filter((t) => t.id !== id),
+        archived: s.archived.filter((t) => t.id !== id),
+      }));
     }
   },
 
-  moveTask: async (id, status) => {
+  moveTask: async (id, columnId) => {
     const previous = get().tasks;
     const target = previous.find((t) => t.id === id);
-    if (!target || target.status === status) return;
+    if (!target || target.columnId === columnId) return;
 
-    // Оптимистичное обновление: карточка сразу уезжает в новую колонку
+    // Оптимистичное обновление: карточка сразу уезжает в новый столбец
     set({
       tasks: previous.map((t) =>
-        t.id === id ? { ...t, status, updatedAt: new Date().toISOString() } : t
+        t.id === id ? { ...t, columnId, updatedAt: new Date().toISOString() } : t,
       ),
     });
 
     try {
-      const task = await getTaskApi().tasks.update(id, { status });
+      const task = await getTaskApi().tasks.update(id, { columnId });
       set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? task : t)) }));
     } catch (error) {
-      console.error('[tasks] ошибка смены статуса:', error);
+      console.error('[tasks] ошибка переноса задачи:', error);
       set({ tasks: previous }); // откат к исходному состоянию
-      useUiStore.getState().showToast('Не удалось изменить статус задачи', 'error');
+      useUiStore.getState().showToast(t(getCurrentLanguage(), 'toast.moveFailed'), 'error');
     }
+  },
+
+  archiveTask: async (id) => {
+    try {
+      const task = await getTaskApi().tasks.archive(id, get().ownerId);
+      // Убираем с доски и кладём в архив (новая — сверху)
+      set((s) => ({
+        tasks: s.tasks.filter((t) => t.id !== id),
+        archived: [task, ...s.archived.filter((t) => t.id !== id)],
+      }));
+      useUiStore.getState().showToast(t(getCurrentLanguage(), 'toast.taskArchived'));
+    } catch (error) {
+      console.error('[tasks] ошибка архивации:', error);
+      useUiStore.getState().showToast(t(getCurrentLanguage(), 'toast.archiveFailed'), 'error');
+      await get().load(); // откат: перечитываем оба списка из хранилища
+    }
+  },
+
+  archiveDoneTasks: async (tag) => {
+    try {
+      const count = await getTaskApi().tasks.archiveDone(tag, get().ownerId);
+      // Массовая операция — надёжнее перечитать оба списка целиком
+      await get().load();
+      if (count === 0) {
+        useUiStore.getState().showToast(t(getCurrentLanguage(), 'toast.nothingToArchive'), 'info');
+      } else {
+        useUiStore.getState().showToast(
+          t(getCurrentLanguage(), 'toast.archivedCount', {
+            count,
+            tasks: pluralizeTasks(count, getCurrentLanguage()),
+          }),
+        );
+      }
+    } catch (error) {
+      console.error('[tasks] ошибка массовой архивации:', error);
+      useUiStore.getState().showToast(t(getCurrentLanguage(), 'toast.archiveDoneFailed'), 'error');
+      await get().load();
+    }
+  },
+
+  restoreTask: async (id) => {
+    try {
+      const task = await getTaskApi().tasks.restore(id, get().ownerId);
+      // Обратный перенос: из архива — на доску
+      set((s) => ({
+        archived: s.archived.filter((t) => t.id !== id),
+        tasks: [task, ...s.tasks],
+      }));
+      useUiStore.getState().showToast(t(getCurrentLanguage(), 'toast.taskRestored'));
+    } catch (error) {
+      console.error('[tasks] ошибка восстановления:', error);
+      useUiStore.getState().showToast(t(getCurrentLanguage(), 'toast.restoreFailed'), 'error');
+      await get().load();
+    }
+  },
+
+  deleteAllTasks: async () => {
+    // Ошибку пробрасываем вызывающему диалогу (тост покажет он)
+    const removed = await getTaskApi().tasks.deleteAll(get().ownerId);
+    // Полный сброс: перечитываем оба списка (они станут пустыми)
+    await get().load();
+    return removed;
   },
 }));
 // ============================================================

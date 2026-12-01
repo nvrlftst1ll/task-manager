@@ -1,12 +1,24 @@
 // ============================================================
 // [START: Корневой компонент приложения]
-// При монтировании загружает настройки и задачи, применяет тему,
-// регистрирует горячие клавиши. Поверх основного экрана живут
-// модальные слои: онбординг, форма, детали, подтверждение.
+// Гейт авторизации: пока sessionStore.ready === false — ничего не
+// рендерим (ready наступает синхронно при создании стора); без
+// профиля — экран входа (TitleBar остаётся: окно можно таскать,
+// кнопки окна работают, но чип профиля, FAB и модалки задач
+// недоступны); с профилем — доска. Настройки — модальное окно
+// (SettingsModal): uiStore.settingsOpen открывает его поверх доски.
+// При активации профиля: сид демо-данных (браузер),
+// session.setOwner для наблюдателя уведомлений и загрузка задач
+// владельца. Поверх основного экрана живут модальные слои:
+// онбординг, форма, детали, подтверждение, архив, настройки.
+// В правом нижнем углу доски — плавающая кнопка создания задачи,
+// видимость которой считает чистая функция isFabVisible.
+// Эффект ниже синхронизирует <html lang> с языком интерфейса.
 // ============================================================
 import { useEffect } from 'react';
 import { useTasksStore } from './store/tasksStore';
+import { useColumnsStore } from './store/columnsStore';
 import { useSettingsStore } from './store/settingsStore';
+import { useSessionStore } from './store/sessionStore';
 import { useUiStore } from './store/uiStore';
 import { useTheme } from './hooks/useTheme';
 import { useHotkeys } from './hooks/useHotkeys';
@@ -16,26 +28,89 @@ import { TaskFormModal } from './components/TaskFormModal';
 import { TaskDetailModal } from './components/TaskDetailModal';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { OnboardingModal } from './components/OnboardingModal';
+import { ArchiveModal } from './components/ArchiveModal';
+import { SettingsModal } from './components/SettingsModal';
+import { Fab } from './components/Fab';
 import { BoardPage } from './pages/BoardPage';
-import { SettingsPage } from './pages/SettingsPage';
+import { AuthScreen } from './components/AuthScreen';
+import { ensureOwnerSeed, getTaskApi } from './lib/api';
+import { isFabVisible } from './lib/fab';
 
 export default function App() {
   const loadTasks = useTasksStore((s) => s.load);
+  const loadColumns = useColumnsStore((s) => s.load);
   const loadSettings = useSettingsStore((s) => s.load);
   const settingsOpen = useUiStore((s) => s.settingsOpen);
 
+  // Гейт авторизации: профиль и его флаги
+  const ready = useSessionStore((s) => s.ready);
+  const profile = useSessionStore((s) => s.profile);
+  const profileOnboarded = useSessionStore((s) => s.onboarded);
+
+  // Флаги видимости FAB: доска вошедшего профиля без
+  // настроек/онбординга/загрузки
+  const loading = useTasksStore((s) => s.loading);
+  const fabVisible = isFabVisible({
+    settingsOpen,
+    onboarded: profileOnboarded,
+    loading,
+    hasProfile: profile !== null,
+  });
+
+  // Порядок загрузки: настройки → столбцы. Столбцы раньше задач,
+  // чтобы к моменту рендера доски фильтры и селекты форм уже знали
+  // актуальный список столбцов. Задачи грузит эффект профиля ниже:
+  // без профиля нет и владельца
   useEffect(() => {
     void loadSettings();
-    void loadTasks();
-  }, [loadSettings, loadTasks]);
+    void loadColumns();
+  }, [loadSettings, loadColumns]);
+
+  // Активация профиля: сид (браузер), владелец для наблюдателя
+  // уведомлений, загрузка задач/архива. Срабатывает при входе,
+  // регистрации и восстановлении сессии после перезапуска
+  useEffect(() => {
+    if (!profile) return;
+    ensureOwnerSeed(profile.id);
+    // fire-and-forget: неудача setOwner не блокирует интерфейс
+    getTaskApi()
+      .session.setOwner(profile.id)
+      .catch((error) => console.error('[session] не удалось задать владельца:', error));
+    void loadTasks(profile.id);
+  }, [profile, loadTasks]);
+
+  // Миграция онбординга: глобальный settings.onboarded старых
+  // версий означает «на этой машине онбординг уже проходили» —
+  // новые профили помечаются онбордингнутыми автоматически
+  const settingsLoaded = useSettingsStore((s) => s.loaded);
+  const settingsOnboarded = useSettingsStore((s) => s.settings.onboarded);
+  const completeOnboarding = useSessionStore((s) => s.completeOnboarding);
+  useEffect(() => {
+    if (!settingsLoaded || !profile || profileOnboarded) return;
+    if (settingsOnboarded) completeOnboarding();
+  }, [settingsLoaded, settingsOnboarded, profile, profileOnboarded, completeOnboarding]);
+
+  // Язык интерфейса отражается в <html lang> — для скринридеров
+  // и системных подсказок браузера
+  const language = useSettingsStore((s) => s.settings.language);
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
 
   useTheme();
   useHotkeys();
 
+  // До готовности стора сессии не рендерим ничего лишнего
+  if (!ready) return null;
+
   return (
     <div className="app-shell">
       <TitleBar />
-      <main className="app-body">{settingsOpen ? <SettingsPage /> : <BoardPage />}</main>
+      <main className="app-body">{profile === null ? <AuthScreen /> : <BoardPage />}</main>
+
+      {/* Плавающая кнопка — только на доске профиля; модалки
+          перекрывают её своим оверлеем (z-index 60 против 40) */}
+      <Fab visible={fabVisible} />
 
       {/* Слои поверх интерфейса */}
       <ToastStack />
@@ -43,6 +118,8 @@ export default function App() {
       <TaskFormModal />
       <TaskDetailModal />
       <ConfirmDialog />
+      <ArchiveModal />
+      <SettingsModal />
     </div>
   );
 }

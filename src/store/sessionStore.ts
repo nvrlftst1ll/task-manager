@@ -1,0 +1,84 @@
+// ============================================================
+// [START: Стор сессии (Zustand) — активный профиль локальной авторизации]
+// Читает localStorage при создании стора (синхронно, поэтому ready
+// сразу true). Действия signIn/signUp заворачивают синхронный
+// lib/auth в Promise: экран входа показывает состояние «Входим…».
+// Загрузка задач нового владельца происходит в App через эффект
+// на смену profile.id — единая точка и для входа, и для
+// восстановления сессии после перезапуска.
+// ============================================================
+import { create } from 'zustand';
+import {
+  getSession,
+  isProfileOnboarded,
+  markProfileOnboarded,
+  signIn as signInLib,
+  signOut as signOutLib,
+  signUp as signUpLib,
+  type UserProfile,
+} from '../lib/auth';
+import { getCurrentLanguage, t } from '../lib/i18n';
+import { useTasksStore } from './tasksStore';
+import { useUiStore } from './uiStore';
+
+interface SessionState {
+  /** Активный профиль либо null (экран входа). */
+  profile: UserProfile | null;
+  /** Онбординг пройден для ТЕКУЩЕГО профиля (tm:onboarded:<id>). */
+  onboarded: boolean;
+  /** Хранилище профилей прочитано (синхронно при создании стора). */
+  ready: boolean;
+  signUp: (email: string, password: string, name?: string) => Promise<UserProfile>;
+  signIn: (email: string, password: string) => Promise<UserProfile>;
+  /** Выход: чистит сессию, списки задач и оверлеи интерфейса. */
+  signOut: () => void;
+  /** Помечает онбординг текущего профиля пройденным. */
+  completeOnboarding: () => void;
+}
+
+/** Профиль, восстановленный из localStorage при старте приложения. */
+const initialProfile = getSession();
+
+export const useSessionStore = create<SessionState>()((set, get) => ({
+  profile: initialProfile,
+  onboarded: initialProfile !== null && isProfileOnboarded(initialProfile.id),
+  ready: true,
+
+  signUp: async (email, password, name) => {
+    const profile = signUpLib(email, password, name);
+    // Регистрация = вход: сессия уже открыта, онбординг нового
+    // профиля ещё не пройден
+    set({ profile, onboarded: isProfileOnboarded(profile.id) });
+    useUiStore.getState().showToast(t(getCurrentLanguage(), 'toast.profileCreated'));
+    return profile;
+  },
+
+  signIn: async (email, password) => {
+    const profile = signInLib(email, password);
+    set({ profile, onboarded: isProfileOnboarded(profile.id) });
+    useUiStore
+      .getState()
+      .showToast(t(getCurrentLanguage(), 'toast.welcomeBack', { name: profile.name }));
+    return profile;
+  },
+
+  signOut: () => {
+    signOutLib();
+    // Списки задач сбрасываются БЕЗ загрузки: следующий профиль
+    // загрузит свои данные эффектом в App
+    useTasksStore.getState().reset();
+    useUiStore.getState().resetOverlays();
+    useUiStore.getState().showToast(t(getCurrentLanguage(), 'toast.signedOut'), 'info');
+    set({ profile: null, onboarded: false });
+  },
+
+  completeOnboarding: () => {
+    const { profile } = get();
+    if (!profile) return;
+    markProfileOnboarded(profile.id);
+    set({ onboarded: true });
+  },
+}));
+// ============================================================
+// [END: Стор сессии]
+// ============================================================

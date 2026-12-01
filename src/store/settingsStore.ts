@@ -1,11 +1,18 @@
 // ============================================================
-// [START: Стор настроек (Zustand) — тема, уведомления, онбординг]
+// [START: Стор настроек (Zustand) — тема, язык, уведомления, онбординг]
 // Записи оптимистичны с откатом; main-процесс кладёт значения
-// в SQLite, поэтому настройки переживают перезапуск.
+// в SQLite, поэтому настройки переживают перезапуск. Тосты
+// переводятся словарём i18n через getCurrentLanguage() (actions
+// стора выполняются вне React — хуки недоступны).
+// ВАЖНО: модуль i18n импортирует этот стор (подписка на язык), а
+// стор импортирует t/getCurrentLanguage из i18n — циклическая
+// зависимость безопасна: обе стороны используют экспорты только
+// внутри функций, топ-уровень модулей значений не требует.
 // ============================================================
 import { create } from 'zustand';
 import { DEFAULT_SETTINGS, type Settings } from '../types';
 import { getTaskApi } from '../lib/api';
+import { getCurrentLanguage, t } from '../lib/i18n';
 import { useUiStore } from './uiStore';
 
 interface SettingsState {
@@ -27,7 +34,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       console.error('[settings] ошибка загрузки:', error);
       // Работаем на дефолтах, приложение остаётся пригодным к использованию
       set({ loaded: true });
-      useUiStore.getState().showToast('Не удалось загрузить настройки', 'error');
+      useUiStore.getState().showToast(t(getCurrentLanguage(), 'toast.settingsLoadFailed'), 'error');
     }
   },
 
@@ -40,7 +47,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     } catch (error) {
       console.error('[settings] ошибка сохранения:', error);
       set({ settings: previous }); // откат
-      useUiStore.getState().showToast('Не удалось сохранить настройки', 'error');
+      useUiStore.getState().showToast(t(getCurrentLanguage(), 'toast.settingsSaveFailed'), 'error');
     }
   },
 }));

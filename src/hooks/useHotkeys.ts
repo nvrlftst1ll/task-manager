@@ -7,11 +7,15 @@
 import { useEffect } from 'react';
 import { useUiStore } from '../store/uiStore';
 import { useSettingsStore } from '../store/settingsStore';
+import { useSessionStore } from '../store/sessionStore';
 import { getTaskApi } from '../lib/api';
 import type { MenuAction } from '../types';
 
 /** Обрабатывает действие меню приложения (приходит из main по IPC). */
 function handleMenuAction(action: MenuAction): void {
+  // Без активного профиля приложение живёт на экране входа —
+  // действия доски и настроек игнорируются
+  if (useSessionStore.getState().profile === null) return;
   const ui = useUiStore.getState();
   switch (action) {
     case 'new-task':
@@ -37,6 +41,8 @@ export function useHotkeys(): void {
     const onKeyDown = (event: KeyboardEvent) => {
       const mod = event.ctrlKey || event.metaKey;
       if (!mod) return;
+      // Горячие клавиши доски бессмысленны на экране входа
+      if (useSessionStore.getState().profile === null) return;
 
       const key = event.key.toLowerCase();
       if (key === 'n') {

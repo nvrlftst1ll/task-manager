@@ -5,7 +5,15 @@
 // main-процесса подписываются с возможностью отписки.
 // ============================================================
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import type { MenuAction, Settings, Task, TaskInput, WindowState } from '../src/types';
+import type {
+  BoardColumn,
+  ColumnInput,
+  MenuAction,
+  Settings,
+  Task,
+  TaskInput,
+  WindowState,
+} from '../src/types';
 
 /**
  * Подписка на событие main-процесса.
@@ -26,17 +34,45 @@ const api = {
   platform: process.platform,
 
   tasks: {
-    list: (): Promise<Task[]> => ipcRenderer.invoke('tasks:list'),
-    create: (input: TaskInput): Promise<Task> => ipcRenderer.invoke('tasks:create', input),
+    list: (ownerId: string): Promise<Task[]> => ipcRenderer.invoke('tasks:list', ownerId),
+    create: (input: TaskInput, ownerId: string): Promise<Task> =>
+      ipcRenderer.invoke('tasks:create', input, ownerId),
     update: (id: string, patch: Partial<TaskInput>): Promise<Task> =>
       ipcRenderer.invoke('tasks:update', { id, patch }),
-    remove: (id: string): Promise<boolean> => ipcRenderer.invoke('tasks:delete', id),
+    remove: (id: string, ownerId: string): Promise<boolean> =>
+      ipcRenderer.invoke('tasks:delete', id, ownerId),
+    listArchived: (ownerId: string): Promise<Task[]> =>
+      ipcRenderer.invoke('tasks:list-archived', ownerId),
+    archive: (id: string, ownerId: string): Promise<Task> =>
+      ipcRenderer.invoke('tasks:archive', id, ownerId),
+    // undefined сериализуется в null — main-слой нормализует его в «все»
+    archiveDone: (tag: string | undefined, ownerId: string): Promise<number> =>
+      ipcRenderer.invoke('tasks:archive-done', { tag: tag ?? null, ownerId }),
+    restore: (id: string, ownerId: string): Promise<Task> =>
+      ipcRenderer.invoke('tasks:restore', id, ownerId),
+    // сброс данных: удаляет все задачи владельца (доска + архив)
+    deleteAll: (ownerId: string): Promise<number> =>
+      ipcRenderer.invoke('tasks:delete-all', ownerId),
+  },
+
+  session: {
+    // main запоминает владельца для наблюдателя дедлайнов
+    setOwner: (ownerId: string): Promise<void> => ipcRenderer.invoke('session:owner', ownerId),
+  },
+
+  columns: {
+    list: (): Promise<BoardColumn[]> => ipcRenderer.invoke('columns:list'),
+    create: (input: ColumnInput): Promise<BoardColumn> =>
+      ipcRenderer.invoke('columns:create', input),
+    rename: (id: string, title: string): Promise<BoardColumn> =>
+      ipcRenderer.invoke('columns:rename', { id, title }),
+    remove: (id: string, moveToColumnId?: string): Promise<void> =>
+      ipcRenderer.invoke('columns:delete', { id, moveToColumnId }),
   },
 
   settings: {
     getAll: (): Promise<Settings> => ipcRenderer.invoke('settings:get-all'),
-    set: (patch: Partial<Settings>): Promise<Settings> =>
-      ipcRenderer.invoke('settings:set', patch),
+    set: (patch: Partial<Settings>): Promise<Settings> => ipcRenderer.invoke('settings:set', patch),
   },
 
   window: {

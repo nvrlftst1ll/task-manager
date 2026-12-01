@@ -1,12 +1,23 @@
 // ============================================================
 // [START: Главный экран — канбан-доска с панелью поиска]
 // Фильтрация чистой функцией filterTasks (покрыта тестами).
-// Отдельные пустые состояния: нет задач вообще / фильтр
-// ничего не нашёл.
+// Доска рендерится только после загрузки И задач, И столбцов.
+// Отдельные пустые состояния: нет задач вообще / фильтр ничего
+// не нашёл. Пользовательские столбцы показывают доску даже
+// без задач (пустое состояние — только для дефолтной доски).
 // ============================================================
-import { useMemo, useState } from 'react';
-import { DEFAULT_FILTERS, collectTags, filterTasks, hasActiveFilters, type TaskFilters } from '../lib/filters';
+import { useEffect, useMemo, useState } from 'react';
+import { DEFAULT_COLUMN_IDS } from '../types';
+import {
+  DEFAULT_FILTERS,
+  collectTags,
+  filterTasks,
+  hasActiveFilters,
+  type TaskFilters,
+} from '../lib/filters';
+import { useTranslation } from '../lib/i18n';
 import { useTasksStore } from '../store/tasksStore';
+import { useColumnsStore } from '../store/columnsStore';
 import { useUiStore } from '../store/uiStore';
 import { KanbanBoard } from '../components/KanbanBoard';
 import { SearchFilterBar } from '../components/SearchFilterBar';
@@ -15,13 +26,31 @@ import { IconPlus, IconRotateCcw } from '../components/icons';
 export function BoardPage() {
   const tasks = useTasksStore((s) => s.tasks);
   const loading = useTasksStore((s) => s.loading);
+  const columns = useColumnsStore((s) => s.columns);
+  const columnsLoading = useColumnsStore((s) => s.loading);
   const openForm = useUiStore((s) => s.openForm);
+  const { t } = useTranslation();
   const [filters, setFilters] = useState<TaskFilters>(DEFAULT_FILTERS);
+
+  // Если столбец из активного фильтра удалён — сбрасываем фильтр,
+  // чтобы доска не «зависала» в пустом результате
+  useEffect(() => {
+    setFilters((prev) =>
+      prev.columnId !== null && !columns.some((c) => c.id === prev.columnId)
+        ? { ...prev, columnId: null }
+        : prev,
+    );
+  }, [columns]);
 
   const visibleTasks = useMemo(() => filterTasks(tasks, filters), [tasks, filters]);
   const tags = useMemo(() => collectTags(tasks), [tasks]);
   const filtering = hasActiveFilters(filters);
   const nothingFound = tasks.length > 0 && visibleTasks.length === 0 && filtering;
+
+  const ready = !loading && !columnsLoading;
+  // Доска без задач имеет смысл, когда пользователь настроил свои столбцы
+  const hasCustomColumns = columns.some((c) => !DEFAULT_COLUMN_IDS.includes(c.id));
+  const showBoard = ready && !nothingFound && (tasks.length > 0 || hasCustomColumns);
 
   return (
     <div className="board-page">
@@ -33,38 +62,37 @@ export function BoardPage() {
         totalCount={tasks.length}
       />
 
-      {loading && <div className="board-loading">Загрузка задач…</div>}
+      {loading && <div className="board-loading">{t('board.loading')}</div>}
 
-      {!loading && tasks.length === 0 && (
+      {ready && tasks.length === 0 && !hasCustomColumns && (
         <div className="empty-state">
-          <h3 className="empty-state__title">Пока нет ни одной задачи</h3>
+          <h3 className="empty-state__title">{t('board.emptyTitle')}</h3>
           <p className="empty-state__text">
-            Создайте первую карточку — она появится в колонке To&nbsp;Do. Горячая клавиша:{' '}
-            <kbd>Ctrl+N</kbd>
+            {t('board.emptyText')} <kbd>Ctrl+N</kbd>
           </p>
-          <button type="button" className="btn btn--primary btn--lg" onClick={() => openForm('create')}>
-            <IconPlus size={16} />
-            Новая задача
-          </button>
-        </div>
-      )}
-
-      {!loading && nothingFound && (
-        <div className="empty-state">
-          <h3 className="empty-state__title">Ничего не найдено</h3>
-          <p className="empty-state__text">Под выбранные фильтры не подходит ни одна задача.</p>
           <button
             type="button"
-            className="btn"
-            onClick={() => setFilters({ ...DEFAULT_FILTERS })}
+            className="btn btn--primary btn--lg"
+            onClick={() => openForm('create')}
           >
-            <IconRotateCcw size={14} />
-            Сбросить фильтры
+            <IconPlus size={16} />
+            {t('board.newTask')}
           </button>
         </div>
       )}
 
-      {!loading && !nothingFound && tasks.length > 0 && <KanbanBoard tasks={visibleTasks} />}
+      {ready && nothingFound && (
+        <div className="empty-state">
+          <h3 className="empty-state__title">{t('board.nothingFoundTitle')}</h3>
+          <p className="empty-state__text">{t('board.nothingFoundText')}</p>
+          <button type="button" className="btn" onClick={() => setFilters({ ...DEFAULT_FILTERS })}>
+            <IconRotateCcw size={14} />
+            {t('board.resetFilters')}
+          </button>
+        </div>
+      )}
+
+      {showBoard && <KanbanBoard tasks={visibleTasks} />}
     </div>
   );
 }

@@ -7,20 +7,24 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
 import {
+  createColumnRepository,
   createSettingsRepository,
   createTaskRepository,
   prepareDatabase,
+  type ColumnRepository,
   type TaskRepository,
 } from '../../electron/ipc/repositories';
 import type { TaskInput } from '../../src/types';
 
 let db: InstanceType<typeof Database>;
 let repo: TaskRepository;
+let columns: ColumnRepository;
 
 beforeEach(() => {
   db = new Database(':memory:');
   prepareDatabase(db);
   repo = createTaskRepository(db);
+  columns = createColumnRepository(db);
 });
 
 afterEach(() => {
@@ -33,31 +37,32 @@ const validInput: TaskInput = {
   deadline: new Date(Date.now() + 3_600_000).toISOString(),
   priority: 'high',
   tags: ['тест', 'инфра'],
-  status: 'todo',
+  columnId: 'todo',
 };
 
 describe('TaskRepository', () => {
   it('полный CRUD-цикл: create → list → update → remove', () => {
-    const created = repo.create(validInput);
+    const created = repo.create(validInput, 'local');
     expect(created.title).toBe('Интеграционная задача');
     expect(created.tags).toEqual(['тест', 'инфра']);
+    expect(created.columnId).toBe('todo');
 
-    const listed = repo.list();
+    const listed = repo.list('local');
     expect(listed).toHaveLength(1);
 
-    const updated = repo.update(created.id, { status: 'done', priority: 'low' });
-    expect(updated.status).toBe('done');
+    const updated = repo.update(created.id, { columnId: 'done', priority: 'low' });
+    expect(updated.columnId).toBe('done');
     expect(updated.priority).toBe('low');
     expect(updated.title).toBe('Интеграционная задача');
     expect(updated.updatedAt >= created.updatedAt).toBe(true);
 
-    expect(repo.remove(created.id)).toBe(true);
-    expect(repo.list()).toHaveLength(0);
-    expect(repo.remove(created.id)).toBe(false);
+    expect(repo.remove(created.id, 'local')).toBe(true);
+    expect(repo.list('local')).toHaveLength(0);
+    expect(repo.remove(created.id, 'local')).toBe(false);
   });
 
   it('теги переживают JSON-сериализацию в SQLite; дубликаты нормализуются', () => {
-    const created = repo.create({ ...validInput, tags: ['работа', 'дом', 'работа'] });
+    const created = repo.create({ ...validInput, tags: ['работа', 'дом', 'работа'] }, 'local');
     expect(repo.get(created.id)?.tags).toEqual(['работа', 'дом']);
   });
 
@@ -65,44 +70,643 @@ describe('TaskRepository', () => {
     expect(() => repo.update('нет-такого-id', { title: 'x' })).toThrow('Задача не найдена');
   });
 
+  it('create/update с несуществующим столбцом — ошибка', () => {
+    expect(() => repo.create({ ...validInput, columnId: 'нет-такого-столбца' }, 'local')).toThrow(
+      'Столбец не найден',
+    );
+    const created = repo.create(validInput, 'local');
+    expect(() => repo.update(created.id, { columnId: 'ghost' })).toThrow('Столбец не найден');
+  });
+
+  it('create задачи с кастомным columnId', () => {
+    const custom = columns.create({ title: 'Ревью', color: 'teal' });
+    const created = repo.create({ ...validInput, columnId: custom.id }, 'local');
+
+    expect(created.columnId).toBe(custom.id);
+    expect(repo.get(created.id)?.columnId).toBe(custom.id);
+
+    // и update между пользовательскими столбцами
+    const second = columns.create({ title: 'Тестирование', color: 'rose' });
+    const moved = repo.update(created.id, { columnId: second.id });
+    expect(moved.columnId).toBe(second.id);
+  });
+
   it.each([
     ['пустое название', { ...validInput, title: '' }],
     ['неверный приоритет', { ...validInput, priority: 'mega' as never }],
     ['сломанный дедлайн', { ...validInput, deadline: 'не-дата' }],
+    ['пустой столбец', { ...validInput, columnId: '' }],
   ])('server-side валидация отклоняет: %s', (_, input) => {
-    expect(() => repo.create(input)).toThrow();
+    expect(() => repo.create(input, 'local')).toThrow();
   });
 
-  it('findWithDeadlines: только незакрытые задачи с дедлайном', () => {
-    const withDeadline = repo.create(validInput);
-    repo.create({ ...validInput, title: 'Без дедлайна', deadline: null, tags: [] });
-    const done = repo.create({ ...validInput, title: 'Закрытая', status: 'done', tags: [] });
+  it('findWithDeadlines: только задачи НЕ в столбце с isDone', () => {
+    const withDeadline = repo.create(validInput, 'local');
+    repo.create({ ...validInput, title: 'Без дедлайна', deadline: null, tags: [] }, 'local');
+    const done = repo.create(
+      { ...validInput, title: 'Закрытая', columnId: 'done', tags: [] },
+      'local',
+    );
+    const custom = columns.create({ title: 'Ревью', color: 'teal' });
+    const inCustom = repo.create(
+      {
+        ...validInput,
+        title: 'В кастомном столбце',
+        columnId: custom.id,
+        tags: [],
+      },
+      'local',
+    );
 
-    const upcoming = repo.findWithDeadlines();
-    expect(upcoming.map((t) => t.id)).toEqual([withDeadline.id]);
+    const upcoming = repo.findWithDeadlines('local');
+    // задачи в кастомных (не isDone) столбцах тоже «не выполнены»
+    expect(upcoming.map((t) => t.id).sort()).toEqual([withDeadline.id, inCustom.id].sort());
     expect(upcoming.some((t) => t.id === done.id)).toBe(false);
   });
 
   it('list сортирует: срочные сверху, без дедлайна — в конце', () => {
-    const later = repo.create({
-      ...validInput,
-      deadline: new Date(Date.now() + 7_200_000).toISOString(),
-      tags: [],
-    });
-    const sooner = repo.create({ ...validInput, title: 'Скоро', tags: [] });
-    const none = repo.create({ ...validInput, title: 'Когда-нибудь', deadline: null, tags: [] });
+    const later = repo.create(
+      {
+        ...validInput,
+        deadline: new Date(Date.now() + 7_200_000).toISOString(),
+        tags: [],
+      },
+      'local',
+    );
+    const sooner = repo.create({ ...validInput, title: 'Скоро', tags: [] }, 'local');
+    const none = repo.create(
+      { ...validInput, title: 'Когда-нибудь', deadline: null, tags: [] },
+      'local',
+    );
 
-    expect(repo.list().map((t) => t.id)).toEqual([sooner.id, later.id, none.id]);
+    expect(repo.list('local').map((t) => t.id)).toEqual([sooner.id, later.id, none.id]);
+  });
+});
+
+describe('TaskRepository — архив', () => {
+  it('create отдаёт задачу не в архиве: archived=false, archivedAt=null', () => {
+    const created = repo.create(validInput, 'local');
+    expect(created.archived).toBe(false);
+    expect(created.archivedAt).toBeNull();
+  });
+
+  it('archive убирает задачу из list и отдаёт её из listArchived', () => {
+    const created = repo.create(validInput, 'local');
+    const archived = repo.archive(created.id, 'local');
+
+    expect(archived.id).toBe(created.id);
+    expect(archived.archived).toBe(true);
+    expect(archived.archivedAt).toBeTruthy();
+    expect(archived.columnId).toBe(created.columnId); // столбец не меняется
+
+    expect(repo.list('local')).toHaveLength(0);
+    expect(repo.listArchived('local').map((t) => t.id)).toEqual([created.id]);
+  });
+
+  it('listArchived сортирует по моменту архивации: новые выше', () => {
+    const first = repo.create({ ...validInput, title: 'Первая', tags: [] }, 'local');
+    const second = repo.create({ ...validInput, title: 'Вторая', tags: [] }, 'local');
+    repo.archive(first.id, 'local');
+    // разделение моментов архивации (ISO-строки могли бы совпасть)
+    db.prepare('UPDATE tasks SET archived_at = ? WHERE id = ?').run(
+      '2026-01-01T00:00:00.000Z',
+      first.id,
+    );
+    repo.archive(second.id, 'local');
+
+    const ids = repo.listArchived('local').map((t) => t.id);
+    expect(ids).toEqual([second.id, first.id]);
+  });
+
+  it('restore возвращает задачу на доску в прежний столбец и чистит archivedAt', () => {
+    const created = repo.create({ ...validInput, columnId: 'done', tags: [] }, 'local');
+    repo.archive(created.id, 'local');
+    const restored = repo.restore(created.id, 'local');
+
+    expect(restored.archived).toBe(false);
+    expect(restored.archivedAt).toBeNull();
+    expect(restored.columnId).toBe('done'); // вернулась туда, где была
+
+    expect(repo.listArchived('local')).toHaveLength(0);
+    expect(repo.list('local').map((t) => t.id)).toEqual([created.id]);
+  });
+
+  it('archive/restore несуществующей задачи — ошибка', () => {
+    expect(() => repo.archive('нет-такого-id', 'local')).toThrow('Задача не найдена');
+    expect(() => repo.restore('нет-такого-id', 'local')).toThrow('Задача не найдена');
+  });
+
+  it('archiveDone без тега архивирует только выполненные задачи', () => {
+    const doneFirst = repo.create(
+      { ...validInput, title: 'Готово 1', columnId: 'done', tags: [] },
+      'local',
+    );
+    const doneSecond = repo.create(
+      { ...validInput, title: 'Готово 2', columnId: 'done', tags: [] },
+      'local',
+    );
+    const open = repo.create({ ...validInput, title: 'В работе', tags: [] }, 'local');
+
+    const count = repo.archiveDone(undefined, 'local');
+
+    expect(count).toBe(2);
+    expect(
+      repo
+        .listArchived('local')
+        .map((t) => t.id)
+        .sort(),
+    ).toEqual([doneFirst.id, doneSecond.id].sort());
+    // невыполненные не тронуты
+    expect(repo.list('local').map((t) => t.id)).toEqual([open.id]);
+    expect(repo.get(open.id)?.archived).toBe(false);
+  });
+
+  it('archiveDone с тегом архивирует только задачи с этим тегом', () => {
+    repo.create({ ...validInput, title: 'Релиз', columnId: 'done', tags: ['релиз'] }, 'local');
+    repo.create({ ...validInput, title: 'Быт', columnId: 'done', tags: ['дом'] }, 'local');
+    repo.create({ ...validInput, title: 'Без тегов', columnId: 'done', tags: [] }, 'local');
+
+    const count = repo.archiveDone('релиз', 'local');
+
+    expect(count).toBe(1);
+    expect(repo.listArchived('local').map((t) => t.title)).toEqual(['Релиз']);
+    // остальные выполненные остались на доске (sort по кодам UTF-16: «Без» < «Быт»)
+    expect(
+      repo
+        .list('local')
+        .map((t) => t.title)
+        .sort(),
+    ).toEqual(['Без тегов', 'Быт']);
+  });
+
+  it('archiveDone сравнивает тег без учёта регистра', () => {
+    repo.create({ ...validInput, title: 'Работа', columnId: 'done', tags: ['Работа'] }, 'local');
+    repo.create({ ...validInput, title: 'Дом', columnId: 'done', tags: ['дом'] }, 'local');
+
+    // тег хранится как «Работа», запрос — «РАБОТА»
+    expect(repo.archiveDone('РАБОТА', 'local')).toBe(1);
+    expect(repo.listArchived('local').map((t) => t.title)).toEqual(['Работа']);
+    expect(repo.list('local').map((t) => t.title)).toEqual(['Дом']);
+  });
+
+  it('archiveDone с пустым тегом ведёт себя как «все выполненные»', () => {
+    repo.create({ ...validInput, columnId: 'done', tags: [] }, 'local');
+    repo.create({ ...validInput, columnId: 'done', tags: [] }, 'local');
+
+    expect(repo.archiveDone('   ', 'local')).toBe(2);
+    expect(repo.list('local')).toHaveLength(0);
+  });
+
+  it('archiveDone возвращает 0 и ничего не меняет без выполненных', () => {
+    repo.create(validInput, 'local'); // невыполненная
+
+    expect(repo.archiveDone(undefined, 'local')).toBe(0);
+    expect(repo.list('local')).toHaveLength(1);
+    expect(repo.listArchived('local')).toHaveLength(0);
+  });
+
+  it('archiveDone не трогает уже архивированные выполненные задачи', () => {
+    const done = repo.create({ ...validInput, columnId: 'done', tags: [] }, 'local');
+    repo.archive(done.id, 'local');
+    const archivedAt = repo.get(done.id)?.archivedAt;
+
+    expect(repo.archiveDone(undefined, 'local')).toBe(0); // повторно не архивируется
+    expect(repo.get(done.id)?.archivedAt).toBe(archivedAt);
+    expect(repo.listArchived('local')).toHaveLength(1);
+  });
+
+  it('remove удаляет архивную задачу навсегда', () => {
+    const created = repo.create(validInput, 'local');
+    repo.archive(created.id, 'local');
+
+    expect(repo.remove(created.id, 'local')).toBe(true);
+    expect(repo.listArchived('local')).toHaveLength(0);
+    expect(repo.list('local')).toHaveLength(0);
+    expect(repo.remove(created.id, 'local')).toBe(false);
+  });
+
+  it('findWithDeadlines исключает архивные задачи', () => {
+    const open = repo.create(validInput, 'local'); // с дедлайном, не выполнена
+    const doneWithDeadline = repo.create(
+      {
+        ...validInput,
+        title: 'Архивная с дедлайном',
+        columnId: 'done',
+        tags: [],
+      },
+      'local',
+    );
+    repo.archive(doneWithDeadline.id, 'local');
+
+    const upcoming = repo.findWithDeadlines('local');
+    expect(upcoming.map((t) => t.id)).toEqual([open.id]);
+  });
+});
+
+describe('TaskRepository — изоляция по владельцу', () => {
+  it('create записывает owner_id из аргумента, а не из input', () => {
+    const created = repo.create(validInput, 'owner-a');
+    expect(created.ownerId).toBe('owner-a');
+
+    const row = db.prepare('SELECT owner_id AS owner FROM tasks WHERE id = ?').get(created.id) as {
+      owner: string;
+    };
+    expect(row.owner).toBe('owner-a');
+  });
+
+  it('list и listArchived изолированы по владельцу', () => {
+    const taskA = repo.create(validInput, 'owner-a');
+    const taskB = repo.create({ ...validInput, title: 'Задача Б' }, 'owner-b');
+    repo.archive(taskB.id, 'owner-b');
+
+    expect(repo.list('owner-a').map((t) => t.id)).toEqual([taskA.id]);
+    expect(repo.list('owner-b')).toHaveLength(0);
+    expect(repo.listArchived('owner-b').map((t) => t.id)).toEqual([taskB.id]);
+    expect(repo.listArchived('owner-a')).toHaveLength(0);
+    expect(repo.list('owner-c')).toHaveLength(0);
+  });
+
+  it('archive/restore/remove чужой задачи — «Задача не найдена»', () => {
+    const created = repo.create(validInput, 'owner-a');
+
+    expect(() => repo.archive(created.id, 'owner-b')).toThrow('Задача не найдена');
+    expect(() => repo.restore(created.id, 'owner-b')).toThrow('Задача не найдена');
+    expect(repo.remove(created.id, 'owner-b')).toBe(false);
+    // задача владельца owner-a не тронута
+    expect(repo.list('owner-a')).toHaveLength(1);
+
+    repo.archive(created.id, 'owner-a');
+    expect(() => repo.restore(created.id, 'owner-b')).toThrow('Задача не найдена');
+    // свой владелец восстанавливает успешно
+    expect(repo.restore(created.id, 'owner-a').archived).toBe(false);
+  });
+
+  it('remove удаляет только задачу владельца (WHERE id AND owner_id)', () => {
+    const created = repo.create(validInput, 'owner-a');
+    expect(repo.remove(created.id, 'owner-a')).toBe(true);
+    expect(repo.list('owner-a')).toHaveLength(0);
+    expect(repo.remove(created.id, 'owner-a')).toBe(false);
+  });
+
+  it('archiveDone архивирует выполненные только указанного владельца', () => {
+    repo.create({ ...validInput, columnId: 'done', tags: [] }, 'owner-a');
+    repo.create({ ...validInput, columnId: 'done', tags: [] }, 'owner-b');
+    repo.create(validInput, 'owner-a'); // невыполненная
+
+    const count = repo.archiveDone(undefined, 'owner-a');
+
+    expect(count).toBe(1);
+    expect(repo.listArchived('owner-a')).toHaveLength(1);
+    expect(repo.listArchived('owner-b')).toHaveLength(0);
+    expect(repo.list('owner-b')).toHaveLength(1);
+  });
+
+  it('findWithDeadlines фильтрует по владельцу', () => {
+    const taskA = repo.create(validInput, 'owner-a');
+    repo.create({ ...validInput, title: 'Чужой дедлайн' }, 'owner-b');
+
+    const upcoming = repo.findWithDeadlines('owner-a');
+    expect(upcoming.map((t) => t.id)).toEqual([taskA.id]);
+    expect(repo.findWithDeadlines('owner-b').map((t) => t.title)).toEqual(['Чужой дедлайн']);
+    expect(repo.findWithDeadlines('owner-c')).toHaveLength(0);
+  });
+
+  it('create с некорректным владельцем — ошибка', () => {
+    expect(() => repo.create(validInput, '')).toThrow('Некорректный владелец задачи');
+    expect(() => repo.create(validInput, 'x'.repeat(65))).toThrow('не больше 64 символов');
+    expect(() => repo.list('')).toThrow('Некорректный владелец задачи');
+  });
+
+  it('deleteAll удаляет все задачи владельца (доска + архив) и возвращает число', () => {
+    const open = repo.create(validInput, 'owner-a');
+    const second = repo.create({ ...validInput, title: 'Ещё' }, 'owner-a');
+    const done = repo.create({ ...validInput, columnId: 'done' }, 'owner-a');
+    repo.archive(done.id, 'owner-a');
+    expect(repo.listArchived('owner-a')).toHaveLength(1);
+
+    const removed = repo.deleteAll('owner-a');
+
+    expect(removed).toBe(3);
+    expect(repo.list('owner-a')).toHaveLength(0);
+    expect(repo.listArchived('owner-a')).toHaveLength(0);
+    // задачи физически удалены из БД
+    const count = db
+      .prepare('SELECT COUNT(*) AS n FROM tasks WHERE id IN (?, ?, ?)')
+      .get(open.id, second.id, done.id) as { n: number };
+    expect(count.n).toBe(0);
+    // повторный сброс — 0 (не ошибка)
+    expect(repo.deleteAll('owner-a')).toBe(0);
+  });
+
+  it('deleteAll изолирован по владельцу: чужие задачи не тронуты', () => {
+    repo.create(validInput, 'owner-a');
+    const foreignOpen = repo.create({ ...validInput, title: 'Чужая' }, 'owner-b');
+    const foreignDone = repo.create({ ...validInput, columnId: 'done' }, 'owner-b');
+    repo.archive(foreignDone.id, 'owner-b');
+
+    const removed = repo.deleteAll('owner-a');
+
+    expect(removed).toBe(1);
+    expect(repo.list('owner-b').map((t) => t.id)).toEqual([foreignOpen.id]);
+    expect(repo.listArchived('owner-b').map((t) => t.id)).toEqual([foreignDone.id]);
+    expect(repo.findWithDeadlines('owner-b')).toHaveLength(1);
+  });
+
+  it('deleteAll с некорректным владельцем — ошибка', () => {
+    expect(() => repo.deleteAll('')).toThrow('Некорректный владелец задачи');
+    expect(() => repo.deleteAll(undefined as never)).toThrow('Некорректный владелец задачи');
+  });
+});
+
+describe('ColumnRepository', () => {
+  it('list возвращает три засеянных дефолтных столбца в порядке position', () => {
+    const list = columns.list();
+    expect(list.map((c) => c.id)).toEqual(['todo', 'in_progress', 'done']);
+    expect(list.map((c) => c.position)).toEqual([0, 1, 2]);
+    expect(list.find((c) => c.id === 'done')?.isDone).toBe(true);
+    expect(list.filter((c) => c.isDone)).toHaveLength(1);
+  });
+
+  it('create добавляет столбец: uuid, isDone=false, позиция max+1, цвет', () => {
+    const created = columns.create({ title: 'Ревью', color: 'rose' });
+    expect(created.id).not.toBe('todo'); // uuid, а не слаг
+    expect(created.title).toBe('Ревью');
+    expect(created.color).toBe('rose');
+    expect(created.isDone).toBe(false);
+    expect(created.position).toBe(3);
+    expect(created.createdAt).toBeTruthy();
+
+    const second = columns.create({ title: 'Тестирование', color: 'teal' });
+    expect(second.position).toBe(4);
+    expect(columns.list().map((c) => c.title)).toEqual([
+      'To Do',
+      'In Progress',
+      'Done',
+      'Ревью',
+      'Тестирование',
+    ]);
+  });
+
+  it('create обрезает пробелы и нормализует невалидный цвет в slate', () => {
+    const created = columns.create({ title: '  Ревью  ', color: 'indigo' as never });
+    expect(created.title).toBe('Ревью');
+    expect(created.color).toBe('slate');
+  });
+
+  it('create отклоняет дубликат названия без учёта регистра', () => {
+    expect(() => columns.create({ title: 'to do', color: 'teal' })).toThrow(
+      'Столбец «to do» уже существует',
+    );
+    expect(() => columns.create({ title: 'IN PROGRESS', color: 'teal' })).toThrow(
+      'Столбец «IN PROGRESS» уже существует',
+    );
+  });
+
+  it('create отклоняет пустое/не-строковое/длинное название', () => {
+    expect(() => columns.create({ title: '   ', color: 'teal' })).toThrow(
+      'Укажите название столбца',
+    );
+    expect(() => columns.create({ title: 42 as never, color: 'teal' })).toThrow(
+      'Укажите название столбца',
+    );
+    expect(() => columns.create({ title: 'а'.repeat(41), color: 'teal' })).toThrow('не больше');
+    expect(() => columns.create(null as never)).toThrow('Некорректные данные столбца');
+  });
+
+  it('rename меняет название и следит за уникальностью', () => {
+    const renamed = columns.rename('todo', 'Бэклог');
+    expect(renamed.title).toBe('Бэклог');
+    expect(renamed.id).toBe('todo');
+    expect(columns.list().find((c) => c.id === 'todo')?.title).toBe('Бэклог');
+
+    // своё (пусть и в другом регистре) имя оставить можно
+    expect(columns.rename('todo', 'бэклог').title).toBe('бэклог');
+    // чужое — нельзя
+    expect(() => columns.rename('todo', 'Done')).toThrow('уже существует');
+    expect(() => columns.rename('todo', '   ')).toThrow('Укажите название столбца');
+  });
+
+  it('rename несуществующего столбца — ошибка', () => {
+    expect(() => columns.rename('ghost', 'X')).toThrow('Столбец не найден');
+  });
+
+  it('remove запрещает удалять столбец Done', () => {
+    expect(() => columns.remove('done')).toThrow('Столбец Done удалить нельзя');
+  });
+
+  it('remove запрещает удалять последний столбец', () => {
+    // Готовим доску из единственного столбца, удаляя Done напрямую
+    // (repo это запрещает, но инвариант «последний столбец» должен
+    // защищать сам remove даже при «битой» доске)
+    db.prepare('DELETE FROM columns WHERE id = ?').run('done');
+    db.prepare('DELETE FROM columns WHERE id = ?').run('in_progress');
+
+    expect(columns.list()).toHaveLength(1);
+    expect(() => columns.remove('todo')).toThrow('Нельзя удалить последний столбец');
+  });
+
+  it('remove пустого столбца удаляет его с доски', () => {
+    const created = columns.create({ title: 'Ревью', color: 'teal' });
+    columns.remove(created.id);
+    expect(columns.list().map((c) => c.id)).toEqual(['todo', 'in_progress', 'done']);
+  });
+
+  it('remove столбца с задачами без moveToColumnId — ошибка', () => {
+    repo.create(validInput, 'local'); // columnId: 'todo'
+    expect(() => columns.remove('todo')).toThrow('В столбце есть задачи');
+  });
+
+  it('remove транзакционно переносит задачи в указанный столбец', () => {
+    const first = repo.create(validInput, 'local');
+    const second = repo.create({ ...validInput, title: 'Вторая', tags: [] }, 'local');
+
+    columns.remove('todo', 'in_progress');
+
+    expect(columns.list().map((c) => c.id)).toEqual(['in_progress', 'done']);
+    expect(repo.get(first.id)?.columnId).toBe('in_progress');
+    expect(repo.get(second.id)?.columnId).toBe('in_progress');
+  });
+
+  it('remove отклоняет несуществующий/совпадающий moveToColumnId', () => {
+    repo.create(validInput, 'local');
+    expect(() => columns.remove('todo', 'ghost')).toThrow('Столбец для переноса не найден');
+    expect(() => columns.remove('todo', 'todo')).toThrow(
+      'Нельзя переносить задачи в удаляемый столбец',
+    );
+    // столбец с задачами остался на месте
+    expect(columns.list().map((c) => c.id)).toEqual(['todo', 'in_progress', 'done']);
+  });
+
+  it('remove несуществующего столбца — ошибка', () => {
+    expect(() => columns.remove('ghost')).toThrow('Столбец не найден');
+  });
+});
+
+describe('Миграция старой базы (статусы → столбцы)', () => {
+  /** Создаёт базу «старой» схемы: без column_id и без таблицы columns. */
+  function createLegacyDb(): InstanceType<typeof Database> {
+    const legacy = new Database(':memory:');
+    legacy.exec(`
+      CREATE TABLE tasks (
+        id          TEXT PRIMARY KEY,
+        title       TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        deadline    TEXT,
+        priority    TEXT NOT NULL DEFAULT 'medium',
+        tags        TEXT NOT NULL DEFAULT '[]',
+        status      TEXT NOT NULL DEFAULT 'todo',
+        created_at  TEXT NOT NULL,
+        updated_at  TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_tasks_status   ON tasks(status);
+      CREATE INDEX IF NOT EXISTS idx_tasks_deadline ON tasks(deadline);
+      CREATE TABLE IF NOT EXISTS settings (
+        key   TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+    `);
+    const insert = legacy.prepare(
+      `INSERT INTO tasks (id, title, description, deadline, priority, tags, status, created_at, updated_at)
+       VALUES (?, ?, '', ?, 'medium', '[]', ?, ?, ?)`,
+    );
+    const future = new Date(Date.now() + 86_400_000).toISOString();
+    const now = new Date().toISOString();
+    insert.run('old-todo', 'Старая в To Do', future, 'todo', now, now);
+    insert.run('old-progress', 'Старая в In Progress', future, 'in_progress', now, now);
+    insert.run('old-done', 'Старая закрытая', future, 'done', now, now);
+    return legacy;
+  }
+
+  it('prepareDatabase: добавляет column_id, бэкфиллит задачи, сеет столбцы', () => {
+    const legacy = createLegacyDb();
+    prepareDatabase(legacy); // идемпотентная миграция
+
+    // таблица columns засеяна тремя дефолтными столбцами
+    const migratedColumns = createColumnRepository(legacy).list();
+    expect(migratedColumns.map((c) => c.id)).toEqual(['todo', 'in_progress', 'done']);
+
+    // у задач появился column_id, равный старому статусу
+    const migratedRepo = createTaskRepository(legacy);
+    const byId = new Map(migratedRepo.list('local').map((t) => [t.id, t]));
+    expect(byId.get('old-todo')?.columnId).toBe('todo');
+    expect(byId.get('old-progress')?.columnId).toBe('in_progress');
+    expect(byId.get('old-done')?.columnId).toBe('done');
+
+    legacy.close();
+  });
+
+  it('после миграции findWithDeadlines не включает задачи в Done', () => {
+    const legacy = createLegacyDb();
+    prepareDatabase(legacy);
+
+    const migratedRepo = createTaskRepository(legacy);
+    const upcoming = migratedRepo.findWithDeadlines('local');
+    expect(upcoming.map((t) => t.id).sort()).toEqual(['old-progress', 'old-todo']);
+    expect(upcoming.some((t) => t.id === 'old-done')).toBe(false);
+
+    legacy.close();
+  });
+
+  it('prepareDatabase идемпотентен: повторный прогон ничего не ломает', () => {
+    const legacy = createLegacyDb();
+    prepareDatabase(legacy);
+    prepareDatabase(legacy); // второй прогон — no-op
+
+    const migratedColumns = createColumnRepository(legacy).list();
+    expect(migratedColumns).toHaveLength(3);
+    expect(createTaskRepository(legacy).list('local')).toHaveLength(3);
+
+    legacy.close();
+  });
+
+  it('миграция свежей базы: таблица создаётся сразу с column_id и owner_id', () => {
+    const fresh = new Database(':memory:');
+    prepareDatabase(fresh);
+
+    const info = fresh.prepare('PRAGMA table_info(tasks)').all() as { name: string }[];
+    expect(info.map((c) => c.name)).toContain('column_id');
+    expect(info.map((c) => c.name)).toContain('owner_id');
+    expect(createColumnRepository(fresh).list()).toHaveLength(3);
+
+    fresh.close();
+  });
+
+  it('миграция старой базы добавляет owner_id и бэкфиллит его значением local', () => {
+    const legacy = createLegacyDb();
+    // до миграции колонки владельца в таблице нет
+    const before = legacy.prepare('PRAGMA table_info(tasks)').all() as { name: string }[];
+    expect(before.map((c) => c.name)).not.toContain('owner_id');
+
+    prepareDatabase(legacy);
+
+    // колонка появилась, все старые задачи достаются владельцу 'local'
+    const after = legacy.prepare('PRAGMA table_info(tasks)').all() as { name: string }[];
+    expect(after.map((c) => c.name)).toContain('owner_id');
+    const owners = legacy.prepare('SELECT DISTINCT owner_id AS owner FROM tasks').all() as {
+      owner: string;
+    }[];
+    expect(owners).toEqual([{ owner: 'local' }]);
+
+    legacy.close();
+  });
+
+  it('миграция добавляет колонки archived/archived_at со значениями по умолчанию', () => {
+    const legacy = createLegacyDb();
+    // до миграции колонок архива в таблице нет
+    const before = legacy.prepare('PRAGMA table_info(tasks)').all() as { name: string }[];
+    expect(before.map((c) => c.name)).not.toContain('archived');
+    expect(before.map((c) => c.name)).not.toContain('archived_at');
+
+    prepareDatabase(legacy); // идемпотентная миграция
+
+    // колонки появились
+    const after = legacy.prepare('PRAGMA table_info(tasks)').all() as { name: string }[];
+    expect(after.map((c) => c.name)).toContain('archived');
+    expect(after.map((c) => c.name)).toContain('archived_at');
+
+    // значения дефолтные: все старые задачи «на доске», не в архиве
+    const migratedRepo = createTaskRepository(legacy);
+    for (const task of migratedRepo.list('local')) {
+      expect(task.archived).toBe(false);
+      expect(task.archivedAt).toBeNull();
+    }
+    expect(migratedRepo.listArchived('local')).toHaveLength(0);
+
+    legacy.close();
+  });
+
+  it('после миграции старой базы архив работает поверх мигрированных задач', () => {
+    const legacy = createLegacyDb();
+    prepareDatabase(legacy);
+
+    const migratedRepo = createTaskRepository(legacy);
+    // старая задача из Done архивируется и возвращается
+    const archived = migratedRepo.archive('old-done', 'local');
+    expect(archived.archived).toBe(true);
+    expect(migratedRepo.listArchived('local').map((t) => t.id)).toEqual(['old-done']);
+    expect(
+      migratedRepo
+        .list('local')
+        .map((t) => t.id)
+        .sort(),
+    ).toEqual(['old-progress', 'old-todo']);
+
+    const restored = migratedRepo.restore('old-done', 'local');
+    expect(restored.archived).toBe(false);
+    expect(restored.columnId).toBe('done');
+
+    legacy.close();
   });
 });
 
 describe('SettingsRepository', () => {
   it('write + read: значения переживают запись', () => {
     const settings = createSettingsRepository(db);
-    settings.write({ theme: 'dark', onboarded: true, deadlineThresholdHours: 6 });
+    settings.write({ theme: 'dark', language: 'en', onboarded: true, deadlineThresholdHours: 6 });
 
     expect(settings.read()).toEqual({
       theme: 'dark',
+      language: 'en',
       notificationsEnabled: true, // не меняли — осталось дефолтным
       deadlineThresholdHours: 6,
       onboarded: true,
@@ -112,14 +716,47 @@ describe('SettingsRepository', () => {
   it('read возвращает дефолты на пустой базе', () => {
     expect(createSettingsRepository(db).read()).toEqual({
       theme: 'system',
+      language: 'ru',
       notificationsEnabled: true,
       deadlineThresholdHours: 24,
       onboarded: false,
     });
   });
 
+  it('язык интерфейса пишется и читается (ru → en → ru)', () => {
+    const settings = createSettingsRepository(db);
+    expect(settings.write({ language: 'en' }).language).toBe('en');
+    expect(settings.read().language).toBe('en');
+    expect(settings.write({ language: 'ru' }).language).toBe('ru');
+
+    // язык хранится строкой в key/value-таблице
+    const stored = db.prepare("SELECT value FROM settings WHERE key = 'language'").get() as {
+      value: string;
+    };
+    expect(stored.value).toBe('ru');
+  });
+
+  it('read заменяет невалидный сохранённый язык дефолтом', () => {
+    const settings = createSettingsRepository(db);
+    settings.write({ language: 'en' });
+    // порча значения напрямую в БД (мимо валидации write)
+    db.exec("UPDATE settings SET value = 'de' WHERE key = 'language'");
+
+    expect(settings.read().language).toBe('ru');
+  });
+
+  it('write без языка не трогает сохранённое значение', () => {
+    const settings = createSettingsRepository(db);
+    settings.write({ language: 'en' });
+    settings.write({ theme: 'light' });
+
+    expect(settings.read().language).toBe('en');
+    expect(settings.read().theme).toBe('light');
+  });
+
   it.each([
     ['неверная тема', { theme: 'неон' as never }],
+    ['неверный язык', { language: 'de' as never }],
     ['неверный порог', { deadlineThresholdHours: 7 as never }],
     ['не-булев флаг', { onboarded: 'да' as never }],
   ])('валидация отклоняет патч: %s', (_, patch) => {

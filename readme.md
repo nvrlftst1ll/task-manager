@@ -1,15 +1,19 @@
 # Task Manager
 
 Кроссплатформенный менеджер задач для настольных ОС (Windows / macOS / Linux):
-канбан-доска, drag & drop, системные уведомления о дедлайнах, тёмная/светлая тема,
-горячие клавиши и кастомный title bar.
+канбан-доска с пользовательскими столбцами, архив выполненных задач по тегам,
+Markdown в описаниях, локальная авторизация по почте с отдельными профилями,
+два языка интерфейса (Русский/English), системные уведомления о дедлайнах,
+тёмная/светлая тема, горячие клавиши и кастомный title bar.
 
 **Стек:** Electron 33 · React 18 · TypeScript 5 · Zustand · better-sqlite3 (через IPC) ·
-Vite 5 · @dnd-kit · esbuild · ESLint + Prettier · Vitest + Playwright.
+Vite 5 · @dnd-kit · react-markdown · esbuild · ESLint + Prettier · Vitest + Playwright.
 
-Рядом с приложением лежит визуальная документация пользовательских сценариев:
-**`user-flow.html`** — блок-схема на чистом HTML + CSS (открывается в любом браузере,
-а также из меню приложения: Справка → Открыть схему User Flow).
+Рядом с приложением лежит визуальная документация пользовательских сценариев
+в двух форматах: **`user-flow.html`** — блок-схема на чистом HTML + CSS (открывается
+в любом браузере, а также из меню приложения: Справка → Открыть схему User Flow) и
+**`user-flow.drawio`** — та же схема из 8 сценариев в формате draw.io / diagrams.net
+(редактируемые фигуры и стрелки, легенда, шина переходов от Главного экрана).
 
 ---
 
@@ -33,7 +37,31 @@ Dev-режим — это три параллельных процесса:
    main/preload требуют перезапуска `npm run dev`.
 
 Можно разрабатывать интерфейс и вовсе без Electron — `npm run dev:renderer` запускает
-только Vite: приложение автоматически переключится на localStorage-адаптер с демо-данными.
+только Vite: приложение автоматически переключится на localStorage-адаптер с демо-данными
+(демо-задачи создаются для каждого вошедшего профиля).
+
+## Возможности (v1.3.0)
+
+- **Профили и вход по почте** — регистрация/вход (email + пароль, пароли — SHA-256 с солью);
+  каждому профилю — свои задачи; профили хранятся в localStorage, данные задач — в SQLite.
+  Профиль-чип в title bar: аватар с инициалами, email, выход.
+- **Канбан с настраиваемыми столбцами** — создание столбцов (название + цвет из 5),
+  переименование, удаление с переносом задач; drag & drop между любыми столбцами
+  (мышь и клавиатура: Space/стрелки).
+- **Архив выполненных задач по тегам** — массовая архивация (все выполненные или
+  только с выбранным тегом), окно архива с группировкой по тегам, поиском, возвратом
+  на доску и удалением навсегда.
+- **Markdown в описаниях** — рендер в деталях (заголовки, списки, чек-листы, код,
+  таблицы, цитаты, ссылки), предпросмотр прямо в форме; в карточках — чистый
+  сниппет. Ссылки открываются в системном браузере; сырой HTML не рендерится.
+- **FAB** — плавающая кнопка «новая задача» в правом нижнем углу.
+- **Адаптивная доска** — вертикальный скролл внутри столбцов, горизонтальный — при
+  переполнении столбцами; контент никогда не прячется под FAB.
+- **Настройки в модальном окне** — кнопка-шестерёнка в title bar (или Ctrl+,):
+  тема (светлая/тёмная/системная), язык интерфейса (Русский/English), уведомления
+  и порог дедлайна, экспорт задач в JSON, сброс данных профиля.
+- Поиск и фильтры (текст, столбец, приоритет, тег, дата), системные уведомления
+  о дедлайнах, онбординг (персональный), тосты, горячие клавиши Ctrl+N/Ctrl+F/Ctrl+,
 
 ## Остальные команды
 
@@ -82,18 +110,23 @@ task-manager/
 │  └─ ipc/                 # windows, database, settings,
 │                          # notifications, menu, repositories
 ├─ src/                    # renderer (React 18)
-│  ├─ components/          # TitleBar, KanbanBoard, TaskCard, формы…
-│  ├─ pages/               # BoardPage, SettingsPage
-│  ├─ store/               # Zustand: tasks, settings, ui
+│  ├─ components/          # TitleBar, KanbanBoard, TaskColumn, TaskCard,
+│  │                       # AuthScreen, ArchiveModal, SettingsModal,
+│  │                       # ColumnFormModal, Fab, Markdown, формы, Toast…
+│  ├─ pages/               # BoardPage
+│  ├─ store/               # Zustand: tasks, columns, settings,
+│  │                       # session, ui
 │  ├─ hooks/               # useHotkeys, useTheme
-│  ├─ lib/                 # validation, filters, api, format
-│  ├─ types/               # общие типы (Task, Settings, TaskApi)
+│  ├─ lib/                 # validation, filters, api, format, archive,
+│  │                       # markdown, auth, i18n, fab, localStorageApi
+│  ├─ types/               # общие типы (Task, BoardColumn, Settings, TaskApi)
 │  ├─ styles/global.css    # темы light/dark на CSS-переменных
 │  ├─ App.tsx
 │  └─ main.tsx
 ├─ tests/                  # unit / integration / e2e
 ├─ .github/workflows/      # CI (lint → typecheck → тесты → сборка)
-├─ user-flow.html          # Часть 1: блок-схема user flow
+├─ user-flow.html          # Часть 1: блок-схема user flow (HTML + CSS)
+├─ user-flow.drawio        # Часть 1: та же схема для diagrams.net / drawio
 └─ package.json, vite.config.ts, tsconfig*.json, eslint, prettier
 ```
 
@@ -132,15 +165,21 @@ Actions → Run workflow → включить «Собрать установщ�
 - `devlog.md` — история версий и изменений;
 - `context.md` — архитектура, схема БД и модулей (Mermaid);
 - `testlog.md` — журнал прогонов тестов (что и где реально запускалось);
+- `errors.md` — журнал ошибок: суть, причина, полное решение (Based v1.1.1);
 - `dialog.md` — внутренний журнал диалога разработки (не нужен для работы
   приложения, полезен для аудита);
 - `.env.example` — перечень переменных окружения.
 
 ## Данные
 
-Все задачи и настройки хранятся в SQLite: `app.getPath('userData')/task-manager.db`
-(Windows: `%APPDATA%/task-manager`, macOS: `~/Library/Application Support/task-manager`,
-Linux: `~/.config/task-manager`). Экспорт в JSON — в настройках приложения.
+- **Задачи** — SQLite: `app.getPath('userData')/task-manager.db`
+  (Windows: `%APPDATA%/task-manager`, macOS: `~/Library/Application Support/task-manager`,
+  Linux: `~/.config/task-manager`). Каждая задача привязана к профилю
+  (`owner_id`); колонки/архив — там же (`columns`, `archived`). Схема мигрирует
+  идемпотентно при запуске — старые базы обновляются без потери данных.
+- **Профили** — localStorage браузера/Electron (`tm:users`, `tm:session`):
+  email, отображаемое имя, хэш пароля (SHA-256 + соль) и персональный флаг
+  онбординга. Экспорт задач профиля в JSON — в настройках.
 
 ## Перенос дизайна в Figma
 
@@ -155,6 +194,8 @@ Linux: `~/.config/task-manager`). Экспорт в JSON — в настройк
   `global.css`; файл и станет отдельным файлом с дизайном;
 - `design-tokens.json` — токены в формате Tokens Studio (наборы
   `light` / `dark` / `core`), импорт через плагин Tokens Studio;
-- для Части 1: `user-flow.html` импортируется плагином html.to.design.
+- для Части 1: `user-flow.html` импортируется плагином html.to.design,
+  а `user-flow.drawio` открывается в draw.io напрямую (File → Open From →
+  Device) и экспортируется оттуда в PNG/SVG/PDF или в Figma как изображение.
 
 Пошаговая инструкция — в `figma/README.md`.

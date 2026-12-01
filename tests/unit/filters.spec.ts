@@ -30,9 +30,12 @@ function makeTask(overrides: Partial<Task> = {}, deadlineOffsetHours: number | n
     deadline,
     priority: 'medium',
     tags: [],
-    status: 'todo',
+    columnId: 'todo',
+    ownerId: 'local',
     createdAt: now,
     updatedAt: now,
+    archived: false,
+    archivedAt: null,
     ...overrides,
   };
 }
@@ -42,7 +45,7 @@ describe('filterTasks', () => {
     makeTask({ title: 'Купить кофе', tags: ['дом'] }, null),
     makeTask({ title: 'Ревью PR', description: 'ветка feature', tags: ['работа'] }, 2),
     makeTask({ title: 'Срочный фикс', priority: 'high', tags: ['работа', 'инфра'] }, -24),
-    makeTask({ title: 'Релиз v2', status: 'done' }, 48),
+    makeTask({ title: 'Релиз v2', columnId: 'done' }, 48),
   ];
 
   it('без фильтров возвращает всё', () => {
@@ -50,7 +53,9 @@ describe('filterTasks', () => {
   });
 
   it.each([
-    ['по статусу', { status: 'done' as const }, ['Релиз v2']],
+    ['по столбцу done', { columnId: 'done' }, ['Релиз v2']],
+    ['по столбцу todo', { columnId: 'todo' }, ['Купить кофе', 'Ревью PR', 'Срочный фикс']],
+    ['по кастомному столбцу', { columnId: 'b41d6c2a' }, []],
     ['по приоритету', { priority: 'high' as const }, ['Срочный фикс']],
     ['по тегу', { tag: 'работа' }, ['Ревью PR', 'Срочный фикс']],
     ['поиск по названию', { search: 'кофе' }, ['Купить кофе']],
@@ -83,13 +88,22 @@ describe('filterTasks', () => {
     expect(visible.map((t) => t.title)).toEqual(['Ревью PR']);
   });
 
+  it('комбинирует столбец с остальными фильтрами', () => {
+    const visible = filterTasks(tasks, {
+      ...DEFAULT_FILTERS,
+      columnId: 'todo',
+      tag: 'работа',
+    });
+    expect(visible.map((t) => t.title)).toEqual(['Ревью PR', 'Срочный фикс']);
+  });
+
   it('не находит ничего по несуществующей подстроке', () => {
     expect(filterTasks(tasks, { ...DEFAULT_FILTERS, search: 'зеппелин' })).toEqual([]);
   });
 });
 
 describe('sortTasks', () => {
-  it('раньше дедлайн — выше в колонке; без дедлайна — в конце', () => {
+  it('раньше дедлайн — выше в столбце; без дедлайна — в конце', () => {
     const tasks = [
       makeTask({ title: 'Позже' }, 48),
       makeTask({ title: 'Раньше' }, 1),
@@ -117,10 +131,7 @@ describe('sortTasks', () => {
 
 describe('collectTags', () => {
   it('собирает уникальные теги и сортирует по алфавиту', () => {
-    const tasks = [
-      makeTask({ tags: ['работа', 'релиз'] }),
-      makeTask({ tags: ['работа', 'дом'] }),
-    ];
+    const tasks = [makeTask({ tags: ['работа', 'релиз'] }), makeTask({ tags: ['работа', 'дом'] })];
     expect(collectTags(tasks)).toEqual(['дом', 'работа', 'релиз']);
   });
 
@@ -133,7 +144,7 @@ describe('hasActiveFilters', () => {
   it.each([
     ['дефолт', DEFAULT_FILTERS, false],
     ['текст', { ...DEFAULT_FILTERS, search: 'а' }, true],
-    ['статус', { ...DEFAULT_FILTERS, status: 'todo' }, true],
+    ['столбец', { ...DEFAULT_FILTERS, columnId: 'todo' }, true],
     ['дата', { ...DEFAULT_FILTERS, date: 'today' }, true],
     ['пробельный поиск не считается', { ...DEFAULT_FILTERS, search: '   ' }, false],
   ])('%s → %s', (_, filters, expected) => {
@@ -141,5 +152,5 @@ describe('hasActiveFilters', () => {
   });
 });
 // ============================================================
-// [END: Unit-тесты фильтрации]
+// [END: Unit-тесты фильтрации и сортировки]
 // ============================================================

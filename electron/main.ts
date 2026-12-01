@@ -67,6 +67,10 @@ function bootstrap(): void {
   registerDatabaseIpc({
     // наблюдатель сбрасывает память уведомлений по изменённой задаче
     onTaskMutated: (taskId) => watcher?.forget(taskId),
+    // смена активного профиля: уведомления — только о его задачах
+    onOwnerChange: (ownerId) => watcher?.setOwner(ownerId),
+    // сброс данных (deleteAll): память уведомлений очищается целиком
+    onTasksCleared: () => watcher?.forgetAll(),
   });
   registerSettingsIpc({ getDb });
   // ==========================================

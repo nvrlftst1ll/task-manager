@@ -14,6 +14,16 @@ export interface DeadlineWatcher {
   stop(): void;
   /** Сбрасывает память уведомлений по задаче (после её изменения). */
   forget(taskId: string): void;
+  /**
+   * Полная очистка памяти уведомлений: после deleteAll удалённые
+   * задачи не должны оставаться в памяти «уже уведомлённых».
+   */
+  forgetAll(): void;
+  /**
+   * Задаёт владельца, чьи дедлайны отслеживаются: вызывается при
+   * смене активного профиля (IPC-канал 'session:owner').
+   */
+  setOwner(ownerId: string): void;
 }
 
 /** Параметры создания наблюдателя (все зависимости — снаружи). */
@@ -46,6 +56,8 @@ export function createDeadlineWatcher(options: DeadlineWatcherOptions): Deadline
   const intervalMs = options.intervalMs ?? 60_000;
   const notifiedTaskIds = new Set<string>();
   let timer: ReturnType<typeof setInterval> | null = null;
+  // Владелец по умолчанию — задачи «до входа» до первого session:owner
+  let currentOwnerId = 'local';
 
   /** Показывает системное уведомление Electron. */
   function notify(task: Task, isOverdue: boolean): void {
@@ -73,7 +85,7 @@ export function createDeadlineWatcher(options: DeadlineWatcherOptions): Deadline
       if (!settings.notificationsEnabled) return;
 
       const now = Date.now();
-      for (const task of options.repository.findWithDeadlines()) {
+      for (const task of options.repository.findWithDeadlines(currentOwnerId)) {
         if (notifiedTaskIds.has(task.id) || !task.deadline) continue;
         const deadlineTs = Date.parse(task.deadline);
         if (Number.isNaN(deadlineTs)) continue;
@@ -104,6 +116,18 @@ export function createDeadlineWatcher(options: DeadlineWatcherOptions): Deadline
     },
     forget(taskId: string) {
       notifiedTaskIds.delete(taskId);
+    },
+    forgetAll() {
+      notifiedTaskIds.clear();
+    },
+    setOwner(ownerId: string) {
+      if (typeof ownerId !== 'string' || ownerId.trim() === '' || ownerId === currentOwnerId) {
+        return;
+      }
+      currentOwnerId = ownerId;
+      // Память уведомлений привязана к владельцу: новый профиль
+      // начинает с чистого листа (его задачи ещё не «зазвучали»)
+      notifiedTaskIds.clear();
     },
   };
 }

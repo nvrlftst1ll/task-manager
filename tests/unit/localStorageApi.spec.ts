@@ -2,10 +2,12 @@
 // [START: Unit-тесты localStorage-адаптера]
 // Адаптер работает с внедрённым хранилищем: вместо window.localStorage
 // подставляется Map-заглушка — тесты не зависят от браузера.
+// Задачи изолированы по владельцу: list/listArchived фильтруются,
+// мутации чужих задач невозможны, демо-сид генерируется на владельца.
 // ============================================================
 import { describe, expect, it } from 'vitest';
 import { LocalStorageApi, type StorageLike } from '../../src/lib/localStorageApi';
-import type { TaskInput } from '../../src/types';
+import type { BoardColumn, Task, TaskInput } from '../../src/types';
 
 class MemoryStorage implements StorageLike {
   private map = new Map<string, string>();
@@ -29,29 +31,31 @@ const validInput: TaskInput = {
   deadline: new Date(Date.now() + 86_400_000).toISOString(),
   priority: 'high',
   tags: ['демо'],
-  status: 'todo',
+  columnId: 'todo',
 };
 
 describe('LocalStorageApi — задачи', () => {
   it('создаёт задачу и возвращает её из списка', async () => {
     const api = new LocalStorageApi(new MemoryStorage());
-    const created = await api.tasks.create(validInput);
+    const created = await api.tasks.create(validInput, 'local');
 
     expect(created.id).toBeTruthy();
     expect(created.title).toBe('Подготовить демо');
     expect(created.createdAt).toBe(created.updatedAt);
+    expect(created.columnId).toBe('todo');
+    expect(created.ownerId).toBe('local');
 
-    const all = await api.tasks.list();
+    const all = await api.tasks.list('local');
     expect(all).toHaveLength(1);
     expect(all[0].id).toBe(created.id);
   });
 
   it('обновляет только переданные поля', async () => {
     const api = new LocalStorageApi(new MemoryStorage());
-    const created = await api.tasks.create(validInput);
+    const created = await api.tasks.create(validInput, 'local');
 
-    const updated = await api.tasks.update(created.id, { status: 'done', priority: 'low' });
-    expect(updated.status).toBe('done');
+    const updated = await api.tasks.update(created.id, { columnId: 'done', priority: 'low' });
+    expect(updated.columnId).toBe('done');
     expect(updated.priority).toBe('low');
     expect(updated.title).toBe('Подготовить демо'); // не затронуто патчем
     expect(updated.tags).toEqual(['демо']);
@@ -59,17 +63,17 @@ describe('LocalStorageApi — задачи', () => {
 
   it('удаляет задачу и сообщает об отсутствии', async () => {
     const api = new LocalStorageApi(new MemoryStorage());
-    const created = await api.tasks.create(validInput);
+    const created = await api.tasks.create(validInput, 'local');
 
-    expect(await api.tasks.remove(created.id)).toBe(true);
-    expect(await api.tasks.list()).toHaveLength(0);
-    expect(await api.tasks.remove(created.id)).toBe(false);
+    expect(await api.tasks.remove(created.id, 'local')).toBe(true);
+    expect(await api.tasks.list('local')).toHaveLength(0);
+    expect(await api.tasks.remove(created.id, 'local')).toBe(false);
   });
 
   it('обновление несуществующей задачи — ошибка', async () => {
     const api = new LocalStorageApi(new MemoryStorage());
     await expect(api.tasks.update('нет-такого-id', { title: 'x' })).rejects.toThrow(
-      'Задача не найдена'
+      'Задача не найдена',
     );
   });
 
@@ -77,19 +81,423 @@ describe('LocalStorageApi — задачи', () => {
     ['пустое название', { ...validInput, title: '   ' }],
     ['неверный приоритет', { ...validInput, priority: 'urgent' as never }],
     ['сломанная дата', { ...validInput, deadline: 'завтра' }],
+    ['пустой столбец', { ...validInput, columnId: '' }],
   ])('отклоняет некорректный вход: %s', async (_, input) => {
     const api = new LocalStorageApi(new MemoryStorage());
-    await expect(api.tasks.create(input)).rejects.toThrow();
+    await expect(api.tasks.create(input, 'local')).rejects.toThrow();
+  });
+
+  it.each([
+    ['пустой владелец', ''],
+    ['нестроковый владелец', undefined as never],
+    ['слишком длинный владелец', 'x'.repeat(65)],
+  ])('отклоняет некорректного владельца: %s', async (_, ownerId) => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await expect(api.tasks.create(validInput, ownerId)).rejects.toThrow();
+  });
+
+  it('создание задачи с несуществующим столбцом — ошибка', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await expect(
+      api.tasks.create({ ...validInput, columnId: 'нет-такого-столбца' }, 'local'),
+    ).rejects.toThrow('Столбец не найден');
   });
 
   it('переживает «перезапуск»: данные читаются из того же хранилища', async () => {
     const storage = new MemoryStorage();
     const first = new LocalStorageApi(storage);
-    const created = await first.tasks.create(validInput);
+    const created = await first.tasks.create(validInput, 'local');
 
     const second = new LocalStorageApi(storage); // новое «приложение»
-    const all = await second.tasks.list();
+    const all = await second.tasks.list('local');
     expect(all.map((t) => t.id)).toEqual([created.id]);
+  });
+
+  it('мигрирует старые задачи без columnId: columnId берётся из status', async () => {
+    const storage = new MemoryStorage();
+    // Пишем «легаси»-записи напрямую, минуя адаптер
+    const legacy = [
+      { id: 'legacy-1', title: 'Старая', status: 'in_progress' },
+      { id: 'legacy-2', title: 'Ещё старее', status: 'done' },
+      { id: 'legacy-3', title: 'Без статуса' },
+    ];
+    storage.setItem('tm:tasks', JSON.stringify(legacy));
+
+    const api = new LocalStorageApi(storage);
+    const tasks = await api.tasks.list('local');
+    expect(tasks.map((t) => t.columnId)).toEqual(['in_progress', 'done', 'todo']);
+    // записи до авторизации достаются владельцу 'local'
+    expect(tasks.every((t) => t.ownerId === 'local')).toBe(true);
+  });
+});
+
+describe('LocalStorageApi — изоляция задач по владельцу', () => {
+  it('list одного владельца не видит задачи другого', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await api.tasks.create(validInput, 'owner-a');
+    await api.tasks.create({ ...validInput, title: 'Задача Б' }, 'owner-b');
+
+    const listA = await api.tasks.list('owner-a');
+    expect(listA).toHaveLength(1);
+    expect(listA[0].title).toBe('Подготовить демо');
+    expect(listA[0].ownerId).toBe('owner-a');
+
+    expect(await api.tasks.list('owner-b')).toHaveLength(1);
+    expect(await api.tasks.list('owner-c')).toHaveLength(0);
+  });
+
+  it('listArchived изолирован по владельцу', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    const taskA = await api.tasks.create(validInput, 'owner-a');
+    const taskB = await api.tasks.create({ ...validInput, title: 'Задача Б' }, 'owner-b');
+    await api.tasks.archive(taskA.id, 'owner-a');
+    await api.tasks.archive(taskB.id, 'owner-b');
+
+    expect((await api.tasks.listArchived('owner-a')).map((t) => t.id)).toEqual([taskA.id]);
+    expect((await api.tasks.listArchived('owner-b')).map((t) => t.id)).toEqual([taskB.id]);
+    expect(await api.tasks.listArchived('owner-c')).toHaveLength(0);
+  });
+
+  it('удаление чужой задачи возвращает false и не трогает её', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    const created = await api.tasks.create(validInput, 'owner-a');
+
+    expect(await api.tasks.remove(created.id, 'owner-b')).toBe(false);
+    expect(await api.tasks.list('owner-a')).toHaveLength(1);
+    // свой владелец удаляет успешно
+    expect(await api.tasks.remove(created.id, 'owner-a')).toBe(true);
+  });
+
+  it('архивация/восстановление чужой задачи — «Задача не найдена»', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    const created = await api.tasks.create(validInput, 'owner-a');
+
+    await expect(api.tasks.archive(created.id, 'owner-b')).rejects.toThrow('Задача не найдена');
+    // задача не тронута
+    expect((await api.tasks.list('owner-a')).map((t) => t.id)).toEqual([created.id]);
+
+    await api.tasks.archive(created.id, 'owner-a');
+    await expect(api.tasks.restore(created.id, 'owner-b')).rejects.toThrow('Задача не найдена');
+    expect((await api.tasks.listArchived('owner-a')).map((t) => t.id)).toEqual([created.id]);
+  });
+
+  it('archiveDone архивирует только выполненные задачи владельца', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await api.tasks.create({ ...validInput, columnId: 'done', tags: [] }, 'owner-a');
+    await api.tasks.create({ ...validInput, columnId: 'done', tags: [] }, 'owner-b');
+    await api.tasks.create(validInput, 'owner-a'); // невыполненная
+
+    const count = await api.tasks.archiveDone(undefined, 'owner-a');
+
+    expect(count).toBe(1);
+    expect((await api.tasks.list('owner-a')).map((t) => t.title)).toEqual(['Подготовить демо']);
+    // выполненная задача владельца b не тронута
+    expect(await api.tasks.list('owner-b')).toHaveLength(1);
+    expect(await api.tasks.listArchived('owner-a')).toHaveLength(1);
+  });
+
+  it('session.setOwner запоминает владельца (симметрия с main)', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    expect(api.currentOwnerId).toBe('local');
+
+    await api.session.setOwner('owner-42');
+    expect(api.currentOwnerId).toBe('owner-42');
+
+    await expect(api.session.setOwner('')).rejects.toThrow();
+  });
+});
+
+describe('LocalStorageApi — столбцы', () => {
+  it('list засеивает три дефолтных столбца на пустом хранилище', async () => {
+    const storage = new MemoryStorage();
+    const api = new LocalStorageApi(storage);
+
+    const columns = await api.columns.list();
+    expect(columns.map((c) => c.id)).toEqual(['todo', 'in_progress', 'done']);
+    expect(columns.map((c) => c.title)).toEqual(['To Do', 'In Progress', 'Done']);
+    expect(columns.find((c) => c.id === 'done')?.isDone).toBe(true);
+    expect(columns.filter((c) => c.isDone)).toHaveLength(1);
+    // сид сохранился в хранилище — повторное чтение не пересеивает
+    expect(await api.columns.list()).toHaveLength(3);
+  });
+
+  it('create добавляет столбец с isDone=false и позицией max+1', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    const created = await api.columns.create({ title: 'Ревью', color: 'rose' });
+
+    expect(created.id).toBeTruthy();
+    expect(created.title).toBe('Ревью');
+    expect(created.color).toBe('rose');
+    expect(created.isDone).toBe(false);
+    expect(created.position).toBe(3);
+
+    const columns = await api.columns.list();
+    expect(columns.map((c) => c.title)).toEqual(['To Do', 'In Progress', 'Done', 'Ревью']);
+  });
+
+  it('create нормализует невалидный цвет в slate', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    const created = await api.columns.create({ title: 'Ревью', color: 'indigo' as never });
+    expect(created.color).toBe('slate');
+  });
+
+  it('create отклоняет дубликат названия без учёта регистра', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await expect(api.columns.create({ title: 'to do', color: 'teal' })).rejects.toThrow(
+      'Столбец «to do» уже существует',
+    );
+  });
+
+  it('create отклоняет пустое и слишком длинное название', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await expect(api.columns.create({ title: '   ', color: 'teal' })).rejects.toThrow(
+      'Укажите название столбца',
+    );
+    await expect(api.columns.create({ title: 'а'.repeat(41), color: 'teal' })).rejects.toThrow(
+      'не больше',
+    );
+  });
+
+  it('rename меняет название и не даёт дубликат с другими столбцами', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    const renamed = await api.columns.rename('todo', 'Бэклог');
+    expect(renamed.title).toBe('Бэклог');
+    expect((await api.columns.list()).find((c) => c.id === 'todo')?.title).toBe('Бэклог');
+
+    // своё имя оставить можно (сравнение без учёта самого столбца)
+    expect((await api.columns.rename('todo', 'бэклог')).title).toBe('бэклог');
+    // а имя соседа — нельзя
+    await expect(api.columns.rename('todo', 'done')).rejects.toThrow('уже существует');
+  });
+
+  it('rename несуществующего столбца — ошибка', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await expect(api.columns.rename('нет-такого', 'X')).rejects.toThrow('Столбец не найден');
+  });
+
+  it('remove запрещает удалять столбец Done', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await expect(api.columns.remove('done')).rejects.toThrow('Столбец Done удалить нельзя');
+  });
+
+  it('remove запрещает удалять последний столбец', async () => {
+    const storage = new MemoryStorage();
+    // «старая» доска из одного кастомного столбца (Done уже удалён напрямую)
+    const single: BoardColumn[] = [
+      {
+        id: 'solo',
+        title: 'Solo',
+        position: 0,
+        color: 'teal',
+        isDone: false,
+        createdAt: new Date().toISOString(),
+      },
+    ];
+    storage.setItem('tm:columns', JSON.stringify(single));
+
+    const api = new LocalStorageApi(storage);
+    await expect(api.columns.remove('solo')).rejects.toThrow('Нельзя удалить последний столбец');
+  });
+
+  it('remove пустого столбца работает', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    const created = await api.columns.create({ title: 'Ревью', color: 'teal' });
+    await api.columns.remove(created.id);
+    expect((await api.columns.list()).map((c) => c.id)).toEqual(['todo', 'in_progress', 'done']);
+  });
+
+  it('remove столбца с задачами без moveToColumnId — ошибка', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await api.tasks.create(validInput, 'local'); // columnId: 'todo'
+
+    await expect(api.columns.remove('todo')).rejects.toThrow('В столбце есть задачи');
+  });
+
+  it('remove переносит задачи в указанный столбец', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    const task = await api.tasks.create(validInput, 'local'); // columnId: 'todo'
+
+    await api.columns.remove('todo', 'in_progress');
+
+    expect((await api.columns.list()).map((c) => c.id)).toEqual(['in_progress', 'done']);
+    const tasks = await api.tasks.list('local');
+    expect(tasks.map((t) => t.columnId)).toEqual(['in_progress']);
+    expect(tasks[0].id).toBe(task.id);
+    expect(tasks[0].title).toBe('Подготовить демо'); // данные задачи не потеряны
+  });
+
+  it('remove отклоняет несуществующий и совпадающий moveToColumnId', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await api.tasks.create(validInput, 'local');
+
+    await expect(api.columns.remove('todo', 'нет-такого')).rejects.toThrow(
+      'Столбец для переноса не найден',
+    );
+    await expect(api.columns.remove('todo', 'todo')).rejects.toThrow(
+      'Нельзя переносить задачи в удаляемый столбец',
+    );
+  });
+
+  it('мигрирует старые задачи при удалении столбца, куда они «смотрели»', async () => {
+    const storage = new MemoryStorage();
+    storage.setItem(
+      'tm:tasks',
+      JSON.stringify([{ id: 'l1', title: 'Легаси', status: 'in_progress' }]),
+    );
+
+    const api = new LocalStorageApi(storage);
+    // миграция при чтении отправила задачу в in_progress — перенос при удалении
+    await api.columns.remove('in_progress', 'done');
+    const tasks = await api.tasks.list('local');
+    expect(tasks.map((t) => t.columnId)).toEqual(['done']);
+  });
+});
+
+describe('LocalStorageApi — архив', () => {
+  it('полный сценарий: archive → list не видит, listArchived видит → restore → обратно', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    const created = await api.tasks.create(validInput, 'local');
+
+    const archived = await api.tasks.archive(created.id, 'local');
+    expect(archived.archived).toBe(true);
+    expect(archived.archivedAt).toBeTruthy();
+    expect(archived.columnId).toBe('todo'); // столбец не меняется
+
+    // доска не видит задачу, архив — видит
+    expect(await api.tasks.list('local')).toHaveLength(0);
+    const archivedList = await api.tasks.listArchived('local');
+    expect(archivedList.map((t) => t.id)).toEqual([created.id]);
+    expect(archivedList[0].archived).toBe(true);
+
+    // возврат на доску
+    const restored = await api.tasks.restore(created.id, 'local');
+    expect(restored.archived).toBe(false);
+    expect(restored.archivedAt).toBeNull();
+    expect(await api.tasks.list('local')).toHaveLength(1);
+    expect(await api.tasks.listArchived('local')).toHaveLength(0);
+  });
+
+  it('архив переживает «перезапуск» приложения', async () => {
+    const storage = new MemoryStorage();
+    const first = new LocalStorageApi(storage);
+    const created = await first.tasks.create(validInput, 'local');
+    await first.tasks.archive(created.id, 'local');
+
+    const second = new LocalStorageApi(storage);
+    expect(await second.tasks.list('local')).toHaveLength(0);
+    expect((await second.tasks.listArchived('local')).map((t) => t.id)).toEqual([created.id]);
+  });
+
+  it('старые записи без полей архива читаются как «на доске»', async () => {
+    const storage = new MemoryStorage();
+    storage.setItem(
+      'tm:tasks',
+      JSON.stringify([{ id: 'old-1', title: 'Старая', columnId: 'todo' }]),
+    );
+
+    const api = new LocalStorageApi(storage);
+    const tasks = await api.tasks.list('local');
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0].archived).toBe(false);
+    expect(tasks[0].archivedAt).toBeNull();
+    expect(await api.tasks.listArchived('local')).toHaveLength(0);
+  });
+
+  it('archive/restore несуществующей задачи — ошибка', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await expect(api.tasks.archive('нет-такого-id', 'local')).rejects.toThrow('Задача не найдена');
+    await expect(api.tasks.restore('нет-такого-id', 'local')).rejects.toThrow('Задача не найдена');
+  });
+
+  it('archiveDone без тега архивирует только выполненные (isDone-столбец)', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    const doneFirst = await api.tasks.create(
+      { ...validInput, columnId: 'done', tags: [] },
+      'local',
+    );
+    const doneSecond = await api.tasks.create(
+      { ...validInput, columnId: 'done', tags: [] },
+      'local',
+    );
+    const open = await api.tasks.create(validInput, 'local');
+
+    const count = await api.tasks.archiveDone(undefined, 'local');
+
+    expect(count).toBe(2);
+    expect((await api.tasks.listArchived('local')).map((t) => t.id).sort()).toEqual(
+      [doneFirst.id, doneSecond.id].sort(),
+    );
+    expect((await api.tasks.list('local')).map((t) => t.id)).toEqual([open.id]);
+  });
+
+  it('archiveDone с тегом: только задачи тега, сравнение без учёта регистра', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await api.tasks.create(
+      { ...validInput, title: 'Работа', columnId: 'done', tags: ['Работа'] },
+      'local',
+    );
+    await api.tasks.create(
+      { ...validInput, title: 'Дом', columnId: 'done', tags: ['дом'] },
+      'local',
+    );
+    await api.tasks.create({ ...validInput, title: 'Открытая', tags: ['Работа'] }, 'local');
+
+    const count = await api.tasks.archiveDone('РАБОТА', 'local');
+
+    expect(count).toBe(1);
+    expect((await api.tasks.listArchived('local')).map((t) => t.title)).toEqual(['Работа']);
+    // невыполненная с тем же тегом не тронута
+    expect((await api.tasks.list('local')).map((t) => t.title).sort()).toEqual(['Дом', 'Открытая']);
+  });
+
+  it('archiveDone без выполненных возвращает 0', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await api.tasks.create(validInput, 'local'); // невыполненная
+
+    expect(await api.tasks.archiveDone(undefined, 'local')).toBe(0);
+    expect(await api.tasks.list('local')).toHaveLength(1);
+  });
+
+  it('удаление архивной задачи вычищает её из архива', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    const created = await api.tasks.create(validInput, 'local');
+    await api.tasks.archive(created.id, 'local');
+
+    expect(await api.tasks.remove(created.id, 'local')).toBe(true);
+    expect(await api.tasks.listArchived('local')).toHaveLength(0);
+    expect(await api.tasks.list('local')).toHaveLength(0);
+    expect(await api.tasks.remove(created.id, 'local')).toBe(false);
+  });
+
+  it('listArchived сортирует по моменту архивации: новые выше', async () => {
+    const storage = new MemoryStorage();
+    // пишем архив напрямую: разные archivedAt
+    const archivedRecord = (id: string, title: string, archivedAt: string) => ({
+      id,
+      title,
+      description: '',
+      deadline: null,
+      priority: 'medium',
+      tags: [],
+      columnId: 'done',
+      ownerId: 'local',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      archived: true,
+      archivedAt,
+    });
+    storage.setItem('tm:columns', JSON.stringify([]));
+    storage.setItem(
+      'tm:tasks',
+      JSON.stringify([
+        archivedRecord('a-old', 'Старая', '2026-01-01T00:00:00.000Z'),
+        archivedRecord('b-new', 'Новая', '2026-02-01T00:00:00.000Z'),
+      ]),
+    );
+
+    const api = new LocalStorageApi(storage);
+    const ids = (await api.tasks.listArchived('local')).map((t) => t.id);
+    expect(ids).toEqual(['b-new', 'a-old']);
   });
 });
 
@@ -98,6 +506,7 @@ describe('LocalStorageApi — настройки', () => {
     const api = new LocalStorageApi(new MemoryStorage());
     const settings = await api.settings.getAll();
     expect(settings.theme).toBe('system');
+    expect(settings.language).toBe('ru');
     expect(settings.notificationsEnabled).toBe(true);
     expect(settings.deadlineThresholdHours).toBe(24);
     expect(settings.onboarded).toBe(false);
@@ -112,6 +521,40 @@ describe('LocalStorageApi — настройки', () => {
     expect(await api.settings.getAll()).toEqual(saved);
   });
 
+  it('сохраняет и читает язык интерфейса', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    const saved = await api.settings.set({ language: 'en' });
+    expect(saved.language).toBe('en');
+    expect((await api.settings.getAll()).language).toBe('en');
+
+    // обратное переключение на русский
+    expect((await api.settings.set({ language: 'ru' })).language).toBe('ru');
+  });
+
+  it('отклоняет некорректный язык интерфейса', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await expect(api.settings.set({ language: 'de' as never })).rejects.toThrow(
+      'Некорректный язык интерфейса',
+    );
+    // неверное значение не записалось — остаётся дефолт
+    expect((await api.settings.getAll()).language).toBe('ru');
+  });
+
+  it('санитизирует невалидный язык в сохранённых настройках (зеркало репозитория)', async () => {
+    const storage = new MemoryStorage();
+    storage.setItem(
+      'tm:settings',
+      JSON.stringify({ theme: 'dark', language: 'de', deadlineThresholdHours: 6 }),
+    );
+
+    const api = new LocalStorageApi(storage);
+    const settings = await api.settings.getAll();
+    // theme/threshold читаются как записаны, язык — заменён дефолтом
+    expect(settings.theme).toBe('dark');
+    expect(settings.deadlineThresholdHours).toBe(6);
+    expect(settings.language).toBe('ru');
+  });
+
   it.each([
     ['неверная тема', { theme: 'неон' as never }],
     ['неверный порог', { deadlineThresholdHours: 5 as never }],
@@ -121,16 +564,129 @@ describe('LocalStorageApi — настройки', () => {
   });
 });
 
+describe('LocalStorageApi — сброс данных (deleteAll)', () => {
+  it('удаляет все задачи владельца, включая архив, и возвращает число', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    const first = await api.tasks.create(validInput, 'owner-a');
+    const second = await api.tasks.create({ ...validInput, title: 'Вторая' }, 'owner-a');
+    const done = await api.tasks.create({ ...validInput, columnId: 'done' }, 'owner-a');
+    await api.tasks.archive(done.id, 'owner-a');
+    expect(await api.tasks.listArchived('owner-a')).toHaveLength(1);
+
+    const removed = await api.tasks.deleteAll('owner-a');
+
+    expect(removed).toBe(3);
+    expect(await api.tasks.list('owner-a')).toHaveLength(0);
+    expect(await api.tasks.listArchived('owner-a')).toHaveLength(0);
+    // задачи больше не существуют (повторное удаление — 0)
+    expect(await api.tasks.deleteAll('owner-a')).toBe(0);
+    expect(await api.tasks.remove(first.id, 'owner-a')).toBe(false);
+    expect(await api.tasks.remove(second.id, 'owner-a')).toBe(false);
+  });
+
+  it('удаляет только задачи своего владельца', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await api.tasks.create(validInput, 'owner-a');
+    const foreign = await api.tasks.create({ ...validInput, title: 'Чужая' }, 'owner-b');
+    const foreignDone = await api.tasks.create({ ...validInput, columnId: 'done' }, 'owner-b');
+    await api.tasks.archive(foreignDone.id, 'owner-b');
+
+    const removed = await api.tasks.deleteAll('owner-a');
+
+    expect(removed).toBe(1);
+    // задачи владельца b не тронуты — и доска, и архив
+    expect((await api.tasks.list('owner-b')).map((t) => t.id)).toEqual([foreign.id]);
+    expect(await api.tasks.listArchived('owner-b')).toHaveLength(1);
+  });
+
+  it('возвращает 0 без задач владельца (это не ошибка)', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await api.tasks.create(validInput, 'owner-a');
+
+    expect(await api.tasks.deleteAll('owner-empty')).toBe(0);
+    expect(await api.tasks.list('owner-a')).toHaveLength(1);
+  });
+
+  it.each([
+    ['пустой владелец', ''],
+    ['нестроковый владелец', undefined as never],
+  ])('отклоняет некорректного владельца: %s', async (_, ownerId) => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await expect(api.tasks.deleteAll(ownerId)).rejects.toThrow();
+  });
+});
+
 describe('LocalStorageApi — демо-данные', () => {
-  it('ensureSeed наполняет хранилище однократно', async () => {
+  it('ensureSeed наполняет хранилище демо-задачами владельца однократно', async () => {
     const storage = new MemoryStorage();
     const api = new LocalStorageApi(storage);
-    api.ensureSeed();
-    api.ensureSeed(); // повторный вызов ничего не должен добавить
+    api.ensureSeed('local');
+    api.ensureSeed('local'); // повторный вызов ничего не должен добавить
 
-    const all = await api.tasks.list();
+    const all = await api.tasks.list('local');
     expect(all.length).toBe(4);
-    expect(all.some((t) => t.status === 'done')).toBe(true);
+    expect(all.every((t) => t.ownerId === 'local')).toBe(true);
+    expect(all.some((t) => t.columnId === 'done')).toBe(true);
+    expect(all.every((t) => typeof t.columnId === 'string')).toBe(true);
+  });
+
+  it('сид-задачи раскладываются по дефолтным столбцам', async () => {
+    const storage = new MemoryStorage();
+    const api = new LocalStorageApi(storage);
+    api.ensureSeed('local');
+
+    const tasks: Task[] = await api.tasks.list('local');
+    const columns = await api.columns.list();
+    const columnIds = new Set(columns.map((c) => c.id));
+    expect(tasks.every((t) => columnIds.has(t.columnId))).toBe(true);
+  });
+
+  it('сид генерируется для нового владельца и не виден другим', async () => {
+    const storage = new MemoryStorage();
+    const api = new LocalStorageApi(storage);
+    api.ensureSeed('owner-a');
+
+    // демо-задачи принадлежат только владельцу owner-a
+    expect(await api.tasks.list('owner-a')).toHaveLength(4);
+    expect(await api.tasks.list('local')).toHaveLength(0);
+    expect(await api.tasks.list('owner-b')).toHaveLength(0);
+
+    // повторный вызов для того же владельца ничего не добавляет
+    api.ensureSeed('owner-a');
+    expect(await api.tasks.list('owner-a')).toHaveLength(4);
+
+    // другой владелец получает свой собственный сид
+    api.ensureSeed('owner-b');
+    expect(await api.tasks.list('owner-b')).toHaveLength(4);
+    expect(await api.tasks.list('owner-a')).toHaveLength(4);
+  });
+
+  it('старый флаг tm:seeded валиден только для владельца local', async () => {
+    const storage = new MemoryStorage();
+    storage.setItem('tm:seeded', 'true');
+    const api = new LocalStorageApi(storage);
+
+    // для 'local' сид не пересеивается (считается выполненным)
+    api.ensureSeed('local');
+    expect(await api.tasks.list('local')).toHaveLength(0);
+
+    // а новый владелец всё равно получает демо-задачи
+    api.ensureSeed('owner-new');
+    expect(await api.tasks.list('owner-new')).toHaveLength(4);
+  });
+
+  it('ensureSeed не затирает чужие задачи и не пересеивает при своих', async () => {
+    const storage = new MemoryStorage();
+    const api = new LocalStorageApi(storage);
+    await api.tasks.create(validInput, 'owner-existing');
+    api.ensureSeed('owner-existing');
+
+    // у владельца уже есть задача — демо-данные не добавляются
+    expect(await api.tasks.list('owner-existing')).toHaveLength(1);
+    // но другому владельцу сид создаётся
+    api.ensureSeed('owner-fresh');
+    expect(await api.tasks.list('owner-fresh')).toHaveLength(4);
+    expect(await api.tasks.list('owner-existing')).toHaveLength(1);
   });
 });
 // ============================================================

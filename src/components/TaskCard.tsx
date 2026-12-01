@@ -3,38 +3,85 @@
 // TaskCardView — чистая презентация (используется и в DragOverlay);
 // TaskCard — draggable-обёртка. Клик/Enter открывают детали,
 // Space запускает перетаскивание с клавиатуры (dnd-kit).
+// Признак «выполнено» приходит от столбца (isDone), а не от задачи.
 // ============================================================
 import { useMemo } from 'react';
 import { useDraggable } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
-import { PRIORITY_LABELS, type Task } from '../types';
+import type { Task } from '../types';
 import { formatDeadlineShort } from '../lib/format';
+import { useTranslation } from '../lib/i18n';
+import { markdownToPlain } from '../lib/markdown';
 import { useUiStore } from '../store/uiStore';
 import { IconCalendar } from './icons';
 
+// ============================================================
+// [START: Сниппет описания для карточки]
+// ============================================================
+/** Максимальная длина сниппета описания в карточке. */
+const DESCRIPTION_SNIPPET_MAX = 120;
+
+/** Многоточие, добавляемое к обрезанному сниппету. */
+const SNIPPET_ELLIPSIS = '…';
+
+/**
+ * Готовит однострочный сниппет описания для карточки: Markdown
+ * превращается в чистый текст (markdownToPlain), переводы строк —
+ * в пробелы, длинный текст обрезается до DESCRIPTION_SNIPPET_MAX
+ * символов с многоточием. Разметка не «просачивается» в карточку.
+ * @param description исходное описание задачи (может быть пустым)
+ * @returns сниппет либо '' (описания нет/в нём только разметка)
+ */
+function descriptionSnippet(description: string): string {
+  const plain = markdownToPlain(description)
+    .replace(/\s*\n\s*/g, ' ')
+    .trim();
+  if (plain.length <= DESCRIPTION_SNIPPET_MAX) {
+    return plain;
+  }
+  return `${plain.slice(0, DESCRIPTION_SNIPPET_MAX).trimEnd()}${SNIPPET_ELLIPSIS}`;
+}
+// ============================================================
+// [END: Сниппет описания для карточки]
+// ============================================================
+
 /** Презентационная часть карточки (без drag-логики). */
-export function TaskCardView({ task, overlay = false }: { task: Task; overlay?: boolean }) {
+export function TaskCardView({
+  task,
+  overlay = false,
+  isDone = false,
+}: {
+  task: Task;
+  overlay?: boolean;
+  /** Задача считается выполненной, если её столбец has isDone. */
+  isDone?: boolean;
+}) {
+  const { t, language } = useTranslation();
   const deadlineTs = task.deadline ? Date.parse(task.deadline) : null;
-  const overdue = deadlineTs !== null && deadlineTs < Date.now() && task.status !== 'done';
+  const overdue = deadlineTs !== null && deadlineTs < Date.now() && !isDone;
+  // Сниппет — чистый текст без разметки: тяжёлая конвертация кэшируется
+  const snippet = useMemo(() => descriptionSnippet(task.description), [task.description]);
 
   return (
-    <article className={`task-card task-card--${task.priority}${overlay ? ' task-card--overlay' : ''}`}>
+    <article
+      className={`task-card task-card--${task.priority}${overlay ? ' task-card--overlay' : ''}`}
+    >
       <div className="task-card__top">
-        <span className={`chip chip--prio-${task.priority}`}>{PRIORITY_LABELS[task.priority]}</span>
-        {overdue && <span className="task-card__overdue">Просрочено</span>}
-        {task.status === 'done' && <span className="task-card__done">Выполнено</span>}
+        <span className={`chip chip--prio-${task.priority}`}>{t(`priority.${task.priority}`)}</span>
+        {overdue && <span className="task-card__overdue">{t('card.overdue')}</span>}
+        {isDone && <span className="task-card__done">{t('card.done')}</span>}
       </div>
 
       <h4 className="task-card__title">{task.title}</h4>
 
-      {task.description && <p className="task-card__desc">{task.description}</p>}
+      {snippet !== '' && <p className="task-card__desc">{snippet}</p>}
 
       {(task.deadline || task.tags.length > 0) && (
         <div className="task-card__meta">
           {task.deadline && (
             <span className={`task-card__deadline${overdue ? ' task-card__deadline--late' : ''}`}>
               <IconCalendar size={13} />
-              {formatDeadlineShort(task.deadline)}
+              {formatDeadlineShort(task.deadline, language)}
             </span>
           )}
           {task.tags.map((tag) => (
@@ -48,18 +95,15 @@ export function TaskCardView({ task, overlay = false }: { task: Task; overlay?: 
   );
 }
 
-/** Draggable-карточка колонки. */
-export function TaskCard({ task }: { task: Task }) {
+/** Draggable-карточка столбца. */
+export function TaskCard({ task, isDone = false }: { task: Task; isDone?: boolean }) {
   const openDetail = useUiStore((s) => s.openDetail);
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: task.id,
   });
 
   // transform у LiveAnnouncer-ов dnd-kit приходит готовым к CSS
-  const style = useMemo(
-    () => ({ transform: CSS.Translate.toString(transform) }),
-    [transform]
-  );
+  const style = useMemo(() => ({ transform: CSS.Translate.toString(transform) }), [transform]);
 
   return (
     <div
@@ -77,7 +121,7 @@ export function TaskCard({ task }: { task: Task }) {
         }
       }}
     >
-      <TaskCardView task={task} />
+      <TaskCardView task={task} isDone={isDone} />
     </div>
   );
 }

@@ -5,11 +5,15 @@
 // ============================================================
 import { describe, expect, it } from 'vitest';
 import {
+  MAX_COLUMN_TITLE_LENGTH,
   MAX_TAGS_COUNT,
   MAX_TITLE_LENGTH,
   assertTaskInput,
+  isColumnTitleUnique,
+  normalizeColumnColor,
   normalizeTags,
   toTaskInput,
+  validateColumnTitle,
   validateTaskForm,
   type TaskFormValues,
 } from '../../src/lib/validation';
@@ -20,6 +24,7 @@ const validForm: TaskFormValues = {
   deadline: '',
   priority: 'medium',
   tags: [],
+  columnId: 'todo',
 };
 
 describe('validateTaskForm (форма задачи)', () => {
@@ -42,13 +47,14 @@ describe('validateTaskForm (форма задачи)', () => {
     expect(errors.title).toBeUndefined();
   });
 
+  it('показывает ошибку при пустом столбце', () => {
+    const errors = validateTaskForm({ ...validForm, columnId: '  ' });
+    expect(errors.columnId).toBe('Укажите столбец');
+  });
+
   it.each([
     ['некорректная строка', 'не-дата-вовсе', 'Некорректная дата дедлайна'],
-    [
-      'дедлайн в прошлом',
-      '2000-01-01T10:00',
-      'Дедлайн не может быть в прошлом',
-    ],
+    ['дедлайн в прошлом', '2000-01-01T10:00', 'Дедлайн не может быть в прошлом'],
   ])('ошибка дедлайна: %s', (_, deadline, expected) => {
     const errors = validateTaskForm({ ...validForm, deadline });
     expect(errors.deadline).toBe(expected);
@@ -58,7 +64,7 @@ describe('validateTaskForm (форма задачи)', () => {
     const future = new Date(Date.now() + 86_400_000);
     const pad = (n: number) => String(n).padStart(2, '0');
     const local = `${future.getFullYear()}-${pad(future.getMonth() + 1)}-${pad(
-      future.getDate()
+      future.getDate(),
     )}T${pad(future.getHours())}:${pad(future.getMinutes())}`;
     expect(validateTaskForm({ ...validForm, deadline: local }).deadline).toBeUndefined();
   });
@@ -85,7 +91,7 @@ describe('assertTaskInput (граница API)', () => {
       deadline: null,
       priority: 'medium',
       tags: [],
-      status: 'todo',
+      columnId: 'todo',
     });
   });
 
@@ -97,15 +103,26 @@ describe('assertTaskInput (граница API)', () => {
     ['пустое название', { title: '   ' }],
     ['строковое название', { title: 123 }],
     ['неверный приоритет', { title: 'x', priority: 'urgent' }],
-    ['неверный статус', { title: 'x', status: 'archived' }],
     ['теги не массивом', { title: 'x', tags: 'работа' }],
     ['сломанная дата', { title: 'x', deadline: 'завтра' }],
+    ['пустой столбец', { title: 'x', columnId: '' }],
+    ['пробельный столбец', { title: 'x', columnId: '   ' }],
+    ['нестроковый столбец', { title: 'x', columnId: 42 }],
+    ['слишком длинный идентификатор столбца', { title: 'x', columnId: 'c'.repeat(65) }],
     [
       'слишком много тегов',
       { title: 'x', tags: Array.from({ length: MAX_TAGS_COUNT + 1 }, (_, i) => `t${i}`) },
     ],
   ])('отклоняет некорректный вход: %s', (_, input) => {
     expect(() => assertTaskInput(input)).toThrow();
+  });
+
+  it('принимает кастомный columnId (существование проверяет репозиторий)', () => {
+    const result = assertTaskInput({
+      title: 'x',
+      columnId: 'b41d6c2a-1f2e-4c3d-9e8a-7b6c5d4e3f21',
+    });
+    expect(result.columnId).toBe('b41d6c2a-1f2e-4c3d-9e8a-7b6c5d4e3f21');
   });
 
   it('преобразует дату в ISO 8601', () => {
@@ -115,20 +132,17 @@ describe('assertTaskInput (граница API)', () => {
       deadline: '2026-03-01T10:00:00',
       priority: 'high',
       tags: ['релиз'],
-      status: 'in_progress',
+      columnId: 'in_progress',
     });
     expect(result.deadline).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
     expect(result.priority).toBe('high');
-    expect(result.status).toBe('in_progress');
+    expect(result.columnId).toBe('in_progress');
   });
 });
 
 describe('normalizeTags', () => {
   it('обрезает пробелы, убирает дубликаты без учёта регистра', () => {
-    expect(normalizeTags([' Работа ', 'работа', 'РЕЛИЗ', '', '  '])).toEqual([
-      'Работа',
-      'РЕЛИЗ',
-    ]);
+    expect(normalizeTags([' Работа ', 'работа', 'РЕЛИЗ', '', '  '])).toEqual(['Работа', 'РЕЛИЗ']);
   });
 
   it('пропускает не-строки и слишком длинные теги', () => {
@@ -142,13 +156,79 @@ describe('toTaskInput', () => {
     const input = toTaskInput({ ...validForm, title: '  Заголовок  ' });
     expect(input.title).toBe('Заголовок');
     expect(input.deadline).toBeNull();
-    expect(input.status).toBe('todo');
+    expect(input.columnId).toBe('todo');
   });
 
-  it('дедлайн конвертируется в ISO, статус передаётся', () => {
-    const input = toTaskInput({ ...validForm, deadline: '2026-03-01T10:00' }, 'done');
+  it('дедлайн конвертируется в ISO, столбец передаётся из формы', () => {
+    const input = toTaskInput({
+      ...validForm,
+      deadline: '2026-03-01T10:00',
+      columnId: 'done',
+    });
     expect(input.deadline).toMatch(/^2026-03-01T/);
-    expect(input.status).toBe('done');
+    expect(input.columnId).toBe('done');
+  });
+
+  it('пустой columnId формы подстраховывается дефолтом todo', () => {
+    const input = toTaskInput({ ...validForm, columnId: '' });
+    expect(input.columnId).toBe('todo');
+  });
+});
+
+describe('validateColumnTitle (заголовок столбца)', () => {
+  it('принимает корректный заголовок и обрезает пробелы сам по себе не меняя', () => {
+    expect(validateColumnTitle('Ревью')).toBeNull();
+    expect(validateColumnTitle('  Ревью  ')).toBeNull();
+  });
+
+  it.each([
+    ['пустой', ''],
+    ['пробельный', '   '],
+  ])('отклоняет %s заголовок', (_, title) => {
+    expect(validateColumnTitle(title)).toBe('Укажите название столбца');
+  });
+
+  it(`отклоняет заголовок длиннее ${MAX_COLUMN_TITLE_LENGTH} символов`, () => {
+    expect(validateColumnTitle('а'.repeat(MAX_COLUMN_TITLE_LENGTH + 1))).toContain('не больше');
+  });
+
+  it(`принимает заголовок ровно в ${MAX_COLUMN_TITLE_LENGTH} символов`, () => {
+    expect(validateColumnTitle('а'.repeat(MAX_COLUMN_TITLE_LENGTH))).toBeNull();
+  });
+});
+
+describe('normalizeColumnColor (цвет столбца)', () => {
+  it.each(['emerald', 'amber', 'rose', 'teal', 'slate'])('пропускает валидный цвет %s', (color) => {
+    expect(normalizeColumnColor(color)).toBe(color);
+  });
+
+  it.each([
+    ['неизвестная строка', 'indigo'],
+    ['число', 42],
+    ['null', null],
+    ['undefined', undefined],
+  ])('невалидный %s превращается в slate', (_, color) => {
+    expect(normalizeColumnColor(color)).toBe('slate');
+  });
+});
+
+describe('isColumnTitleUnique (уникальность заголовков)', () => {
+  const columns = [
+    { id: 'todo', title: 'To Do' },
+    { id: 'done', title: 'Done' },
+  ];
+
+  it('одинаковые названия без учёта регистра — дубликат', () => {
+    expect(isColumnTitleUnique('to do', columns)).toBe(false);
+    expect(isColumnTitleUnique('DONE', columns)).toBe(false);
+  });
+
+  it('новое название уникально', () => {
+    expect(isColumnTitleUnique('Ревью', columns)).toBe(true);
+  });
+
+  it('исключаемый столбец не участвует в сравнении', () => {
+    expect(isColumnTitleUnique('To Do', columns, 'todo')).toBe(true);
   });
 });
 // ============================================================

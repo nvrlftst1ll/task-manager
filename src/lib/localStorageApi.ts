@@ -4,16 +4,30 @@
 // поэтому приложение целиком запускается в обычном браузере
 // (`npm run dev:renderer`). Хранилище внедряется снаружи —
 // в unit-тестах подставляется Map-заглушка.
+// Задачи изолированы по владельцу (ownerId): список и архив
+// фильтруются, мутации чужих задач невозможны. Демо-данные
+// (ensureSeed) генерируются отдельно для каждого владельца.
 // ============================================================
 import {
+  DEFAULT_COLUMNS,
   DEFAULT_SETTINGS,
+  LANGUAGES,
+  type BoardColumn,
+  type ColumnInput,
+  type Language,
   type Settings,
   type Task,
   type TaskApi,
   type TaskInput,
   type ThemeMode,
 } from '../types';
-import { assertTaskInput } from './validation';
+import {
+  assertOwnerId,
+  assertTaskInput,
+  isColumnTitleUnique,
+  normalizeColumnColor,
+  validateColumnTitle,
+} from './validation';
 
 export type { TaskApi };
 
@@ -21,11 +35,30 @@ export type { TaskApi };
 export type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 const TASKS_KEY = 'tm:tasks';
+const COLUMNS_KEY = 'tm:columns';
 const SETTINGS_KEY = 'tm:settings';
+/** Старый флаг сида (до профилей) — валиден только для владельца 'local'. */
 const SEED_FLAG_KEY = 'tm:seeded';
+/** Префикс флага сида конкретного владельца: tm:seeded:<ownerId>. */
+const SEED_OWNER_PREFIX = 'tm:seeded:';
 
 const THEME_MODES: readonly ThemeMode[] = ['light', 'dark', 'system'];
 const THRESHOLDS: readonly number[] = [1, 6, 12, 24];
+
+/**
+ * Задача «как она могла быть записана раньше»: до динамических
+ * столбцов вместо columnId использовалось поле status, до архива
+ * не существовало полей archived/archivedAt, до локальной
+ * авторизации — поля ownerId.
+ */
+interface LegacyTaskRecord {
+  columnId?: string;
+  status?: string;
+  archived?: unknown;
+  archivedAt?: unknown;
+  ownerId?: string;
+  [key: string]: unknown;
+}
 
 /** Генерирует id с фолбэком для окружений без crypto.randomUUID. */
 function makeId(): string {
@@ -36,32 +69,69 @@ function makeId(): string {
 }
 
 /**
- * Формирует задачу из значений полей существующей задачи и патча.
- * Вся валидация — в общем assertTaskInput (как в main-процессе).
+ * Ключ флага сида для владельца.
+ * @param ownerId идентификатор владельца
  */
-function mergePatch(existing: Task, patch: Partial<TaskInput>): TaskInput {
-  return assertTaskInput({
-    title: existing.title,
-    description: existing.description,
-    deadline: existing.deadline,
-    priority: existing.priority,
-    tags: existing.tags,
-    status: existing.status,
-    ...patch,
-  });
+function seedFlagKey(ownerId: string): string {
+  return SEED_OWNER_PREFIX + ownerId;
+}
+
+/**
+ * Строит полный BoardColumn из дефолтного описания.
+ * @param def дефолтное описание столбца
+ * @param createdAt дата создания (единая на весь сид)
+ */
+function defaultColumnToDate(
+  def: (typeof DEFAULT_COLUMNS)[number],
+  createdAt: string,
+): BoardColumn {
+  return {
+    id: def.id,
+    title: def.title,
+    position: def.position,
+    color: def.color,
+    isDone: def.isDone,
+    createdAt,
+  };
 }
 
 /** Адаптер TaskApi поверх Web Storage. */
 export class LocalStorageApi implements TaskApi {
   readonly platform = 'browser';
 
+  /** Владелец, заявленный последним session.setOwner (null = 'local'). */
+  private declaredOwnerId: string | null = null;
+
   constructor(private readonly storage: StorageLike) {}
+
+  /**
+   * Идентификатор владельца, заявленный через session.setOwner.
+   * В браузерном фолбэке наблюдателя уведомлений нет — значение
+   * хранится для симметрии с main-процессом и диагностики.
+   */
+  get currentOwnerId(): string {
+    return this.declaredOwnerId ?? 'local';
+  }
 
   private readTasks(): Task[] {
     try {
       const raw = this.storage.getItem(TASKS_KEY);
       const parsed: unknown = raw ? JSON.parse(raw) : null;
-      return Array.isArray(parsed) ? (parsed as Task[]) : [];
+      if (!Array.isArray(parsed)) return [];
+      // Миграция старых записей: columnId ?? status ?? 'todo';
+      // archived ?? false — записи до появления архива «на доске»;
+      // ownerId ?? 'local' — записи до появления авторизации
+      return parsed.map((entry) => {
+        const legacy = (entry ?? {}) as LegacyTaskRecord;
+        return {
+          ...legacy,
+          columnId: legacy.columnId ?? legacy.status ?? 'todo',
+          archived: legacy.archived === true,
+          archivedAt: typeof legacy.archivedAt === 'string' ? legacy.archivedAt : null,
+          ownerId:
+            typeof legacy.ownerId === 'string' && legacy.ownerId !== '' ? legacy.ownerId : 'local',
+        } as Task;
+      });
     } catch (error) {
       console.error('[localStorage-api] не удалось прочитать задачи:', error);
       return [];
@@ -72,22 +142,102 @@ export class LocalStorageApi implements TaskApi {
     this.storage.setItem(TASKS_KEY, JSON.stringify(tasks));
   }
 
+  private readColumns(): BoardColumn[] {
+    try {
+      const raw = this.storage.getItem(COLUMNS_KEY);
+      if (raw === null) {
+        // Первый запуск в браузере — засеиваем дефолтные столбцы
+        const seeded = DEFAULT_COLUMNS.map((def) =>
+          defaultColumnToDate(def, new Date(0).toISOString()),
+        );
+        this.storage.setItem(COLUMNS_KEY, JSON.stringify(seeded));
+        return seeded;
+      }
+      const parsed: unknown = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as BoardColumn[]) : [];
+    } catch (error) {
+      console.error('[localStorage-api] не удалось прочитать столбцы:', error);
+      return DEFAULT_COLUMNS.map((def) => defaultColumnToDate(def, new Date(0).toISOString()));
+    }
+  }
+
+  private writeColumns(columns: BoardColumn[]): void {
+    this.storage.setItem(COLUMNS_KEY, JSON.stringify(columns));
+  }
+
   private readSettings(): Settings {
     try {
       const raw = this.storage.getItem(SETTINGS_KEY);
       const parsed = raw ? (JSON.parse(raw) as Partial<Settings>) : {};
-      return { ...DEFAULT_SETTINGS, ...parsed };
+      // Санитизация языка зеркалит read() репозитория: невалидное
+      // сохранённое значение тихо заменяется дефолтом
+      const storedLanguage = typeof parsed.language === 'string' ? parsed.language : '';
+      const language: Language = (LANGUAGES as readonly string[]).includes(storedLanguage)
+        ? (storedLanguage as Language)
+        : DEFAULT_SETTINGS.language;
+      return { ...DEFAULT_SETTINGS, ...parsed, language };
     } catch (error) {
       console.error('[localStorage-api] не удалось прочитать настройки:', error);
       return { ...DEFAULT_SETTINGS };
     }
   }
 
-  /** Однократно наполняет хранилище демо-задачами (только для браузера). */
-  ensureSeed(): void {
-    if (this.storage.getItem(SEED_FLAG_KEY) === 'true') return;
-    if (this.readTasks().length > 0) {
-      this.storage.setItem(SEED_FLAG_KEY, 'true');
+  /**
+   * Гарантирует, что столбец с таким id существует, иначе бросает
+   * ошибку (зеркалит проверку TaskRepository в main-процессе).
+   * @param columnId проверяемый идентификатор столбца
+   */
+  private assertColumnExists(columnId: string): void {
+    if (!this.readColumns().some((column) => column.id === columnId)) {
+      throw new Error('Столбец не найден');
+    }
+  }
+
+  /**
+   * Валидирует и обрезает заголовок столбца, проверяя уникальность
+   * без учёта регистра (исключая столбец excludeId).
+   * @param rawTitle сырое значение заголовка
+   * @param excludeId id столбца, который не участвует в сравнении
+   * @returns обрезанный заголовок
+   * @throws Error при пустом/длинном/дублирующемся заголовке
+   */
+  private assertColumnTitle(rawTitle: unknown, excludeId?: string): string {
+    if (typeof rawTitle !== 'string') {
+      throw new Error('Укажите название столбца');
+    }
+    const titleError = validateColumnTitle(rawTitle);
+    if (titleError) throw new Error(titleError);
+    const title = rawTitle.trim();
+    if (!isColumnTitleUnique(title, this.readColumns(), excludeId)) {
+      throw new Error(`Столбец «${title}» уже существует`);
+    }
+    return title;
+  }
+
+  /**
+   * Возвращает id всех столбцов с семантикой «выполнено»
+   * (для поиска кандидатов массовой архивации).
+   */
+  private doneColumnIds(): string[] {
+    return this.readColumns()
+      .filter((column) => column.isDone)
+      .map((column) => column.id);
+  }
+
+  /**
+   * Однократно наполняет хранилище демо-задачами для конкретного
+   * владельца (только для браузера). Флаг — tm:seeded:<ownerId>;
+   * старый ключ tm:seeded (до профилей) валиден только для 'local'.
+   * @param ownerId владелец, для которого готовятся демо-задачи
+   */
+  ensureSeed(ownerId: string): void {
+    const owner = assertOwnerId(ownerId);
+    const legacySeeded = owner === 'local' && this.storage.getItem(SEED_FLAG_KEY) === 'true';
+    if (legacySeeded || this.storage.getItem(seedFlagKey(owner)) === 'true') return;
+    // Сид столбцов выполняется при первом чтении readColumns
+    this.readColumns();
+    if (this.readTasks().some((task) => task.ownerId === owner)) {
+      this.storage.setItem(seedFlagKey(owner), 'true');
       return;
     }
     const now = Date.now();
@@ -95,6 +245,9 @@ export class LocalStorageApi implements TaskApi {
     const base = (title: string, offsetHours: number | null) => ({
       createdAt: iso(-24),
       updatedAt: iso(-24),
+      archived: false,
+      archivedAt: null,
+      ownerId: owner,
       ...(offsetHours === null ? { deadline: null } : { deadline: iso(offsetHours) }),
       title,
     });
@@ -105,7 +258,7 @@ export class LocalStorageApi implements TaskApi {
         description: 'Финальная проверка чеклиста релиза',
         priority: 'high',
         tags: ['релиз'],
-        status: 'in_progress',
+        columnId: 'in_progress',
       },
       {
         ...base('Ревью PR #42', 6),
@@ -113,7 +266,7 @@ export class LocalStorageApi implements TaskApi {
         description: 'Смотри ветку feature/kanban',
         priority: 'medium',
         tags: ['работа'],
-        status: 'todo',
+        columnId: 'todo',
       },
       {
         ...base('Купить кофе для команды', null),
@@ -121,7 +274,7 @@ export class LocalStorageApi implements TaskApi {
         description: '',
         priority: 'low',
         tags: ['дом'],
-        status: 'todo',
+        columnId: 'todo',
       },
       {
         ...base('Настроить CI', -48),
@@ -129,20 +282,34 @@ export class LocalStorageApi implements TaskApi {
         description: 'GitHub Actions уже зелёный',
         priority: 'medium',
         tags: ['инфра'],
-        status: 'done',
+        columnId: 'done',
       },
     ];
-    this.writeTasks(seed);
-    this.storage.setItem(SEED_FLAG_KEY, 'true');
+    this.writeTasks([...seed, ...this.readTasks()]);
+    this.storage.setItem(seedFlagKey(owner), 'true');
   }
 
   readonly tasks = {
-    list: async (): Promise<Task[]> => this.readTasks(),
+    /** Только НЕархивированные задачи владельца (доска не видит архив). */
+    list: async (ownerId: string): Promise<Task[]> => {
+      const owner = assertOwnerId(ownerId);
+      return this.readTasks().filter((task) => !task.archived && task.ownerId === owner);
+    },
 
-    create: async (input: TaskInput): Promise<Task> => {
+    create: async (input: TaskInput, ownerId: string): Promise<Task> => {
+      const owner = assertOwnerId(ownerId);
       const taskInput = assertTaskInput(input);
+      this.assertColumnExists(taskInput.columnId);
       const now = new Date().toISOString();
-      const task: Task = { id: makeId(), createdAt: now, updatedAt: now, ...taskInput };
+      const task: Task = {
+        id: makeId(),
+        createdAt: now,
+        updatedAt: now,
+        archived: false,
+        archivedAt: null,
+        ownerId: owner,
+        ...taskInput,
+      };
       this.writeTasks([task, ...this.readTasks()]);
       return task;
     },
@@ -152,6 +319,7 @@ export class LocalStorageApi implements TaskApi {
       const index = tasks.findIndex((t) => t.id === id);
       if (index === -1) throw new Error('Задача не найдена');
       const taskInput = mergePatch(tasks[index], patch);
+      this.assertColumnExists(taskInput.columnId);
       const updated: Task = {
         ...tasks[index],
         ...taskInput,
@@ -163,12 +331,180 @@ export class LocalStorageApi implements TaskApi {
       return updated;
     },
 
-    remove: async (id: string): Promise<boolean> => {
+    /** Удаляет задачу (только принадлежащую владельцу). */
+    remove: async (id: string, ownerId: string): Promise<boolean> => {
+      const owner = assertOwnerId(ownerId);
       const tasks = this.readTasks();
-      const next = tasks.filter((t) => t.id !== id);
+      const next = tasks.filter((t) => t.id !== id || t.ownerId !== owner);
       if (next.length === tasks.length) return false;
       this.writeTasks(next);
       return true;
+    },
+
+    /** Архивные задачи владельца, новые сверху (по моменту архивации). */
+    listArchived: async (ownerId: string): Promise<Task[]> => {
+      const owner = assertOwnerId(ownerId);
+      return this.readTasks()
+        .filter((task) => task.archived && task.ownerId === owner)
+        .sort((a, b) => {
+          const aTime = Date.parse(a.archivedAt ?? a.createdAt);
+          const bTime = Date.parse(b.archivedAt ?? b.createdAt);
+          if (aTime === bTime) return a.title.localeCompare(b.title, 'ru');
+          return bTime - aTime;
+        });
+    },
+
+    archive: async (id: string, ownerId: string): Promise<Task> => {
+      const owner = assertOwnerId(ownerId);
+      const tasks = this.readTasks();
+      const index = tasks.findIndex((t) => t.id === id && t.ownerId === owner);
+      if (index === -1) throw new Error('Задача не найдена');
+      // Архивировать можно любую задачу владельца — осознанное действие
+      // пользователя (массовая архивация — только выполненные)
+      const archived: Task = {
+        ...tasks[index],
+        archived: true,
+        archivedAt: new Date().toISOString(),
+      };
+      const next = [...tasks];
+      next[index] = archived;
+      this.writeTasks(next);
+      return archived;
+    },
+
+    archiveDone: async (tag: string | undefined, ownerId: string): Promise<number> => {
+      const owner = assertOwnerId(ownerId);
+      // Пустой/нестроковый тег = «все выполненные».
+      // Сравнение тегов — БЕЗ УЧЁТА РЕГИСТРА (обе стороны приводятся
+      // к lowercase), зеркалит поведение SQLite-репозитория
+      const doneIds = new Set(this.doneColumnIds());
+      const wantedTag = typeof tag === 'string' ? tag.trim().toLowerCase() : '';
+      const tasks = this.readTasks();
+      const targets = tasks.filter(
+        (task) =>
+          !task.archived &&
+          task.ownerId === owner &&
+          doneIds.has(task.columnId) &&
+          (wantedTag === '' || task.tags.some((t) => t.toLowerCase() === wantedTag)),
+      );
+      if (targets.length === 0) return 0;
+
+      const archivedAt = new Date().toISOString();
+      const targetIds = new Set(targets.map((task) => task.id));
+      this.writeTasks(
+        tasks.map((task) =>
+          targetIds.has(task.id) ? { ...task, archived: true, archivedAt } : task,
+        ),
+      );
+      return targets.length;
+    },
+
+    restore: async (id: string, ownerId: string): Promise<Task> => {
+      const owner = assertOwnerId(ownerId);
+      const tasks = this.readTasks();
+      const index = tasks.findIndex((t) => t.id === id && t.ownerId === owner);
+      if (index === -1) throw new Error('Задача не найдена');
+      // Столбец задачи не меняется: она возвращается туда, где была
+      const restored: Task = { ...tasks[index], archived: false, archivedAt: null };
+      const next = [...tasks];
+      next[index] = restored;
+      this.writeTasks(next);
+      return restored;
+    },
+
+    /**
+     * Полное удаление ВСЕХ задач владельца, включая архив
+     * («сброс данных» в настройках). Возвращает число удалённых.
+     */
+    deleteAll: async (ownerId: string): Promise<number> => {
+      const owner = assertOwnerId(ownerId);
+      const tasks = this.readTasks();
+      const remaining = tasks.filter((task) => task.ownerId !== owner);
+      const removed = tasks.length - remaining.length;
+      this.writeTasks(remaining);
+      return removed;
+    },
+  };
+
+  /** Сессия владельца в браузерном режиме: значение запоминается. */
+  readonly session = {
+    setOwner: async (ownerId: string): Promise<void> => {
+      // В браузере системные уведомления о дедлайнах не работают,
+      // поэтому реального наблюдателя нет — фиксируем владельца
+      // для симметрии с main-процессом (см. currentOwnerId)
+      this.declaredOwnerId = assertOwnerId(ownerId);
+    },
+  };
+
+  readonly columns = {
+    list: async (): Promise<BoardColumn[]> =>
+      [...this.readColumns()].sort((a, b) => a.position - b.position),
+
+    create: async (input: ColumnInput): Promise<BoardColumn> => {
+      if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+        throw new Error('Некорректные данные столбца');
+      }
+      const title = this.assertColumnTitle((input as { title?: unknown }).title);
+      const columns = this.readColumns();
+      // position нового столбца = max(position) + 1 (при пустой доске — 0)
+      const position = columns.reduce((max, c) => Math.max(max, c.position), -1) + 1;
+      const column: BoardColumn = {
+        id: makeId(),
+        title,
+        position,
+        color: normalizeColumnColor((input as { color?: unknown }).color),
+        isDone: false,
+        createdAt: new Date().toISOString(),
+      };
+      this.writeColumns([...columns, column]);
+      return column;
+    },
+
+    rename: async (id: string, title: string): Promise<BoardColumn> => {
+      const columns = this.readColumns();
+      const index = columns.findIndex((c) => c.id === id);
+      if (index === -1) throw new Error('Столбец не найден');
+      const normalizedTitle = this.assertColumnTitle(title, id);
+      const updated: BoardColumn = { ...columns[index], title: normalizedTitle };
+      const next = [...columns];
+      next[index] = updated;
+      this.writeColumns(next);
+      return updated;
+    },
+
+    remove: async (id: string, moveToColumnId?: string): Promise<void> => {
+      const columns = this.readColumns();
+      const target = columns.find((c) => c.id === id);
+      if (!target) throw new Error('Столбец не найден');
+      // Done — семантический «выполнено», его удалять нельзя
+      if (target.id === 'done' || target.isDone) {
+        throw new Error('Столбец Done удалить нельзя');
+      }
+      if (columns.length <= 1) {
+        throw new Error('Нельзя удалить последний столбец');
+      }
+
+      const tasks = this.readTasks();
+      const affected = tasks.filter((t) => t.columnId === id);
+      if (affected.length > 0 && !moveToColumnId) {
+        throw new Error('В столбце есть задачи — выберите, куда их перенести');
+      }
+      if (moveToColumnId) {
+        if (moveToColumnId === id) {
+          throw new Error('Нельзя переносить задачи в удаляемый столбец');
+        }
+        if (!columns.some((c) => c.id === moveToColumnId)) {
+          throw new Error('Столбец для переноса не найден');
+        }
+      }
+
+      // Атомарно на уровне адаптера: сначала задачи, затем столбцы
+      if (moveToColumnId) {
+        this.writeTasks(
+          tasks.map((t) => (t.columnId === id ? { ...t, columnId: moveToColumnId } : t)),
+        );
+      }
+      this.writeColumns(columns.filter((c) => c.id !== id));
     },
   };
 
@@ -178,8 +514,17 @@ export class LocalStorageApi implements TaskApi {
     set: async (patch: Partial<Settings>): Promise<Settings> => {
       // Валидация зеркалит main-процесс (repositories.ts)
       if (typeof patch === 'object' && patch !== null) {
-        if (patch.theme !== undefined && !(THEME_MODES as readonly string[]).includes(patch.theme)) {
+        if (
+          patch.theme !== undefined &&
+          !(THEME_MODES as readonly string[]).includes(patch.theme)
+        ) {
           throw new Error('Некорректная тема оформления');
+        }
+        if (
+          patch.language !== undefined &&
+          !(LANGUAGES as readonly string[]).includes(patch.language)
+        ) {
+          throw new Error('Некорректный язык интерфейса');
         }
         if (
           patch.deadlineThresholdHours !== undefined &&
@@ -193,6 +538,22 @@ export class LocalStorageApi implements TaskApi {
       return next;
     },
   };
+}
+
+/**
+ * Формирует задачу из значений полей существующей задачи и патча.
+ * Вся валидация — в общем assertTaskInput (как в main-процессе).
+ */
+function mergePatch(existing: Task, patch: Partial<TaskInput>): TaskInput {
+  return assertTaskInput({
+    title: existing.title,
+    description: existing.description,
+    deadline: existing.deadline,
+    priority: existing.priority,
+    tags: existing.tags,
+    columnId: existing.columnId,
+    ...patch,
+  });
 }
 // ============================================================
 // [END: localStorage-адаптер]

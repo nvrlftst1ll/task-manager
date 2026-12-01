@@ -1,5 +1,5 @@
 // ============================================================
-// [START: Репозитории задач и настроек (чистый better-sqlite3)]
+// [START: Репозитории задач, столбцов и настроек (чистый better-sqlite3)]
 // Модуль НЕ импортирует electron — только better-sqlite3 и общие
 // типы. Благодаря этому он полностью покрыт integration-тестами
 // (vitest + in-memory база) без запуска Electron.
@@ -8,13 +8,23 @@ import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import {
   DEADLINE_THRESHOLDS,
+  DEFAULT_COLUMNS,
   DEFAULT_SETTINGS,
+  LANGUAGES,
+  type BoardColumn,
+  type Language,
   type Settings,
   type Task,
   type TaskInput,
   type ThemeMode,
 } from '../../src/types';
-import { assertTaskInput } from '../../src/lib/validation';
+import {
+  assertOwnerId,
+  assertTaskInput,
+  isColumnTitleUnique,
+  normalizeColumnColor,
+  validateColumnTitle,
+} from '../../src/lib/validation';
 
 /** Сырая строка таблицы tasks. */
 interface TaskRow {
@@ -25,13 +35,43 @@ interface TaskRow {
   priority: string;
   /** Теги упакованы в JSON-строку (SQLite не хранит массивы). */
   tags: string;
+  /**
+   * Легаси-колонка статуса. Не читается и не пишется с момента
+   * появления column_id, но остаётся в схеме для совместимости.
+   */
   status: string;
+  /** Столбец доски (ссылка на columns.id). */
+  column_id: string | null;
+  /** Владелец задачи (id профиля; 'local' — до появления авторизации). */
+  owner_id: string;
   created_at: string;
   updated_at: string;
+  /** Признак архива: 0 — на доске, 1 — в архиве. */
+  archived: number;
+  /** Момент архивации в ISO 8601 (NULL для неархивных). */
+  archived_at: string | null;
+}
+
+/** Сырая строка таблицы columns. */
+interface ColumnRow {
+  id: string;
+  title: string;
+  position: number;
+  color: string;
+  is_done: number;
+  created_at: string;
 }
 
 /**
- * Создаёт схему БД (идемпотентно — безопасно при каждом запуске).
+ * Создаёт схему БД (идемпотентно — безопасно при каждом запуске)
+ * и выполняет миграции:
+ * 1) таблица columns (если её нет);
+ * 2) защищённый ALTER tasks ADD COLUMN column_id + бэкфилл из статуса;
+ * 3) защищённые ALTER tasks ADD COLUMN archived / archived_at
+ *    (базы до архива этих колонок не имеют);
+ * 4) защищённый ALTER tasks ADD COLUMN owner_id + бэкфилл 'local'
+ *    (базы до локальной авторизации владельца не хранят);
+ * 5) сид трёх дефолтных столбцов, если columns пуста.
  * @param db открытое соединение better-sqlite3
  */
 export function prepareDatabase(db: Database.Database): void {
@@ -44,16 +84,93 @@ export function prepareDatabase(db: Database.Database): void {
       priority    TEXT NOT NULL DEFAULT 'medium',
       tags        TEXT NOT NULL DEFAULT '[]',
       status      TEXT NOT NULL DEFAULT 'todo',
+      column_id   TEXT,
+      owner_id    TEXT NOT NULL DEFAULT 'local',
       created_at  TEXT NOT NULL,
-      updated_at  TEXT NOT NULL
+      updated_at  TEXT NOT NULL,
+      archived    INTEGER NOT NULL DEFAULT 0,
+      archived_at TEXT
     );
-    CREATE INDEX IF NOT EXISTS idx_tasks_status   ON tasks(status);
-    CREATE INDEX IF NOT EXISTS idx_tasks_deadline ON tasks(deadline);
+    CREATE INDEX IF NOT EXISTS idx_tasks_status     ON tasks(status);
+    CREATE INDEX IF NOT EXISTS idx_tasks_deadline   ON tasks(deadline);
     CREATE TABLE IF NOT EXISTS settings (
       key   TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS columns (
+      id         TEXT PRIMARY KEY,
+      title      TEXT NOT NULL,
+      position   INTEGER NOT NULL,
+      color      TEXT NOT NULL DEFAULT 'slate',
+      is_done    INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
   `);
+
+  // Защищённый ALTER: добавляем column_id только если его ещё нет
+  // (базы старой схемы таблицу tasks уже имеют — без этой колонки).
+  // Индекс по column_id создаём строго ПОСЛЕ этого — иначе на старой
+  // базе CREATE INDEX упадёт раньше ALTER
+  const taskColumns = db.prepare('PRAGMA table_info(tasks)').all() as { name: string }[];
+  if (!taskColumns.some((column) => column.name === 'column_id')) {
+    db.exec('ALTER TABLE tasks ADD COLUMN column_id TEXT');
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_column_id ON tasks(column_id)');
+
+  // Бэкфилл: id дефолтных столбцов совпадают со старыми значениями
+  // статуса, поэтому перенос — тривиальное присваивание
+  db.exec(`UPDATE tasks SET column_id = status WHERE column_id IS NULL OR column_id = ''`);
+
+  // Защищённый ALTER архива: старые базы таблицу tasks имеют без
+  // этих колонок. Дефолт 0 = «на доске», NULL = «не была в архиве»
+  // (сверяем по свежему PRAGMA — список мог измениться выше)
+  const taskColumnsAfter = db.prepare('PRAGMA table_info(tasks)').all() as { name: string }[];
+  if (!taskColumnsAfter.some((column) => column.name === 'archived')) {
+    db.exec('ALTER TABLE tasks ADD COLUMN archived INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!taskColumnsAfter.some((column) => column.name === 'archived_at')) {
+    db.exec('ALTER TABLE tasks ADD COLUMN archived_at TEXT');
+  }
+
+  // Защищённый ALTER владельца: базы до локальной авторизации колонки
+  // owner_id не имеют. Бэкфилл 'local' — все старые задачи достаются
+  // псевдовладельцу «до входа» и после регистрации не видны (осознанно)
+  const taskColumnsWithOwner = db.prepare('PRAGMA table_info(tasks)').all() as { name: string }[];
+  if (!taskColumnsWithOwner.some((column) => column.name === 'owner_id')) {
+    db.exec('ALTER TABLE tasks ADD COLUMN owner_id TEXT');
+  }
+  db.exec("UPDATE tasks SET owner_id = 'local' WHERE owner_id IS NULL OR owner_id = ''");
+  db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_owner_id ON tasks(owner_id)');
+
+  seedDefaultColumns(db);
+}
+
+/**
+ * Засеивает три дефолтных столбца, если таблица columns пуста.
+ * @param db открытое соединение (схема уже создана)
+ */
+function seedDefaultColumns(db: Database.Database): void {
+  const counter = db.prepare('SELECT COUNT(*) AS n FROM columns').get() as { n: number };
+  if (counter.n > 0) return;
+
+  const insert = db.prepare(
+    `INSERT INTO columns (id, title, position, color, is_done, created_at)
+     VALUES (@id, @title, @position, @color, @is_done, @created_at)`,
+  );
+  const createdAt = new Date().toISOString();
+  const seed = db.transaction(() => {
+    for (const def of DEFAULT_COLUMNS) {
+      insert.run({
+        id: def.id,
+        title: def.title,
+        position: def.position,
+        color: def.color,
+        is_done: def.isDone ? 1 : 0,
+        created_at: createdAt,
+      });
+    }
+  });
+  seed();
 }
 
 /**
@@ -76,21 +193,60 @@ export function rowToTask(row: TaskRow): Task {
     deadline: row.deadline,
     priority: row.priority as Task['priority'],
     tags,
-    status: row.status as Task['status'],
+    columnId: row.column_id ?? 'todo',
+    ownerId: row.owner_id ?? 'local',
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    archived: row.archived === 1,
+    archivedAt: row.archived_at ?? null,
+  };
+}
+
+/**
+ * Преобразует строку БД в доменную модель BoardColumn.
+ * @param row строка таблицы columns
+ */
+function rowToColumn(row: ColumnRow): BoardColumn {
+  return {
+    id: row.id,
+    title: row.title,
+    position: row.position,
+    color: normalizeColumnColor(row.color),
+    isDone: row.is_done === 1,
+    createdAt: row.created_at,
   };
 }
 
 /** Контракт репозитория задач (используется и в integration-тестах). */
 export interface TaskRepository {
-  list(): Task[];
+  /** Только НЕархивированные задачи владельца (для доски). */
+  list(ownerId: string): Task[];
+  /** Только архивные задачи владельца, новые сверху (для окна архива). */
+  listArchived(ownerId: string): Task[];
   get(id: string): Task | null;
-  create(input: unknown): Task;
+  /** Создаёт задачу; владелец приходит аргументом, а не в input. */
+  create(input: unknown, ownerId: string): Task;
   update(id: string, patch: unknown): Task;
-  remove(id: string): boolean;
-  /** Все незакрытые задачи с дедлайном (для наблюдателя уведомлений). */
-  findWithDeadlines(): Task[];
+  /** Удаляет задачу владельца (чужая — «не найдена»). */
+  remove(id: string, ownerId: string): boolean;
+  /** Убирает задачу владельца с доски в архив (любую — осознанное действие). */
+  archive(id: string, ownerId: string): Task;
+  /**
+   * Архивирует все выполненные (в isDone-столбце) неархивированные
+   * задачи владельца; при непустом tag — только задачи с этим тегом
+   * (сравнение тегов без учёта регистра). Возвращает число
+   * заархивированных.
+   */
+  archiveDone(tag: string | undefined, ownerId: string): number;
+  /** Возвращает архивную задачу владельца на доску (в её прежний столбец). */
+  restore(id: string, ownerId: string): Task;
+  /**
+   * Полное удаление ВСЕХ задач владельца, включая архив («сброс
+   * данных» в настройках). Возвращает число удалённых строк.
+   */
+  deleteAll(ownerId: string): number;
+  /** Незакрытые задачи владельца с дедлайном (для наблюдателя уведомлений). */
+  findWithDeadlines(ownerId: string): Task[];
 }
 
 /**
@@ -99,34 +255,91 @@ export interface TaskRepository {
  */
 export function createTaskRepository(db: Database.Database): TaskRepository {
   const selectById = db.prepare('SELECT * FROM tasks WHERE id = ?');
-  // Задачи без дедлайна — в конце; внутри — по возрастанию дедлайна
+  // Задача конкретного владельца: чужая задача для операций владельца
+  // «не найдена» (WHERE id = ? AND owner_id = ?)
+  const selectByIdAndOwner = db.prepare('SELECT * FROM tasks WHERE id = ? AND owner_id = ?');
+  // Задачи без дедлайна — в конце; внутри — по возрастанию дедлайна.
+  // Только НЕархивированные задачи владельца: доска не видит архив
   const selectAllSorted = db.prepare(
     `SELECT * FROM tasks
-     ORDER BY (deadline IS NULL) ASC, datetime(deadline) ASC, datetime(created_at) DESC`
+     WHERE archived = 0 AND owner_id = ?
+     ORDER BY (deadline IS NULL) ASC, datetime(deadline) ASC, datetime(created_at) DESC`,
   );
+  // Архив: новые сверху (по моменту архивации)
+  const selectArchived = db.prepare(
+    `SELECT * FROM tasks
+     WHERE archived = 1 AND owner_id = ?
+     ORDER BY datetime(archived_at) DESC, datetime(created_at) DESC`,
+  );
+  // «Не выполнено» = задача НЕ в столбце с is_done = 1. LEFT JOIN +
+  // COALESCE, чтобы задачи с осиротевшим column_id не терялись.
+  // Архивные задачи и чужие владельцы из уведомлений исключены
   const selectWithDeadlines = db.prepare(
-    `SELECT * FROM tasks WHERE status != 'done' AND deadline IS NOT NULL`
+    `SELECT tasks.* FROM tasks
+     LEFT JOIN columns ON columns.id = tasks.column_id
+     WHERE COALESCE(columns.is_done, 0) = 0 AND tasks.archived = 0
+       AND tasks.owner_id = ? AND tasks.deadline IS NOT NULL`,
   );
+  // Выполненные (в isDone-столбце) и ещё не в архиве — кандидаты
+  // для массовой архивации (фильтр по тегу — на стороне JS)
+  const selectDoneNotArchived = db.prepare(
+    `SELECT tasks.* FROM tasks
+     LEFT JOIN columns ON columns.id = tasks.column_id
+     WHERE COALESCE(columns.is_done, 0) = 1 AND tasks.archived = 0 AND tasks.owner_id = ?`,
+  );
+  const selectColumnExists = db.prepare('SELECT id FROM columns WHERE id = ?');
+  // status не пишем (остаётся дефолтным): домен работает только с column_id.
+  // archived/archived_at не пишем: перевод в архив — отдельная операция.
+  // owner_id пишется только при создании: владелец не меняется через update
   const insertTask = db.prepare(
-    `INSERT INTO tasks (id, title, description, deadline, priority, tags, status, created_at, updated_at)
-     VALUES (@id, @title, @description, @deadline, @priority, @tags, @status, @created_at, @updated_at)`
+    `INSERT INTO tasks (id, title, description, deadline, priority, tags, column_id, owner_id, created_at, updated_at)
+     VALUES (@id, @title, @description, @deadline, @priority, @tags, @column_id, @owner_id, @created_at, @updated_at)`,
   );
   const updateTask = db.prepare(
     `UPDATE tasks
      SET title = @title, description = @description, deadline = @deadline,
-         priority = @priority, tags = @tags, status = @status, updated_at = @updated_at
-     WHERE id = @id`
+         priority = @priority, tags = @tags, column_id = @column_id, updated_at = @updated_at
+     WHERE id = @id`,
   );
-  const deleteTask = db.prepare('DELETE FROM tasks WHERE id = ?');
+  const deleteTask = db.prepare('DELETE FROM tasks WHERE id = ? AND owner_id = ?');
+  const markArchived = db.prepare(
+    'UPDATE tasks SET archived = 1, archived_at = ? WHERE id = ? AND owner_id = ?',
+  );
+  const markRestored = db.prepare(
+    'UPDATE tasks SET archived = 0, archived_at = NULL WHERE id = ? AND owner_id = ?',
+  );
+  // Сброс данных: ВСЕ задачи владельца (доска + архив) одним запросом
+  const deleteAllByOwner = db.prepare('DELETE FROM tasks WHERE owner_id = ?');
 
   function assertRow(row: TaskRow | undefined): Task {
     if (!row) throw new Error('Задача не найдена');
     return rowToTask(row);
   }
 
+  /**
+   * Загружает задачу владельца: чужая или несуществующая задача
+   * одинаково «не найдена» — без раскрытия чужих данных.
+   * @param id идентификатор задачи
+   * @param ownerId идентификатор владельца
+   */
+  function assertOwnerRow(id: string, ownerId: string): Task {
+    const row = selectByIdAndOwner.get(id, ownerId) as TaskRow | undefined;
+    return assertRow(row);
+  }
+
+  /**
+   * Гарантирует, что столбец с таким id существует на доске.
+   * @param columnId проверяемый идентификатор столбца
+   */
+  function assertColumnExists(columnId: string): void {
+    const row = selectColumnExists.get(columnId) as { id: string } | undefined;
+    if (!row) throw new Error('Столбец не найден');
+  }
+
   return {
-    list(): Task[] {
-      return (selectAllSorted.all() as TaskRow[]).map(rowToTask);
+    list(ownerId: string): Task[] {
+      const owner = assertOwnerId(ownerId);
+      return (selectAllSorted.all(owner) as TaskRow[]).map(rowToTask);
     },
 
     get(id: string): Task | null {
@@ -134,13 +347,18 @@ export function createTaskRepository(db: Database.Database): TaskRepository {
       return row ? rowToTask(row) : null;
     },
 
-    create(input: unknown): Task {
+    create(input: unknown, ownerId: string): Task {
       const taskInput = assertTaskInput(input);
+      const owner = assertOwnerId(ownerId);
+      assertColumnExists(taskInput.columnId);
       const now = new Date().toISOString();
       const task: Task = {
         id: randomUUID(),
+        ownerId: owner,
         createdAt: now,
         updatedAt: now,
+        archived: false,
+        archivedAt: null,
         ...taskInput,
       };
       insertTask.run({
@@ -150,7 +368,8 @@ export function createTaskRepository(db: Database.Database): TaskRepository {
         deadline: task.deadline,
         priority: task.priority,
         tags: JSON.stringify(task.tags),
-        status: task.status,
+        column_id: task.columnId,
+        owner_id: owner,
         created_at: task.createdAt,
         updated_at: task.updatedAt,
       });
@@ -167,10 +386,11 @@ export function createTaskRepository(db: Database.Database): TaskRepository {
         deadline: existing.deadline,
         priority: existing.priority,
         tags: existing.tags,
-        status: existing.status,
+        columnId: existing.columnId,
         ...(typeof patch === 'object' && patch !== null ? patch : {}),
       };
       const taskInput: TaskInput = assertTaskInput(merged);
+      assertColumnExists(taskInput.columnId);
       const updated: Task = {
         ...existing,
         ...taskInput,
@@ -183,19 +403,204 @@ export function createTaskRepository(db: Database.Database): TaskRepository {
         deadline: updated.deadline,
         priority: updated.priority,
         tags: JSON.stringify(updated.tags),
-        status: updated.status,
+        column_id: updated.columnId,
         updated_at: updated.updatedAt,
       });
       return updated;
     },
 
-    remove(id: string): boolean {
-      const info = deleteTask.run(id);
+    remove(id: string, ownerId: string): boolean {
+      const owner = assertOwnerId(ownerId);
+      const info = deleteTask.run(id, owner);
       return info.changes > 0;
     },
 
-    findWithDeadlines(): Task[] {
-      return (selectWithDeadlines.all() as TaskRow[]).map(rowToTask);
+    listArchived(ownerId: string): Task[] {
+      const owner = assertOwnerId(ownerId);
+      return (selectArchived.all(owner) as TaskRow[]).map(rowToTask);
+    },
+
+    archive(id: string, ownerId: string): Task {
+      const owner = assertOwnerId(ownerId);
+      const existing = assertOwnerRow(id, owner);
+      const archivedAt = new Date().toISOString();
+      // Архивировать можно любую задачу владельца — это осознанное
+      // действие пользователя (массовая архивация — только выполненные)
+      markArchived.run(archivedAt, id, owner);
+      const archived: Task = { ...existing, archived: true, archivedAt };
+      return archived;
+    },
+
+    archiveDone(tag: string | undefined, ownerId: string): number {
+      // Пустой/нестроковый тег = «все выполненные».
+      // Сравнение тегов — БЕЗ УЧЁТА РЕГИСТРА (обе стороны приводятся
+      // к lowercase): пользовательский тег «Работа» совпадает с «работа»
+      const owner = assertOwnerId(ownerId);
+      const candidates = selectDoneNotArchived.all(owner) as TaskRow[];
+      const wantedTag = typeof tag === 'string' ? tag.trim().toLowerCase() : '';
+      const targets = candidates
+        .map(rowToTask)
+        .filter((task) => wantedTag === '' || task.tags.some((t) => t.toLowerCase() === wantedTag));
+      if (targets.length === 0) return 0;
+
+      // Атомарно: либо заархивированы все найденные, либо ни одна
+      const archivedAt = new Date().toISOString();
+      const archiveAll = db.transaction(() => {
+        for (const task of targets) markArchived.run(archivedAt, task.id, owner);
+      });
+      archiveAll();
+      return targets.length;
+    },
+
+    restore(id: string, ownerId: string): Task {
+      const owner = assertOwnerId(ownerId);
+      const existing = assertOwnerRow(id, owner);
+      // Столбец задачи не меняется: она возвращается туда, где была
+      markRestored.run(id, owner);
+      const restored: Task = { ...existing, archived: false, archivedAt: null };
+      return restored;
+    },
+
+    deleteAll(ownerId: string): number {
+      const owner = assertOwnerId(ownerId);
+      const info = deleteAllByOwner.run(owner);
+      return info.changes;
+    },
+
+    findWithDeadlines(ownerId: string): Task[] {
+      const owner = assertOwnerId(ownerId);
+      return (selectWithDeadlines.all(owner) as TaskRow[]).map(rowToTask);
+    },
+  };
+}
+
+// ------------------------------------------------------------
+// Столбцы доски
+// ------------------------------------------------------------
+
+/** Контракт репозитория столбцов (используется и в integration-тестах). */
+export interface ColumnRepository {
+  list(): BoardColumn[];
+  create(input: unknown): BoardColumn;
+  rename(id: string, title: string): BoardColumn;
+  remove(id: string, moveToColumnId?: string): void;
+}
+
+/**
+ * Создаёт репозиторий столбцов поверх готового соединения.
+ * Инварианты: заголовок 1..40 символов и уникален без учёта
+ * регистра; столбец Done и последний столбец удалить нельзя;
+ * пользовательские столбцы всегда isDone = false.
+ * @param db открытое соединение better-sqlite3 (схема уже создана)
+ */
+export function createColumnRepository(db: Database.Database): ColumnRepository {
+  const selectAll = db.prepare(
+    'SELECT * FROM columns ORDER BY position ASC, datetime(created_at) ASC',
+  );
+  const selectById = db.prepare('SELECT * FROM columns WHERE id = ?');
+  const selectTaskCount = db.prepare('SELECT COUNT(*) AS n FROM tasks WHERE column_id = ?');
+  const insertColumn = db.prepare(
+    `INSERT INTO columns (id, title, position, color, is_done, created_at)
+     VALUES (@id, @title, @position, @color, 0, @created_at)`,
+  );
+  const updateTitle = db.prepare('UPDATE columns SET title = ? WHERE id = ?');
+  const deleteColumn = db.prepare('DELETE FROM columns WHERE id = ?');
+  const moveTasks = db.prepare('UPDATE tasks SET column_id = ? WHERE column_id = ?');
+
+  /** Все столбцы доски (отсортированные). */
+  function list(): BoardColumn[] {
+    return (selectAll.all() as ColumnRow[]).map(rowToColumn);
+  }
+
+  /**
+   * Валидирует и обрезает заголовок столбца, проверяя уникальность
+   * на доске (без учёта регистра, исключая столбец excludeId).
+   * @param rawTitle сырое значение заголовка
+   * @param excludeId id столбца, который не участвует в сравнении
+   * @returns обрезанный заголовок
+   * @throws Error при пустом/длинном/дублирующемся заголовке
+   */
+  function assertTitle(rawTitle: unknown, excludeId?: string): string {
+    if (typeof rawTitle !== 'string') {
+      throw new Error('Укажите название столбца');
+    }
+    const titleError = validateColumnTitle(rawTitle);
+    if (titleError) throw new Error(titleError);
+    const title = rawTitle.trim();
+    if (!isColumnTitleUnique(title, list(), excludeId)) {
+      throw new Error(`Столбец «${title}» уже существует`);
+    }
+    return title;
+  }
+
+  return {
+    list,
+
+    create(input: unknown): BoardColumn {
+      if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+        throw new Error('Некорректные данные столбца');
+      }
+      const { title, color } = input as { title?: unknown; color?: unknown };
+      const normalizedTitle = assertTitle(title);
+      const columns = list();
+      // position нового столбца = max(position) + 1 (при пустой доске — 0)
+      const position = columns.reduce((max, c) => Math.max(max, c.position), -1) + 1;
+      const column: BoardColumn = {
+        id: randomUUID(),
+        title: normalizedTitle,
+        position,
+        color: normalizeColumnColor(color),
+        isDone: false,
+        createdAt: new Date().toISOString(),
+      };
+      insertColumn.run({
+        id: column.id,
+        title: column.title,
+        position: column.position,
+        color: column.color,
+        created_at: column.createdAt,
+      });
+      return column;
+    },
+
+    rename(id: string, title: string): BoardColumn {
+      const row = selectById.get(id) as ColumnRow | undefined;
+      if (!row) throw new Error('Столбец не найден');
+      const normalizedTitle = assertTitle(title, id);
+      updateTitle.run(normalizedTitle, id);
+      const updated = selectById.get(id) as ColumnRow;
+      return rowToColumn(updated);
+    },
+
+    remove(id: string, moveToColumnId?: string): void {
+      const row = selectById.get(id) as ColumnRow | undefined;
+      if (!row) throw new Error('Столбец не найден');
+      // Done — семантический «выполнено», его удалять нельзя
+      if (row.id === 'done' || row.is_done === 1) {
+        throw new Error('Столбец Done удалить нельзя');
+      }
+      if (list().length <= 1) {
+        throw new Error('Нельзя удалить последний столбец');
+      }
+
+      const taskCount = (selectTaskCount.get(id) as { n: number }).n;
+      if (taskCount > 0 && !moveToColumnId) {
+        throw new Error('В столбце есть задачи — выберите, куда их перенести');
+      }
+      if (moveToColumnId) {
+        const target = selectById.get(moveToColumnId) as ColumnRow | undefined;
+        if (!target) throw new Error('Столбец для переноса не найден');
+        if (moveToColumnId === id) {
+          throw new Error('Нельзя переносить задачи в удаляемый столбец');
+        }
+      }
+
+      // Атомарно: сначала перенос задач, затем удаление столбца
+      const removeTx = db.transaction(() => {
+        if (moveToColumnId) moveTasks.run(moveToColumnId, id);
+        deleteColumn.run(id);
+      });
+      removeTx();
     },
   };
 }
@@ -211,6 +616,7 @@ export interface SettingsRepository {
 }
 
 const THEME_MODES: readonly ThemeMode[] = ['light', 'dark', 'system'];
+const LANGUAGE_VALUES: readonly Language[] = LANGUAGES;
 
 /**
  * Создаёт репозиторий настроек поверх готового соединения.
@@ -221,7 +627,7 @@ export function createSettingsRepository(db: Database.Database): SettingsReposit
   const selectAll = db.prepare('SELECT key, value FROM settings');
   const upsert = db.prepare(
     `INSERT INTO settings (key, value) VALUES (?, ?)
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
   );
 
   function read(): Settings {
@@ -232,6 +638,9 @@ export function createSettingsRepository(db: Database.Database): SettingsReposit
       theme: (THEME_MODES as readonly string[]).includes(map.get('theme') ?? '')
         ? (map.get('theme') as ThemeMode)
         : DEFAULT_SETTINGS.theme,
+      language: (LANGUAGE_VALUES as readonly string[]).includes(map.get('language') ?? '')
+        ? (map.get('language') as Language)
+        : DEFAULT_SETTINGS.language,
       notificationsEnabled: map.has('notificationsEnabled')
         ? map.get('notificationsEnabled') === 'true'
         : DEFAULT_SETTINGS.notificationsEnabled,
@@ -254,6 +663,12 @@ export function createSettingsRepository(db: Database.Database): SettingsReposit
         throw new Error('Некорректная тема оформления');
       }
       entries.push(['theme', String(p.theme)]);
+    }
+    if (p.language !== undefined) {
+      if (!(LANGUAGE_VALUES as readonly string[]).includes(p.language as string)) {
+        throw new Error('Некорректный язык интерфейса');
+      }
+      entries.push(['language', String(p.language)]);
     }
     if (p.notificationsEnabled !== undefined) {
       if (typeof p.notificationsEnabled !== 'boolean') {
@@ -286,5 +701,5 @@ export function createSettingsRepository(db: Database.Database): SettingsReposit
 }
 
 // ============================================================
-// [END: Репозитории задач и настроек]
+// [END: Репозитории задач, столбцов и настроек]
 // ============================================================

@@ -1,0 +1,615 @@
+// ============================================================
+// [START: Словарь переводов интерфейса (ru/en)]
+// Плоские ключи в camelCase с точкой-разделителем пространства
+// имён (common.*, auth.*, board.*, settings.* и т.д.).
+// РЕШЕНИЕ О ГРАНИЦЕ ПЕРЕВОДА: server-side сообщения остаются на
+// русском — это сообщения assertTaskInput/assertOwnerId и ошибок
+// репозиториев/main-процесса (изоморфная валидация src/lib/validation.ts
+// и electron/ipc/repositories.ts). Они приходят в UI готовым текстом
+// и отображаются как есть. Исключение — lib/auth: модуль живёт только
+// в renderer-процессе, поэтому его сообщения формируются через t()
+// с текущим языком интерфейса.
+// НЕ переводятся: названия дефолтных столбцов (To Do/In Progress/
+// Done — пользовательские данные в БД), имена файлов экспорта,
+// тексты пользовательских задач и тегов.
+// ============================================================
+import { useCallback } from 'react';
+import { DEFAULT_LANGUAGE, type Language } from '../types';
+import { useSettingsStore } from '../store/settingsStore';
+
+// ------------------------------------------------------------
+// Словарь «русский» — источник истины состава ключей
+// ------------------------------------------------------------
+
+const ru = {
+  // Общие кнопки и действия
+  'common.cancel': 'Отмена',
+  'common.close': 'Закрыть',
+  'common.closeWindow': 'Закрыть окно',
+  'common.delete': 'Удалить',
+  'common.deleting': 'Удаление…',
+  'common.save': 'Сохранить',
+  'common.saving': 'Сохранение…',
+  'common.create': 'Создать',
+
+  // Кастомный title bar
+  'titlebar.browserMode': 'браузерный режим',
+  'titlebar.minimize': 'Свернуть окно',
+  'titlebar.minimizeShort': 'Свернуть',
+  'titlebar.maximize': 'Развернуть окно',
+  'titlebar.maximizeShort': 'Развернуть',
+  'titlebar.restore': 'Восстановить окно',
+  'titlebar.restoreShort': 'Восстановить',
+  'titlebar.close': 'Закрыть окно',
+  'titlebar.closeShort': 'Закрыть',
+  'titlebar.settings': 'Настройки',
+
+  // Чип профиля в шапке
+  'profile.since': 'С нами с {date}',
+  'profile.signOut': 'Выйти',
+
+  // Экран входа/регистрации
+  'auth.appTitle': 'Менеджер задач',
+  'auth.subtitle': 'Войдите или создайте профиль — данные хранятся локально',
+  'auth.modeTabs': 'Режим формы',
+  'auth.signInTab': 'Вход',
+  'auth.signUpTab': 'Регистрация',
+  'auth.name': 'Имя',
+  'auth.namePlaceholder': 'Как к вам обращаться',
+  'auth.email': 'Почта',
+  'auth.emailPlaceholder': 'например, anna@example.com',
+  'auth.password': 'Пароль',
+  'auth.passwordPlaceholder': 'Не меньше 6 символов',
+  'auth.confirm': 'Подтверждение пароля',
+  'auth.confirmPlaceholder': 'Повторите пароль',
+  'auth.createProfile': 'Создать профиль',
+  'auth.creatingProfile': 'Создаём профиль…',
+  'auth.signInButton': 'Войти',
+  'auth.signingIn': 'Входим…',
+  'auth.signInFailed': 'Не удалось выполнить вход',
+  'auth.passwordsMismatch': 'Пароли не совпадают',
+
+  // Ошибки авторизации (lib/auth — renderer-слой)
+  'auth.errorEmail': 'Укажите корректную почту',
+  'auth.errorPassword': 'Пароль: не меньше {min} символов',
+  'auth.errorName': 'Имя: не больше {max} символов',
+  'auth.errorEmailTaken': 'Профиль с такой почтой уже существует',
+  'auth.errorInvalidCredentials': 'Неверная почта или пароль',
+
+  // Онбординг
+  'onboarding.title': 'Добро пожаловать в Task Manager',
+  'onboarding.text':
+    'Канбан-доска для задач: создавайте карточки, перетаскивайте их между столбцами To\u00A0Do, In\u00A0Progress и Done, добавляйте собственные столбцы и следите за дедлайнами — приложение напомнит о приближающихся системным уведомлением.',
+  'onboarding.themeLabel': 'Выберите тему оформления',
+  'onboarding.hotkeys': 'Горячие клавиши',
+  'onboarding.comboSpaceArrows': 'Space / стрелки',
+  'onboarding.hotkeyNewTask': 'новая задача',
+  'onboarding.hotkeySearch': 'поиск задач',
+  'onboarding.hotkeySettings': 'настройки',
+  'onboarding.hotkeyDrag': 'перетаскивание карточки с клавиатуры',
+  'onboarding.start': 'Начать работу',
+
+  // Темы оформления
+  'theme.light': 'Светлая',
+  'theme.dark': 'Тёмная',
+  'theme.system': 'Системная',
+
+  // Приоритеты
+  'priority.low': 'Низкий',
+  'priority.medium': 'Средний',
+  'priority.high': 'Высокий',
+
+  // Главный экран — доска
+  'board.loading': 'Загрузка задач…',
+  'board.emptyTitle': 'Пока нет ни одной задачи',
+  'board.emptyText':
+    'Создайте первую карточку — она появится в колонке To\u00A0Do. Горячая клавиша:',
+  'board.newTask': 'Новая задача',
+  'board.nothingFoundTitle': 'Ничего не найдено',
+  'board.nothingFoundText': 'Под выбранные фильтры не подходит ни одна задача.',
+  'board.resetFilters': 'Сбросить фильтры',
+  'board.addColumn': 'Добавить столбец',
+
+  // Панель поиска и фильтров
+  'search.placeholder': 'Поиск по названию, описанию, тегам…  (Ctrl+F)',
+  'search.label': 'Поиск задач',
+  'search.showing': 'Показано: {visible} из {total}',
+  'search.reset': 'Сбросить',
+  'search.archive': 'Архив',
+  'search.openArchive': 'Открыть архив выполненных задач',
+  'search.openArchiveCount': 'Открыть архив выполненных задач, {count}',
+  'filter.column': 'Фильтр по столбцу',
+  'filter.allColumns': 'Все столбцы',
+  'filter.priority': 'Фильтр по приоритету',
+  'filter.anyPriority': 'Любой приоритет',
+  'filter.tag': 'Фильтр по тегу',
+  'filter.allTags': 'Все теги',
+  'filter.date': 'Фильтр по дате дедлайна',
+  'filter.allDates': 'Все даты',
+  'filter.today': 'Сегодня',
+  'filter.week': 'Следующие 7 дней',
+  'filter.overdue': 'Просроченные',
+
+  // Карточка задачи
+  'card.overdue': 'Просрочено',
+  'card.done': 'Выполнено',
+
+  // Колонка доски и её меню
+  'column.aria': 'Колонка {title}',
+  'column.menu': 'Меню столбца {title}',
+  'column.rename': 'Переименовать',
+  'column.deleteTitle': 'Удалить столбец',
+  'column.deleteDoneDisabled': 'Столбец Done удалить нельзя',
+  'column.deleteLastDisabled': 'Нельзя удалить последний столбец',
+  'column.archiveDone': 'Архивировать выполненные',
+  'column.archiveAllDone': 'Все выполненные ({count})',
+  'column.empty': 'Пусто — перетащите задачи сюда',
+
+  // Форма столбца
+  'columnForm.newTitle': 'Новый столбец',
+  'columnForm.renameTitle': 'Переименование столбца',
+  'columnForm.title': 'Название',
+  'columnForm.titlePlaceholder': 'Например: Ревью',
+  'columnForm.color': 'Цвет',
+  'columnForm.colorAria': 'Цвет столбца',
+  'columnForm.swatchAria': 'Цвет {color}',
+  'columnForm.duplicate': 'Столбец «{title}» уже существует',
+  'columnForm.saveFailed': 'Не удалось сохранить столбец',
+
+  // Диалог удаления столбца
+  'columnConfirm.title': 'Удалить столбец?',
+  'columnConfirm.text': 'Столбец «{title}» будет удалён с доски.',
+  'columnConfirm.moveTo': 'Перенести задачи в ({count})',
+  'columnConfirm.moveTarget': 'Столбец для переноса задач',
+
+  // Форма задачи
+  'taskForm.newTitle': 'Новая задача',
+  'taskForm.editTitle': 'Редактирование задачи',
+  'taskForm.titleLabel': 'Название *',
+  'taskForm.titlePlaceholder': 'Что нужно сделать?',
+  'taskForm.description': 'Описание',
+  'taskForm.descriptionMode': 'Режим описания',
+  'taskForm.editor': 'Редактор',
+  'taskForm.preview': 'Предпросмотр',
+  'taskForm.descriptionPlaceholder': 'Детали, ссылки, критерии готовности…',
+  'taskForm.previewEmpty': 'Пусто — начните печатать в редакторе',
+  'taskForm.markdownHint':
+    'Markdown: **жирный**, *курсив*, списки, `код`, [ссылка](url), чек-лист - [ ]',
+  'taskForm.deadline': 'Дедлайн',
+  'taskForm.priority': 'Приоритет',
+  'taskForm.column': 'Столбец',
+  'taskForm.columnAria': 'Столбец задачи',
+  'taskForm.tags': 'Теги ({count}/{max})',
+  'taskForm.tagsTooMany': 'Не больше {max} тегов',
+  'taskForm.removeTag': 'Удалить тег {tag}',
+  'taskForm.tagPlaceholder': 'Добавить тег…',
+  'taskForm.tagLabel': 'Новый тег',
+  'taskForm.addTag': 'Добавить тег',
+  'taskForm.create': 'Создать задачу',
+  'taskForm.saveFailed': 'Не удалось сохранить задачу',
+
+  // Детали задачи
+  'detail.title': 'Детали задачи',
+  'detail.column': 'Столбец',
+  'detail.returnToTodo': 'Вернуть в To Do',
+  'detail.priority': 'Приоритет',
+  'detail.deadline': 'Дедлайн',
+  'detail.deadlineNotSet': 'не задан',
+  'detail.tags': 'Теги',
+  'detail.noTags': 'нет',
+  'detail.created': 'Создана',
+  'detail.updated': 'Обновлена',
+  'detail.description': 'Описание',
+  'detail.archive': 'В архив',
+  'detail.edit': 'Редактировать',
+
+  // Диалог подтверждения удаления задачи
+  'confirm.deleteTaskTitle': 'Удалить задачу?',
+  'confirm.deleteTaskText': 'Задача «{title}» будет удалена безвозвратно вместе со всеми данными.',
+
+  // Окно архива
+  'archive.title': 'Архив выполненных задач',
+  'archive.searchPlaceholder': 'Поиск в архиве по названию и тегам…',
+  'archive.searchLabel': 'Поиск в архиве',
+  'archive.untagged': 'Без тегов',
+  'archive.archivedAt': 'архив: {date}',
+  'archive.restore': 'Вернуть на доску',
+  'archive.restoreAria': 'Вернуть задачу «{title}» на доску',
+  'archive.deleteForever': 'Удалить навсегда',
+  'archive.deleteForeverAria': 'Удалить задачу «{title}» навсегда',
+  'archive.empty': 'Архив пуст — выполняйте задачи и архивируйте их',
+  'archive.notFound': 'Ничего не найдено',
+  'archive.deleteTitle': 'Удалить навсегда?',
+  'archive.deleteText': 'Задача «{title}» будет удалена из архива безвозвратно.',
+
+  // Плавающая кнопка (FAB)
+  'fab.create': 'Создать задачу',
+  'fab.createTitle': 'Создать задачу (Ctrl+N)',
+
+  // Окно настроек
+  'settings.title': 'Настройки',
+  'settings.appearance': 'Внешний вид',
+  'settings.theme': 'Тема оформления',
+  'settings.language': 'Язык',
+  'settings.languageAria': 'Язык интерфейса',
+  'settings.languageRu': 'Русский',
+  'settings.languageEn': 'English',
+  'settings.deadlineNotifications': 'Уведомления о дедлайнах',
+  'settings.systemNotifications': 'Системные уведомления',
+  'settings.systemNotificationsAria': 'Системные уведомления о дедлайнах',
+  'settings.remindBefore': 'Напоминать заранее за',
+  'settings.thresholdAria': 'Порог напоминания о дедлайне',
+  'settings.thresholdHours': '{hours} ч',
+  'settings.notificationsHint':
+    'Наблюдатель в main-процессе проверяет дедлайны каждую минуту; уведомление приходит один раз на задачу, даже если приложение свёрнуто.',
+  'settings.data': 'Данные',
+  'settings.dataHint':
+    'Задачи хранятся локально: SQLite в main-процессе (в браузере — localStorage).',
+  'settings.export': 'Экспортировать задачи в JSON',
+  'settings.dangerZone': 'Опасная зона',
+  'settings.deleteAll': 'Удалить все задачи',
+  'settings.deleteAllTitle': 'Удалить все задачи?',
+  'settings.deleteAllText':
+    'Все задачи профиля, включая архив, будут удалены безвозвратно. Столбцы доски и настройки останутся.',
+
+  // Тосты (формируются в сторах и компонентах)
+  'toast.profileCreated': 'Профиль создан',
+  'toast.welcomeBack': 'С возвращением, {name}',
+  'toast.signedOut': 'Вы вышли из профиля',
+  'toast.taskCreated': 'Задача создана',
+  'toast.taskUpdated': 'Изменения сохранены',
+  'toast.taskDeleted': 'Задача удалена',
+  'toast.taskDeleteFailed': 'Не удалось удалить задачу',
+  'toast.taskArchived': 'Задача в архиве',
+  'toast.archiveFailed': 'Не удалось архивировать задачу',
+  'toast.nothingToArchive': 'Нет выполненных задач для архивации',
+  'toast.archivedCount': 'Заархивировано: {count} {tasks}',
+  'toast.archiveDoneFailed': 'Не удалось архивировать выполненные',
+  'toast.taskRestored': 'Задача возвращена на доску',
+  'toast.restoreFailed': 'Не удалось вернуть задачу',
+  'toast.tasksLoadFailed': 'Не удалось загрузить задачи',
+  'toast.moveFailed': 'Не удалось переместить задачу',
+  'toast.columnsLoadFailed': 'Не удалось загрузить столбцы',
+  'toast.settingsLoadFailed': 'Не удалось загрузить настройки',
+  'toast.settingsSaveFailed': 'Не удалось сохранить настройки',
+  'toast.columnCreated': 'Столбец создан',
+  'toast.columnRenamed': 'Столбец переименован',
+  'toast.welcome': 'Добро пожаловать в Task Manager',
+  'toast.exportDone': 'Экспорт готов: {file}',
+  'toast.exportFailed': 'Не удалось выполнить экспорт',
+  'toast.deleteAllDone': 'Удалено задач: {count}',
+  'toast.deleteAllFailed': 'Не удалось удалить задачи',
+};
+
+/** Ключ перевода: тип гарантирует опечатки на этапе компиляции. */
+export type TranslationKey = keyof typeof ru;
+
+// ------------------------------------------------------------
+// Словарь «английский» — тип Record<TranslationKey, string>
+// гарантирует паритет ключей с русским словарём на компиляции
+// ------------------------------------------------------------
+
+const en: Record<TranslationKey, string> = {
+  // Common buttons and actions
+  'common.cancel': 'Cancel',
+  'common.close': 'Close',
+  'common.closeWindow': 'Close window',
+  'common.delete': 'Delete',
+  'common.deleting': 'Deleting…',
+  'common.save': 'Save',
+  'common.saving': 'Saving…',
+  'common.create': 'Create',
+
+  // Custom title bar
+  'titlebar.browserMode': 'browser mode',
+  'titlebar.minimize': 'Minimize window',
+  'titlebar.minimizeShort': 'Minimize',
+  'titlebar.maximize': 'Maximize window',
+  'titlebar.maximizeShort': 'Maximize',
+  'titlebar.restore': 'Restore window',
+  'titlebar.restoreShort': 'Restore',
+  'titlebar.close': 'Close window',
+  'titlebar.closeShort': 'Close',
+  'titlebar.settings': 'Settings',
+
+  // Profile chip in the title bar
+  'profile.since': 'Member since {date}',
+  'profile.signOut': 'Sign out',
+
+  // Sign in / sign up screen
+  'auth.appTitle': 'Task Manager',
+  'auth.subtitle': 'Sign in or create a profile — your data is stored locally',
+  'auth.modeTabs': 'Form mode',
+  'auth.signInTab': 'Sign in',
+  'auth.signUpTab': 'Sign up',
+  'auth.name': 'Name',
+  'auth.namePlaceholder': 'What should we call you',
+  'auth.email': 'Email',
+  'auth.emailPlaceholder': 'for example, anna@example.com',
+  'auth.password': 'Password',
+  'auth.passwordPlaceholder': 'At least 6 characters',
+  'auth.confirm': 'Confirm password',
+  'auth.confirmPlaceholder': 'Repeat the password',
+  'auth.createProfile': 'Create profile',
+  'auth.creatingProfile': 'Creating profile…',
+  'auth.signInButton': 'Sign in',
+  'auth.signingIn': 'Signing in…',
+  'auth.signInFailed': 'Sign in failed',
+  'auth.passwordsMismatch': 'Passwords do not match',
+
+  // Auth errors (lib/auth — renderer layer)
+  'auth.errorEmail': 'Enter a valid email',
+  'auth.errorPassword': 'Password: at least {min} characters',
+  'auth.errorName': 'Name: no more than {max} characters',
+  'auth.errorEmailTaken': 'A profile with this email already exists',
+  'auth.errorInvalidCredentials': 'Incorrect email or password',
+
+  // Onboarding
+  'onboarding.title': 'Welcome to Task Manager',
+  'onboarding.text':
+    'A kanban board for tasks: create cards, drag them between the To\u00A0Do, In\u00A0Progress and Done columns, add your own columns and keep an eye on deadlines — the app will remind you with a system notification.',
+  'onboarding.themeLabel': 'Choose a theme',
+  'onboarding.hotkeys': 'Keyboard shortcuts',
+  'onboarding.comboSpaceArrows': 'Space / arrows',
+  'onboarding.hotkeyNewTask': 'new task',
+  'onboarding.hotkeySearch': 'search tasks',
+  'onboarding.hotkeySettings': 'settings',
+  'onboarding.hotkeyDrag': 'drag a card with the keyboard',
+  'onboarding.start': 'Get started',
+
+  // Themes
+  'theme.light': 'Light',
+  'theme.dark': 'Dark',
+  'theme.system': 'System',
+
+  // Priorities
+  'priority.low': 'Low',
+  'priority.medium': 'Medium',
+  'priority.high': 'High',
+
+  // Board screen
+  'board.loading': 'Loading tasks…',
+  'board.emptyTitle': 'No tasks yet',
+  'board.emptyText': 'Create your first card — it will appear in the To\u00A0Do column. Shortcut:',
+  'board.newTask': 'New Task',
+  'board.nothingFoundTitle': 'Nothing found',
+  'board.nothingFoundText': 'No tasks match the selected filters.',
+  'board.resetFilters': 'Reset filters',
+  'board.addColumn': 'Add column',
+
+  // Search and filters bar
+  'search.placeholder': 'Search by title, description, tags…  (Ctrl+F)',
+  'search.label': 'Search tasks',
+  'search.showing': 'Showing: {visible} of {total}',
+  'search.reset': 'Reset',
+  'search.archive': 'Archive',
+  'search.openArchive': 'Open the archive of completed tasks',
+  'search.openArchiveCount': 'Open the archive of completed tasks, {count}',
+  'filter.column': 'Filter by column',
+  'filter.allColumns': 'All columns',
+  'filter.priority': 'Filter by priority',
+  'filter.anyPriority': 'Any priority',
+  'filter.tag': 'Filter by tag',
+  'filter.allTags': 'All tags',
+  'filter.date': 'Filter by deadline date',
+  'filter.allDates': 'All dates',
+  'filter.today': 'Today',
+  'filter.week': 'Next 7 days',
+  'filter.overdue': 'Overdue',
+
+  // Task card
+  'card.overdue': 'Overdue',
+  'card.done': 'Done',
+
+  // Board column and its menu
+  'column.aria': 'Column {title}',
+  'column.menu': 'Column menu: {title}',
+  'column.rename': 'Rename',
+  'column.deleteTitle': 'Delete column',
+  'column.deleteDoneDisabled': 'The Done column cannot be deleted',
+  'column.deleteLastDisabled': 'Cannot delete the last column',
+  'column.archiveDone': 'Archive completed',
+  'column.archiveAllDone': 'All completed ({count})',
+  'column.empty': 'Empty — drag tasks here',
+
+  // Column form
+  'columnForm.newTitle': 'New column',
+  'columnForm.renameTitle': 'Rename column',
+  'columnForm.title': 'Title',
+  'columnForm.titlePlaceholder': 'For example: Review',
+  'columnForm.color': 'Color',
+  'columnForm.colorAria': 'Column color',
+  'columnForm.swatchAria': 'Color {color}',
+  'columnForm.duplicate': 'Column "{title}" already exists',
+  'columnForm.saveFailed': 'Failed to save the column',
+
+  // Column deletion dialog
+  'columnConfirm.title': 'Delete column?',
+  'columnConfirm.text': 'Column "{title}" will be removed from the board.',
+  'columnConfirm.moveTo': 'Move tasks to ({count})',
+  'columnConfirm.moveTarget': 'Column to move tasks to',
+
+  // Task form
+  'taskForm.newTitle': 'New Task',
+  'taskForm.editTitle': 'Edit task',
+  'taskForm.titleLabel': 'Title *',
+  'taskForm.titlePlaceholder': 'What needs to be done?',
+  'taskForm.description': 'Description',
+  'taskForm.descriptionMode': 'Description mode',
+  'taskForm.editor': 'Editor',
+  'taskForm.preview': 'Preview',
+  'taskForm.descriptionPlaceholder': 'Details, links, acceptance criteria…',
+  'taskForm.previewEmpty': 'Empty — start typing in the editor',
+  'taskForm.markdownHint':
+    'Markdown: **bold**, *italic*, lists, `code`, [link](url), checklist - [ ]',
+  'taskForm.deadline': 'Deadline',
+  'taskForm.priority': 'Priority',
+  'taskForm.column': 'Column',
+  'taskForm.columnAria': 'Task column',
+  'taskForm.tags': 'Tags ({count}/{max})',
+  'taskForm.tagsTooMany': 'No more than {max} tags',
+  'taskForm.removeTag': 'Remove tag {tag}',
+  'taskForm.tagPlaceholder': 'Add a tag…',
+  'taskForm.tagLabel': 'New tag',
+  'taskForm.addTag': 'Add tag',
+  'taskForm.create': 'Create task',
+  'taskForm.saveFailed': 'Failed to save the task',
+
+  // Task details
+  'detail.title': 'Task details',
+  'detail.column': 'Column',
+  'detail.returnToTodo': 'Return to To Do',
+  'detail.priority': 'Priority',
+  'detail.deadline': 'Deadline',
+  'detail.deadlineNotSet': 'not set',
+  'detail.tags': 'Tags',
+  'detail.noTags': 'none',
+  'detail.created': 'Created',
+  'detail.updated': 'Updated',
+  'detail.description': 'Description',
+  'detail.archive': 'Archive',
+  'detail.edit': 'Edit',
+
+  // Task deletion confirmation dialog
+  'confirm.deleteTaskTitle': 'Delete task?',
+  'confirm.deleteTaskText': 'Task "{title}" will be permanently deleted along with all its data.',
+
+  // Archive window
+  'archive.title': 'Archive of completed tasks',
+  'archive.searchPlaceholder': 'Search the archive by title and tags…',
+  'archive.searchLabel': 'Search in the archive',
+  'archive.untagged': 'No tags',
+  'archive.archivedAt': 'archived: {date}',
+  'archive.restore': 'Restore to board',
+  'archive.restoreAria': 'Restore task "{title}" to the board',
+  'archive.deleteForever': 'Delete forever',
+  'archive.deleteForeverAria': 'Delete task "{title}" forever',
+  'archive.empty': 'The archive is empty — complete tasks and archive them',
+  'archive.notFound': 'Nothing found',
+  'archive.deleteTitle': 'Delete forever?',
+  'archive.deleteText': 'Task "{title}" will be permanently deleted from the archive.',
+
+  // Floating action button (FAB)
+  'fab.create': 'Create task',
+  'fab.createTitle': 'Create task (Ctrl+N)',
+
+  // Settings window
+  'settings.title': 'Settings',
+  'settings.appearance': 'Appearance',
+  'settings.theme': 'Theme',
+  'settings.language': 'Language',
+  'settings.languageAria': 'Interface language',
+  'settings.languageRu': 'Русский',
+  'settings.languageEn': 'English',
+  'settings.deadlineNotifications': 'Deadline notifications',
+  'settings.systemNotifications': 'System notifications',
+  'settings.systemNotificationsAria': 'Deadline system notifications',
+  'settings.remindBefore': 'Remind me in advance within',
+  'settings.thresholdAria': 'Deadline reminder threshold',
+  'settings.thresholdHours': '{hours} h',
+  'settings.notificationsHint':
+    'The main-process watcher checks deadlines every minute; a notification is sent once per task, even when the app is minimized.',
+  'settings.data': 'Data',
+  'settings.dataHint':
+    'Tasks are stored locally: SQLite in the main process (localStorage in the browser).',
+  'settings.export': 'Export tasks to JSON',
+  'settings.dangerZone': 'Danger zone',
+  'settings.deleteAll': 'Delete all tasks',
+  'settings.deleteAllTitle': 'Delete all tasks?',
+  'settings.deleteAllText':
+    'All tasks of the profile, including the archive, will be permanently deleted. Board columns and settings will remain.',
+
+  // Toasts (produced by stores and components)
+  'toast.profileCreated': 'Profile created',
+  'toast.welcomeBack': 'Welcome back, {name}',
+  'toast.signedOut': 'You are signed out',
+  'toast.taskCreated': 'Task created',
+  'toast.taskUpdated': 'Changes saved',
+  'toast.taskDeleted': 'Task deleted',
+  'toast.taskDeleteFailed': 'Failed to delete the task',
+  'toast.taskArchived': 'Task archived',
+  'toast.archiveFailed': 'Failed to archive the task',
+  'toast.nothingToArchive': 'No completed tasks to archive',
+  'toast.archivedCount': 'Archived: {count} {tasks}',
+  'toast.archiveDoneFailed': 'Failed to archive completed tasks',
+  'toast.taskRestored': 'Task restored to the board',
+  'toast.restoreFailed': 'Failed to restore the task',
+  'toast.tasksLoadFailed': 'Failed to load tasks',
+  'toast.moveFailed': 'Failed to move the task',
+  'toast.columnsLoadFailed': 'Failed to load columns',
+  'toast.settingsLoadFailed': 'Failed to load settings',
+  'toast.settingsSaveFailed': 'Failed to save settings',
+  'toast.columnCreated': 'Column created',
+  'toast.columnRenamed': 'Column renamed',
+  'toast.welcome': 'Welcome to Task Manager',
+  'toast.exportDone': 'Export ready: {file}',
+  'toast.exportFailed': 'Export failed',
+  'toast.deleteAllDone': 'Tasks deleted: {count}',
+  'toast.deleteAllFailed': 'Failed to delete tasks',
+};
+
+/** Словари по языкам (индексация языком из Settings.language). */
+export const dictionaries: Record<Language, Record<TranslationKey, string>> = { ru, en };
+
+/** Параметры подстановки в шаблон строки перевода. */
+export type TranslationParams = Record<string, string | number>;
+
+/**
+ * Подставляет параметры вида {name} в шаблон строки перевода.
+ * Неизвестное имя параметра остаётся как есть (легко заметить в UI).
+ * @param template шаблон с плейсхолдерами {name}
+ * @param params значения параметров
+ * @returns строка с подставленными значениями
+ */
+function interpolate(template: string, params: TranslationParams): string {
+  return template.replace(/\{(\w+)\}/g, (placeholder, name: string) =>
+    name in params ? String(params[name]) : placeholder,
+  );
+}
+
+/**
+ * Чистая функция перевода: строка словаря для языка с подстановкой
+ * параметров {param}. Неизвестный ключ (типически невозможен, но
+ * защита от динамических ключей) возвращается как есть.
+ * @param language язык интерфейса
+ * @param key ключ перевода (типизирован по русскому словарю)
+ * @param params значения для подстановки вместо {param}
+ * @returns переведённая строка
+ */
+export function t(language: Language, key: TranslationKey, params?: TranslationParams): string {
+  const dictionary = dictionaries[language] ?? dictionaries[DEFAULT_LANGUAGE];
+  const template = dictionary[key] ?? key;
+  return params ? interpolate(template, params) : template;
+}
+
+/**
+ * Текущий язык интерфейса для не-React контекстов (тосты формируются
+ * в actions сторов без хуков). Читает settingsStore.getState() —
+ * до загрузки настроек это дефолт 'ru'.
+ * @returns язык из settingsStore (дефолт при отсутствии значения)
+ */
+export function getCurrentLanguage(): Language {
+  const language = useSettingsStore.getState().settings.language;
+  return dictionaries[language] ? language : DEFAULT_LANGUAGE;
+}
+
+/** Переводчик, замкнутый на конкретный язык (результат useTranslation). */
+export type Translator = (key: TranslationKey, params?: TranslationParams) => string;
+
+/**
+ * Хук перевода для React-компонентов: подписывается на язык из
+ * settingsStore, поэтому смена языка в настройках мгновенно
+ * перерисовывает весь интерфейс. Возвращает замкнутый t(key, params)
+ * с текущим языком и сам язык (для Intl-форматирования дат).
+ */
+export function useTranslation(): { t: Translator; language: Language } {
+  const language = useSettingsStore((s) => s.settings.language);
+  const translate = useCallback(
+    (key: TranslationKey, params?: TranslationParams) => t(language, key, params),
+    [language],
+  );
+  return { t: translate, language };
+}
+// ============================================================
+// [END: Словарь переводов интерфейса (ru/en)]
+// ============================================================

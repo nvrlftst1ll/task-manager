@@ -6,7 +6,7 @@
 // локальное состояние формы инициализируется без эффектов.
 // ============================================================
 import { useState, type FormEvent } from 'react';
-import { PRIORITIES, PRIORITY_LABELS, type Task } from '../types';
+import { PRIORITIES, type Priority, type Task } from '../types';
 import {
   MAX_TAGS_COUNT,
   toTaskInput,
@@ -15,13 +15,26 @@ import {
   type TaskFormValues,
 } from '../lib/validation';
 import { isoToLocalInput } from '../lib/format';
+import { useTranslation } from '../lib/i18n';
+import { useColumnsStore } from '../store/columnsStore';
 import { useTasksStore } from '../store/tasksStore';
 import { useUiStore } from '../store/uiStore';
+import { MarkdownView } from './Markdown';
 import { Modal } from './Modal';
 import { IconPlus, IconX } from './icons';
 
+/** Режим поля описания: редактирование Markdown-текста или предпросмотр. */
+type DescriptionMode = 'editor' | 'preview';
+
 function emptyValues(): TaskFormValues {
-  return { title: '', description: '', deadline: '', priority: 'medium', tags: [] };
+  return {
+    title: '',
+    description: '',
+    deadline: '',
+    priority: 'medium',
+    tags: [],
+    columnId: 'todo',
+  };
 }
 
 function valuesFromTask(task: Task): TaskFormValues {
@@ -31,6 +44,7 @@ function valuesFromTask(task: Task): TaskFormValues {
     deadline: isoToLocalInput(task.deadline),
     priority: task.priority,
     tags: [...task.tags],
+    columnId: task.columnId,
   };
 }
 
@@ -39,29 +53,43 @@ interface TaskFormProps {
   task: Task | null;
 }
 
+/** Ключ перевода подписи приоритета (радио-кнопки формы и чипы). */
+const PRIORITY_KEYS: Record<Priority, 'priority.low' | 'priority.medium' | 'priority.high'> = {
+  low: 'priority.low',
+  medium: 'priority.medium',
+  high: 'priority.high',
+};
+
 /** Содержимое формы: живёт только пока открыто окно. */
 function TaskForm({ mode, task }: TaskFormProps) {
   const closeForm = useUiStore((s) => s.closeForm);
   const showToast = useUiStore((s) => s.showToast);
   const createTask = useTasksStore((s) => s.createTask);
   const updateTask = useTasksStore((s) => s.updateTask);
+  const columns = useColumnsStore((s) => s.columns);
+  const { t } = useTranslation();
 
   const [values, setValues] = useState<TaskFormValues>(() =>
-    task ? valuesFromTask(task) : emptyValues()
+    task ? valuesFromTask(task) : emptyValues(),
   );
   const [errors, setErrors] = useState<FormErrors>({});
   const [tagInput, setTagInput] = useState('');
   const [saving, setSaving] = useState(false);
+  // Режим описания: текст живёт в values.description (один state),
+  // поэтому при переключении вкладок введённое не теряется
+  const [descMode, setDescMode] = useState<DescriptionMode>('editor');
 
-  const setField = (patch: Partial<TaskFormValues>) =>
-    setValues((prev) => ({ ...prev, ...patch }));
+  const setField = (patch: Partial<TaskFormValues>) => setValues((prev) => ({ ...prev, ...patch }));
 
   /** Добавляет тег из поля ввода (Enter, запятая или кнопка). */
   const addTag = () => {
     const tag = tagInput.split(',')[0].trim();
     if (tag === '') return;
     if (values.tags.length >= MAX_TAGS_COUNT) {
-      setErrors((e) => ({ ...e, tags: `Не больше ${MAX_TAGS_COUNT} тегов` }));
+      setErrors((e) => ({
+        ...e,
+        tags: t('taskForm.tagsTooMany', { max: MAX_TAGS_COUNT }),
+      }));
       return;
     }
     if (!values.tags.includes(tag)) {
@@ -82,19 +110,21 @@ function TaskForm({ mode, task }: TaskFormProps) {
 
     setSaving(true);
     try {
-      // При редактировании статус не трогаем (меняется отдельно на доске/в деталях)
-      const input = toTaskInput(values, mode === 'edit' && task ? task.status : 'todo');
+      // Столбец выбирается в самой форме (селект «Столбец»)
+      const input = toTaskInput(values);
       if (mode === 'create') {
         await createTask(input);
-        showToast('Задача создана');
+        showToast(t('toast.taskCreated'));
       } else if (task) {
         await updateTask(task.id, input);
-        showToast('Изменения сохранены');
+        showToast(t('toast.taskUpdated'));
       }
       closeForm();
     } catch (error) {
       // Ошибка серверной валидации (IPC) или записи в БД — в общую строку формы
-      setErrors({ form: error instanceof Error ? error.message : 'Не удалось сохранить задачу' });
+      setErrors({
+        form: error instanceof Error ? error.message : t('taskForm.saveFailed'),
+      });
     } finally {
       setSaving(false);
     }
@@ -103,32 +133,92 @@ function TaskForm({ mode, task }: TaskFormProps) {
   return (
     <form className="form" onSubmit={(e) => void handleSubmit(e)} noValidate>
       <label className="field">
-        <span className="field__label">Название *</span>
+        <span className="field__label">{t('taskForm.titleLabel')}</span>
         <input
           className={`input${errors.title ? ' input--error' : ''}`}
           value={values.title}
           onChange={(e) => setField({ title: e.target.value })}
-          placeholder="Что нужно сделать?"
+          placeholder={t('taskForm.titlePlaceholder')}
           autoFocus
           aria-invalid={Boolean(errors.title)}
         />
         {errors.title && <span className="field__error">{errors.title}</span>}
       </label>
 
-      <label className="field">
-        <span className="field__label">Описание</span>
-        <textarea
-          className="input input--area"
-          value={values.description}
-          onChange={(e) => setField({ description: e.target.value })}
-          placeholder="Детали, ссылки, критерии готовности…"
-          rows={3}
-        />
-      </label>
+      {/*
+      ============================================================
+      [START: Поле описания — редактор Markdown с предпросмотром]
+      ============================================================
+      */}
+      <div className="field">
+        <div className="field__head">
+          <label className="field__label" htmlFor="task-form-description">
+            {t('taskForm.description')}
+          </label>
+          <div className="segment-tabs" role="tablist" aria-label={t('taskForm.descriptionMode')}>
+            <button
+              type="button"
+              role="tab"
+              id="description-tab-editor"
+              aria-selected={descMode === 'editor'}
+              aria-controls="description-tabpanel"
+              className={`segment-tab${descMode === 'editor' ? ' segment-tab--active' : ''}`}
+              onClick={() => setDescMode('editor')}
+            >
+              {t('taskForm.editor')}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="description-tab-preview"
+              aria-selected={descMode === 'preview'}
+              aria-controls="description-tabpanel"
+              className={`segment-tab${descMode === 'preview' ? ' segment-tab--active' : ''}`}
+              onClick={() => setDescMode('preview')}
+            >
+              {t('taskForm.preview')}
+            </button>
+          </div>
+        </div>
+
+        <div
+          role="tabpanel"
+          id="description-tabpanel"
+          aria-labelledby={
+            descMode === 'editor' ? 'description-tab-editor' : 'description-tab-preview'
+          }
+        >
+          {descMode === 'editor' ? (
+            <textarea
+              className="input input--area"
+              id="task-form-description"
+              value={values.description}
+              onChange={(e) => setField({ description: e.target.value })}
+              placeholder={t('taskForm.descriptionPlaceholder')}
+              rows={3}
+            />
+          ) : (
+            <div className="desc-preview">
+              {values.description.trim() === '' ? (
+                <p className="desc-preview__empty">{t('taskForm.previewEmpty')}</p>
+              ) : (
+                <MarkdownView text={values.description} />
+              )}
+            </div>
+          )}
+        </div>
+
+        <p className="field__hint">{t('taskForm.markdownHint')}</p>
+      </div>
+      {/*
+      ============================================================
+      [END: Поле описания — редактор Markdown с предпросмотром]
+      ============================================================
+      */}
 
       <div className="form__row">
         <label className="field">
-          <span className="field__label">Дедлайн</span>
+          <span className="field__label">{t('taskForm.deadline')}</span>
           <input
             type="datetime-local"
             className={`input${errors.deadline ? ' input--error' : ''}`}
@@ -140,8 +230,8 @@ function TaskForm({ mode, task }: TaskFormProps) {
         </label>
 
         <div className="field">
-          <span className="field__label">Приоритет</span>
-          <div className="segmented" role="radiogroup" aria-label="Приоритет">
+          <span className="field__label">{t('taskForm.priority')}</span>
+          <div className="segmented" role="radiogroup" aria-label={t('taskForm.priority')}>
             {PRIORITIES.map((priority) => (
               <button
                 key={priority}
@@ -153,16 +243,34 @@ function TaskForm({ mode, task }: TaskFormProps) {
                 }`}
                 onClick={() => setField({ priority })}
               >
-                {PRIORITY_LABELS[priority]}
+                {t(PRIORITY_KEYS[priority])}
               </button>
             ))}
           </div>
         </div>
       </div>
 
+      <label className="field">
+        <span className="field__label">{t('taskForm.column')}</span>
+        <select
+          className={`select${errors.columnId ? ' select--error' : ''}`}
+          value={values.columnId}
+          onChange={(e) => setField({ columnId: e.target.value })}
+          aria-invalid={Boolean(errors.columnId)}
+          aria-label={t('taskForm.columnAria')}
+        >
+          {columns.map((column) => (
+            <option key={column.id} value={column.id}>
+              {column.title}
+            </option>
+          ))}
+        </select>
+        {errors.columnId && <span className="field__error">{errors.columnId}</span>}
+      </label>
+
       <div className="field">
         <span className="field__label">
-          Теги ({values.tags.length}/{MAX_TAGS_COUNT})
+          {t('taskForm.tags', { count: values.tags.length, max: MAX_TAGS_COUNT })}
         </span>
         <div className="tags-editor">
           {values.tags.map((tag) => (
@@ -172,7 +280,7 @@ function TaskForm({ mode, task }: TaskFormProps) {
                 type="button"
                 className="tag-chip__x"
                 onClick={() => removeTag(tag)}
-                aria-label={`Удалить тег ${tag}`}
+                aria-label={t('taskForm.removeTag', { tag })}
               >
                 <IconX size={11} />
               </button>
@@ -189,10 +297,15 @@ function TaskForm({ mode, task }: TaskFormProps) {
                   addTag();
                 }
               }}
-              placeholder="Добавить тег…"
-              aria-label="Новый тег"
+              placeholder={t('taskForm.tagPlaceholder')}
+              aria-label={t('taskForm.tagLabel')}
             />
-            <button type="button" className="icon-btn" onClick={addTag} aria-label="Добавить тег">
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={addTag}
+              aria-label={t('taskForm.addTag')}
+            >
               <IconPlus size={14} />
             </button>
           </div>
@@ -208,10 +321,14 @@ function TaskForm({ mode, task }: TaskFormProps) {
 
       <footer className="modal__foot">
         <button type="button" className="btn" onClick={closeForm}>
-          Отмена
+          {t('common.cancel')}
         </button>
         <button type="submit" className="btn btn--primary" disabled={saving}>
-          {saving ? 'Сохранение…' : mode === 'create' ? 'Создать задачу' : 'Сохранить'}
+          {saving
+            ? t('common.saving')
+            : mode === 'create'
+              ? t('taskForm.create')
+              : t('common.save')}
         </button>
       </footer>
     </form>
@@ -225,8 +342,9 @@ export function TaskFormModal() {
   const formTaskId = useUiStore((s) => s.formTaskId);
   const closeForm = useUiStore((s) => s.closeForm);
   const task = useTasksStore((s) => s.tasks.find((t) => t.id === formTaskId) ?? null);
+  const { t } = useTranslation();
 
-  const title = mode === 'create' ? 'Новая задача' : 'Редактирование задачи';
+  const title = mode === 'create' ? t('taskForm.newTitle') : t('taskForm.editTitle');
 
   return (
     <Modal open={open} title={title} onClose={closeForm}>
