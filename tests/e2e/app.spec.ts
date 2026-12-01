@@ -63,6 +63,20 @@ async function completeOnboarding(window: Page): Promise<void> {
   }
 }
 
+/**
+ * Кнопка отправки формы создания задачи, скоупится в диалог
+ * «Новая задача». Без скоупа строгий режим Playwright находит ДВЕ
+ * кнопки «Создать задачу»: сабмит формы и FAB (aria-label) — FAB
+ * остаётся в DOM под оверлеем модалки, getByRole не фильтрует по
+ * видимости (ERR-010/ERR-012). Скоуп по dialog выделяет сабмит
+ * однозначно и не зависит от остальных окон приложения.
+ */
+function taskFormSubmitButton(window: Page) {
+  return window
+    .getByRole('dialog', { name: 'Новая задача' })
+    .getByRole('button', { name: 'Создать задачу' });
+}
+
 test('приложение запускается и показывает кастомный title bar', async () => {
   const app = await launchApp();
   const window = await app.firstWindow();
@@ -105,7 +119,7 @@ test('онбординг (первый запуск) → создание зад
 
   const uniqueTitle = `E2E-задача-${Date.now()}`;
   await window.getByPlaceholder('Что нужно сделать?').fill(uniqueTitle);
-  await window.getByRole('button', { name: 'Создать задачу' }).click();
+  await taskFormSubmitButton(window).click();
 
   // Карточка появилась в столбце To Do (data-column-id вместо классов статуса)
   const todoColumn = window.locator("[data-column-id='todo']");
@@ -153,7 +167,7 @@ test('поиск фильтрует доску', async () => {
   const uniqueTitle = `E2E-поиск-${Date.now()}`;
   await window.keyboard.press('Control+n');
   await window.getByPlaceholder('Что нужно сделать?').fill(uniqueTitle);
-  await window.getByRole('button', { name: 'Создать задачу' }).click();
+  await taskFormSubmitButton(window).click();
   await expect(window.getByText(uniqueTitle).first()).toBeVisible({ timeout: 5000 });
 
   // Ctrl+F → поиск: находим свою задачу
@@ -176,7 +190,7 @@ test('создание пользовательского столбца чер�
   if (await newTaskButton.isVisible({ timeout: 3000 }).catch(() => false)) {
     await newTaskButton.click();
     await window.getByPlaceholder('Что нужно сделать?').fill(`E2E-столбец-${Date.now()}`);
-    await window.getByRole('button', { name: 'Создать задачу' }).click();
+    await taskFormSubmitButton(window).click();
     await expect(window.locator('.task-card').first()).toBeVisible({ timeout: 5000 });
   }
 
@@ -204,7 +218,7 @@ test('архивация выполненной задачи и возврат �
   const uniqueTitle = `E2E-архив-${Date.now()}`;
   await window.keyboard.press('Control+n');
   await window.getByPlaceholder('Что нужно сделать?').fill(uniqueTitle);
-  await window.getByRole('button', { name: 'Создать задачу' }).click();
+  await taskFormSubmitButton(window).click();
   await expect(window.locator('.task-card', { hasText: uniqueTitle })).toBeVisible({
     timeout: 5000,
   });
@@ -248,7 +262,7 @@ test('markdown-описание рендерится в деталях как р
   await window.keyboard.press('Control+n');
   await window.getByPlaceholder('Что нужно сделать?').fill(uniqueTitle);
   await window.getByPlaceholder('Детали, ссылки, критерии готовности…').fill('**жирный** и `код`');
-  await window.getByRole('button', { name: 'Создать задачу' }).click();
+  await taskFormSubmitButton(window).click();
 
   // Открываем детали по клику на карточку
   await window.locator('.task-card', { hasText: uniqueTitle }).first().click();

@@ -49,6 +49,7 @@ E2E-тесты Playwright требуют дисплей и Electron-бинарн
 | 2026-12-01 | Integration (Task 7) | `repositories.ts` — language + deleteAll | language write/read (валидное/невалидное), deleteAll: изоляция по владельцу, архив удалён, возврат числа | настройки-модал + язык | 64 passed (+8) | PASS |
 | 2026-12-01 | Итоговый прогон фича-пака | весь проект | `npm run typecheck` → `npm run lint` → `npm test` → `npm run test:integration` → `npm run build` | накопленное состояние после 7 задач | typecheck 0/0 (renderer + electron), ESLint 0, unit 223/223 (8 файлов), integration 64/64, build: esbuild + vite OK (js 450.31 kB / gzip 140.02 kB, css 28.50 kB) | PASS |
 | 2026-12-01 | E2E (обновление) | `tests/e2e/app.spec.ts` | 10 сценариев: signInAndOnboard-хелпер, CRUD, поиск, markdown, FAB, создание столбца, архивация+возврат, настройки (шестерёнка → смена темы), выход → экран входа | консистентность автотестов с новым UI | код готов к CI; в песочнице без дисплея/Electron-бинарника не запускались (язык по умолчанию 'ru' — русские локаторы сохранены) | CI-READY |
+| 2026-12-02 | E2E (фикс ERR-012 + локальный прогон) | `tests/e2e/app.spec.ts` — taskFormSubmitButton | скоуп сабмита формы в диалог «Новая задача» (strict-mode конфликт имён с FAB, 5 тестов), окружение идентично CI: Xvfb 1280x1024x24 + CI=true (--no-sandbox/--disable-gpu) | зелёный e2e в GitHub Actions после падения джобы | 10/10 за 10.7s (все 5 упавших прошли); typecheck + ESLint 0/0 | PASS |
 
 ## Итог
 
@@ -63,8 +64,9 @@ E2E-тесты Playwright требуют дисплей и Electron-бинарн
 - Ручная браузерная проверка UI: базовые сценарии зелёные, консоль
   чистая (раунды 1.0.0); после фича-пака каналы закрыты
   unit/integration-тестами.
-- E2E Playwright: 10 сценариев (вход, CRUD, поиск, markdown, FAB,
-  колонки, архив, настройки, выход), требуют локального запуска/CI.
+- E2E Playwright: 10/10 локально в CI-подобном окружении (Xvfb +
+  CI-флаги) после фикса ERR-012 — конфликт имён «Создать задачу»
+  между FAB и сабмитом формы снят скоупом по диалогу формы.
 - CI: полный путь quality → integration → build подтверждён локально;
   e2e (xvfb) и упаковка (матрица ОС) настроены на GitHub Actions
   (см. context.md, раздел CI/CD).
