@@ -1,5 +1,54 @@
 # Devlog — Task Manager
 
+## [1.4.0] - 2026-12-02
+
+Фича-пак из четырёх задач; каждая выполнялась отдельным субагентом
+последовательно (feat-dnd-columns → feat-column-menu-archive →
+feat-markdown-interactive → feat-colors), с зелёными прогонами
+typecheck / lint / unit / integration / build / e2e после каждой.
+
+### Добавлено
+
+- **Перетаскивание столбцов** (feat-dnd-columns): порядок столбцов
+  меняется drag & drop (грип-ручка в заголовке, мышь и клавиатура
+  Space/стрелки, «призрак» в DragOverlay, анимация сдвига).
+  Персистентность: `columns.reorder(orderedIds)` — транзакционная
+  перезапись `position` в SQLite; валидация набора id (чистая
+  функция `assertReorderIds`), localStorage-фолбэк зеркалит.
+  Столбцы сортируются через SortableContext; DnD карточек не
+  изменён (единый DndContext различает payload по type).
+- **Архивация из меню столбца** (feat-column-menu-archive):
+  отдельная кнопка-архив в заголовке Done убрана; в меню «⋮»
+  КАЖДОГО столбца появился блок архивации: для isDone-столбца —
+  «Все выполненные (N)» + пункты по тегам, для пустого — заглушка,
+  для не-done — disabled-пункт с пояснением. Новый API
+  `tasks.archiveDoneInColumn(columnId, tag, ownerId)` скоупит
+  архивацию на столбец (старый `archiveDone` сохранён).
+- **Интерактивные чек-листы Markdown** (feat-markdown-interactive):
+  чекбоксы GFM в деталях задачи кликабельны — клик переключает
+  `[ ]`↔`[x]` прямо в тексте описания и сохраняет задачу
+  (клавиатура: Space). Чистые функции `toggleCheckboxAt` /
+  `countCheckboxes` / `checkboxProgress` (fenced-код исключается,
+  вложенные списки поддержаны). Карточка показывает бейдж «☑ 2/5».
+  Предпросмотр в форме остаётся read-only.
+- **Color picker столбцов и тегов** (feat-colors): смена цвета
+  существующего столбца — свотчи в меню «⋮» (`columns.setColor`);
+  цвета тегов — 8-цветная палитра (emerald/amber/rose/teal/slate/
+  orange/purple/pink, без синих), персистентность per-owner в новой
+  таблице `tag_colors` (PK owner_id+tag; нет записи —
+  детерминированный дефолт по хешу тега `pickDefaultTagColor`).
+  Единый компонент `TagChip` (5 мест использования), выбор цвета —
+  клик по чипу тега в деталях задачи; localStorage-ключ
+  `tm:tag-colors` (структура per-owner).
+
+### Тесты
+
+Unit 291 (было 223): +columns 16, +localStorageApi archive-in-column
+5, +markdown 21, +tags 11, +localStorageApi tags 13, +i18n contract 2.
+Integration 82 (+12: reorder, archive-in-column, tag_colors).
+E2E 12: +массовая архивация из меню столбца, +цвет тега и столбца;
+markdown-тест расширен циклом `[ ]→[x]→[ ]`.
+
 ## [1.3.0] - 2026-12-01
 
 Фича-пак из семи задач; каждая выполнялась отдельным субагентом

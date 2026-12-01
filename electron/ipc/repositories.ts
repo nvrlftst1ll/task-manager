@@ -7,13 +7,16 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import {
+  COLUMN_COLORS,
   DEADLINE_THRESHOLDS,
   DEFAULT_COLUMNS,
   DEFAULT_SETTINGS,
   LANGUAGES,
+  TAG_COLORS,
   type BoardColumn,
   type Language,
   type Settings,
+  type TagColor,
   type Task,
   type TaskInput,
   type ThemeMode,
@@ -22,9 +25,11 @@ import {
   assertOwnerId,
   assertTaskInput,
   isColumnTitleUnique,
+  MAX_TAG_LENGTH,
   normalizeColumnColor,
   validateColumnTitle,
 } from '../../src/lib/validation';
+import { assertReorderIds } from '../../src/lib/columns';
 
 /** Сырая строка таблицы tasks. */
 interface TaskRow {
@@ -62,6 +67,13 @@ interface ColumnRow {
   created_at: string;
 }
 
+/** Сырая строка таблицы tag_colors. */
+interface TagColorRow {
+  owner_id: string;
+  tag: string;
+  color: string;
+}
+
 /**
  * Создаёт схему БД (идемпотентно — безопасно при каждом запуске)
  * и выполняет миграции:
@@ -71,7 +83,9 @@ interface ColumnRow {
  *    (базы до архива этих колонок не имеют);
  * 4) защищённый ALTER tasks ADD COLUMN owner_id + бэкфилл 'local'
  *    (базы до локальной авторизации владельца не хранят);
- * 5) сид трёх дефолтных столбцов, если columns пуста.
+ * 5) сид трёх дефолтных столбцов, если columns пуста;
+ * 6) таблица tag_colors цветов тегов (бэкфилл не нужен:
+ *    отсутствующая строка = детерминированный дефолт тега).
  * @param db открытое соединение better-sqlite3
  */
 export function prepareDatabase(db: Database.Database): void {
@@ -104,6 +118,12 @@ export function prepareDatabase(db: Database.Database): void {
       color      TEXT NOT NULL DEFAULT 'slate',
       is_done    INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS tag_colors (
+      owner_id TEXT NOT NULL,
+      tag      TEXT NOT NULL,
+      color    TEXT NOT NULL,
+      PRIMARY KEY (owner_id, tag)
     );
   `);
 
@@ -238,6 +258,14 @@ export interface TaskRepository {
    * заархивированных.
    */
   archiveDone(tag: string | undefined, ownerId: string): number;
+  /**
+   * Архивирует неархивированные задачи владельца в КОНКРЕТНОМ
+   * столбце (массовая архивация из меню «⋮» столбца); при непустом
+   * tag — только задачи с этим тегом (сравнение тегов без учёта
+   * регистра). Столбец обязан существовать (иначе ошибка).
+   * Возвращает число заархивированных.
+   */
+  archiveDoneInColumn(columnId: string, tag: string | undefined, ownerId: string): number;
   /** Возвращает архивную задачу владельца на доску (в её прежний столбец). */
   restore(id: string, ownerId: string): Task;
   /**
@@ -286,6 +314,12 @@ export function createTaskRepository(db: Database.Database): TaskRepository {
     `SELECT tasks.* FROM tasks
      LEFT JOIN columns ON columns.id = tasks.column_id
      WHERE COALESCE(columns.is_done, 0) = 1 AND tasks.archived = 0 AND tasks.owner_id = ?`,
+  );
+  // Неархивированные задачи КОНКРЕТНОГО столбца владельца — кандидаты
+  // массовой архивации из меню этого столбца (фильтр по тегу — на JS)
+  const selectByColumnNotArchived = db.prepare(
+    `SELECT * FROM tasks
+     WHERE column_id = ? AND archived = 0 AND owner_id = ?`,
   );
   const selectColumnExists = db.prepare('SELECT id FROM columns WHERE id = ?');
   // status не пишем (остаётся дефолтным): домен работает только с column_id.
@@ -452,6 +486,28 @@ export function createTaskRepository(db: Database.Database): TaskRepository {
       return targets.length;
     },
 
+    archiveDoneInColumn(columnId: string, tag: string | undefined, ownerId: string): number {
+      // Скоуп массовой архивации из меню столбца: только задачи
+      // ЭТОГО столбца. Пустой/нестроковый тег = «все задачи столбца»;
+      // сравнение тегов — БЕЗ УЧЁТА РЕГИСТРА (как в archiveDone)
+      const owner = assertOwnerId(ownerId);
+      assertColumnExists(columnId);
+      const candidates = selectByColumnNotArchived.all(columnId, owner) as TaskRow[];
+      const wantedTag = typeof tag === 'string' ? tag.trim().toLowerCase() : '';
+      const targets = candidates
+        .map(rowToTask)
+        .filter((task) => wantedTag === '' || task.tags.some((t) => t.toLowerCase() === wantedTag));
+      if (targets.length === 0) return 0;
+
+      // Атомарно: либо заархивированы все найденные, либо ни одна
+      const archivedAt = new Date().toISOString();
+      const archiveAll = db.transaction(() => {
+        for (const task of targets) markArchived.run(archivedAt, task.id, owner);
+      });
+      archiveAll();
+      return targets.length;
+    },
+
     restore(id: string, ownerId: string): Task {
       const owner = assertOwnerId(ownerId);
       const existing = assertOwnerRow(id, owner);
@@ -483,6 +539,10 @@ export interface ColumnRepository {
   list(): BoardColumn[];
   create(input: unknown): BoardColumn;
   rename(id: string, title: string): BoardColumn;
+  /** Меняет цвет существующего столбца (палитра COLUMN_COLORS). */
+  setColor(id: string, color: string): BoardColumn;
+  /** Переписывает position по порядку orderedIds (0..n-1), транзакционно. */
+  reorder(orderedIds: string[]): BoardColumn[];
   remove(id: string, moveToColumnId?: string): void;
 }
 
@@ -504,6 +564,8 @@ export function createColumnRepository(db: Database.Database): ColumnRepository 
      VALUES (@id, @title, @position, @color, 0, @created_at)`,
   );
   const updateTitle = db.prepare('UPDATE columns SET title = ? WHERE id = ?');
+  const updateColor = db.prepare('UPDATE columns SET color = ? WHERE id = ?');
+  const updatePosition = db.prepare('UPDATE columns SET position = ? WHERE id = ?');
   const deleteColumn = db.prepare('DELETE FROM columns WHERE id = ?');
   const moveTasks = db.prepare('UPDATE tasks SET column_id = ? WHERE column_id = ?');
 
@@ -572,6 +634,32 @@ export function createColumnRepository(db: Database.Database): ColumnRepository 
       return rowToColumn(updated);
     },
 
+    setColor(id: string, color: string): BoardColumn {
+      const row = selectById.get(id) as ColumnRow | undefined;
+      if (!row) throw new Error('Столбец не найден');
+      // Строгая валидация (в отличие от молчаливой нормализации при
+      // создании): смена цвета — адресная операция, неверное значение
+      // на границе API обязано быть ошибкой, а не тихим 'slate'
+      if (!(COLUMN_COLORS as readonly string[]).includes(color)) {
+        throw new Error('Некорректный цвет столбца');
+      }
+      updateColor.run(color, id);
+      const updated = selectById.get(id) as ColumnRow;
+      return rowToColumn(updated);
+    },
+
+    reorder(orderedIds: string[]): BoardColumn[] {
+      // Набор id обязан точно совпадать с существующими столбцами —
+      // проверка до транзакции, чтобы не частично переписать позиции
+      assertReorderIds(orderedIds, list());
+      // Атомарно: либо переписаны все позиции, либо ни одной
+      const reorderTx = db.transaction(() => {
+        orderedIds.forEach((id, index) => updatePosition.run(index, id));
+      });
+      reorderTx();
+      return list();
+    },
+
     remove(id: string, moveToColumnId?: string): void {
       const row = selectById.get(id) as ColumnRow | undefined;
       if (!row) throw new Error('Столбец не найден');
@@ -601,6 +689,79 @@ export function createColumnRepository(db: Database.Database): ColumnRepository 
         deleteColumn.run(id);
       });
       removeTx();
+    },
+  };
+}
+
+// ------------------------------------------------------------
+// Цвета тегов
+// ------------------------------------------------------------
+
+/**
+ * Контракт репозитория цветов тегов (используется и в
+ * integration-тестах). Строки хранятся как ЯВНЫЕ override'ы:
+ * отсутствующая строка = детерминированный дефолт тега
+ * (pickDefaultTagColor). Отдельной операции «сбросить цвет» нет
+ * (модель UI v1), поэтому setColor всегда пишет строку.
+ */
+export interface TagRepository {
+  /** Сохранённые цвета тегов владельца (только валидные записи). */
+  colors(ownerId: string): Record<string, TagColor>;
+  /** Устанавливает цвет тега владельца (палитра TAG_COLORS). */
+  setColor(ownerId: string, tag: string, color: string): void;
+}
+
+/**
+ * Создаёт репозиторий цветов тегов поверх готового соединения.
+ * Изоляция по владельцу — как у задач: цвета тегов одного профиля
+ * не видны другому. Таблицу создаёт миграция prepareDatabase.
+ * @param db открытое соединение better-sqlite3 (схема уже создана)
+ */
+export function createTagRepository(db: Database.Database): TagRepository {
+  const selectByOwner = db.prepare('SELECT tag, color FROM tag_colors WHERE owner_id = ?');
+  const upsert = db.prepare(
+    `INSERT INTO tag_colors (owner_id, tag, color) VALUES (?, ?, ?)
+     ON CONFLICT(owner_id, tag) DO UPDATE SET color = excluded.color`,
+  );
+
+  /**
+   * Валидирует тег на границе API: непустая строка 1..24 символа
+   * после обрезки пробелов (то же ограничение, что у тегов задач).
+   * @param tag сырое значение тега
+   * @returns обрезанный тег
+   */
+  function assertTag(tag: string): string {
+    if (typeof tag !== 'string' || tag.trim() === '') {
+      throw new Error('Некорректный тег');
+    }
+    const trimmed = tag.trim();
+    if (trimmed.length > MAX_TAG_LENGTH) {
+      throw new Error(`Тег: не больше ${MAX_TAG_LENGTH} символов`);
+    }
+    return trimmed;
+  }
+
+  return {
+    colors(ownerId: string): Record<string, TagColor> {
+      const owner = assertOwnerId(ownerId);
+      const result: Record<string, TagColor> = {};
+      // Повреждённое значение (руками в БД) тихо пропускается —
+      // тег останется с детерминированным дефолтным цветом
+      for (const row of selectByOwner.all(owner) as TagColorRow[]) {
+        if ((TAG_COLORS as readonly string[]).includes(row.color)) {
+          result[row.tag] = row.color as TagColor;
+        }
+      }
+      return result;
+    },
+
+    setColor(ownerId: string, tag: string, color: string): void {
+      const owner = assertOwnerId(ownerId);
+      const normalizedTag = assertTag(tag);
+      if (!(TAG_COLORS as readonly string[]).includes(color)) {
+        throw new Error('Некорректный цвет тега');
+      }
+      upsert.run(owner, normalizedTag, color);
     },
   };
 }

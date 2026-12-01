@@ -8,6 +8,13 @@
 /** Цвет столбца канбан-доски (маркер и полоска в заголовке). */
 export type ColumnColor = 'emerald' | 'amber' | 'rose' | 'teal' | 'slate';
 
+/**
+ * Цвет тега. Шире столбцовой палитры: все ColumnColor плюс три
+ * тёплых/нейтральных расширения (синий и индиго в палитре проекта
+ * запрещены). Раскладка чипа тега: точка + подложка + текст.
+ */
+export type TagColor = ColumnColor | 'orange' | 'purple' | 'pink';
+
 /** Приоритет задачи. */
 export type Priority = 'low' | 'medium' | 'high';
 
@@ -119,6 +126,23 @@ export const COLUMN_COLORS: readonly ColumnColor[] = [
 ] as const;
 
 /**
+ * Палитра цветов тегов: все цвета столбцов + orange/purple/pink.
+ * Порядок фиксирует индексацию детерминированного дефолта
+ * (см. pickDefaultTagColor в src/lib/tags.ts) — менять порядок
+ * нельзя, иначе цвета «поедут» у ещё не настроенных тегов.
+ */
+export const TAG_COLORS: readonly TagColor[] = [
+  'emerald',
+  'amber',
+  'rose',
+  'teal',
+  'slate',
+  'orange',
+  'purple',
+  'pink',
+] as const;
+
+/**
  * Дефолтные столбцы доски. id совпадают со значениями статуса
  * старой схемы (до динамических столбцов) — это упрощает миграцию:
  * column_id существующих задач бэкфиллится из колонки status.
@@ -191,6 +215,18 @@ export interface TaskApi {
      * заархивированных.
      */
     archiveDone(tag: string | undefined, ownerId: string): Promise<number>;
+    /**
+     * Архивирует неархивированные задачи владельца в КОНКРЕТНОМ
+     * столбце (массовая архивация из меню «⋮» столбца); при непустом
+     * tag — только задачи с этим тегом (сравнение тегов без учёта
+     * регистра). Возвращает число заархивированных. Столбец обязан
+     * существовать (иначе ошибка).
+     */
+    archiveDoneInColumn(
+      columnId: string,
+      tag: string | undefined,
+      ownerId: string,
+    ): Promise<number>;
     /** Возвращает архивную задачу владельца на доску (в её столбец). */
     restore(id: string, ownerId: string): Promise<Task>;
     /**
@@ -214,10 +250,38 @@ export interface TaskApi {
     create(input: ColumnInput): Promise<BoardColumn>;
     rename(id: string, title: string): Promise<BoardColumn>;
     /**
+     * Меняет цвет СУЩЕСТВУЮЩЕГО столбца (палитра COLUMN_COLORS,
+     * секция «Цвет» в меню «⋮» столбца). Возвращает обновлённый
+     * столбец; неверный цвет/несуществующий столбец — ошибка.
+     */
+    setColor(id: string, color: ColumnColor): Promise<BoardColumn>;
+    /**
+     * Пересчитывает position всех столбцов по порядку orderedIds
+     * (0..n-1) в одной транзакции. Набор id обязан точно совпадать
+     * с набором существующих столбцов (пропуск/лишний id — ошибка).
+     * Возвращает столбцы, отсортированные по новому position.
+     */
+    reorder(orderedIds: string[]): Promise<BoardColumn[]>;
+    /**
      * Удаляет столбец. Если в нём есть задачи, обязательно передать
      * moveToColumnId — задачи транзакционно переедут туда.
      */
     remove(id: string, moveToColumnId?: string): Promise<void>;
+  };
+  tags: {
+    /**
+     * Сохранённые цвета тегов владельца: только ЯВНЫЕ override'ы
+     * (Record тег → TagColor). Отсутствие записи = детерминированный
+     * дефолт pickDefaultTagColor (см. src/lib/tags.ts).
+     */
+    colors(ownerId: string): Promise<Record<string, TagColor>>;
+    /**
+     * Устанавливает явный override цвета тега владельца (палитра
+     * TAG_COLORS). РЕШЕНИЕ: строка хранится всегда, отдельной
+     * операции «сбросить цвет» в UI v1 нет — модель простая и
+     * предсказуемая на обоих бэкендах.
+     */
+    setColor(ownerId: string, tag: string, color: TagColor): Promise<void>;
   };
   settings: {
     getAll(): Promise<Settings>;

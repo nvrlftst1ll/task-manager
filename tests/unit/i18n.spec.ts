@@ -55,6 +55,8 @@ describe('Словарь переводов — паритет ключей', ()
       'column.rename',
       'column.empty',
       'column.archiveDone',
+      'column.archiveNotAvailable',
+      'column.archiveNothing',
       'columnForm.newTitle',
       'columnForm.duplicate',
       'columnConfirm.title',

@@ -206,6 +206,20 @@ export function IconArchive({ size = 16, ...rest }: IconProps) {
   );
 }
 
+/** Грип перетаскивания столбца: 6 точек в два столбца (drag handle). */
+export function IconGrip({ size = 14, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <circle cx="9" cy="5" r="1" />
+      <circle cx="9" cy="12" r="1" />
+      <circle cx="9" cy="19" r="1" />
+      <circle cx="15" cy="5" r="1" />
+      <circle cx="15" cy="12" r="1" />
+      <circle cx="15" cy="19" r="1" />
+    </svg>
+  );
+}
+
 export function IconLogOut({ size = 16, ...rest }: IconProps) {
   return (
     <svg {...svgProps(size)} {...rest}>

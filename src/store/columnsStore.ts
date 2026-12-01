@@ -4,9 +4,13 @@
 // успешного ответа API. При ошибке показывается тост, выполняется
 // повторный load() (откат) и ошибка пробрасывается вызывающему
 // компоненту (форма показывает её инлайн).
+// Исключение — reorder: во время drag & drop dnd-kit уже показал
+// пользователю новый порядок, поэтому порядок применяется
+// оптимистично (как moveTask в tasksStore), а при ошибке
+// откатывается перечитыванием load().
 // ============================================================
 import { create } from 'zustand';
-import type { BoardColumn, ColumnInput } from '../types';
+import type { BoardColumn, ColumnColor, ColumnInput } from '../types';
 import { getTaskApi } from '../lib/api';
 import { getCurrentLanguage, t } from '../lib/i18n';
 import { useTasksStore } from './tasksStore';
@@ -19,6 +23,19 @@ interface ColumnsState {
   load: () => Promise<void>;
   createColumn: (input: ColumnInput) => Promise<BoardColumn>;
   renameColumn: (id: string, title: string) => Promise<BoardColumn>;
+  /**
+   * Меняет цвет столбца (секция «Цвет» меню «⋮»). Как rename:
+   * состояние обновляется только после успешного ответа API;
+   * при ошибке — тост, откат через load() и проброс ошибки.
+   */
+  setColor: (id: string, color: ColumnColor) => Promise<BoardColumn>;
+  /**
+   * Пересортировывает столбцы: orderedIds — полный список id в
+   * новом порядке. Порядок применяется оптимистично, затем
+   * подтверждается ответом API (столбцы, отсортированные по
+   * position). При ошибке — тост и откат через load().
+   */
+  reorder: (orderedIds: string[]) => Promise<void>;
   /**
    * Удаляет столбец; при переданном moveToColumnId задачи столбца
    * синхронно переезжают в цель (локальное зеркало переноса в БД).
@@ -65,6 +82,52 @@ export const useColumnsStore = create<ColumnsState>()((set, get) => ({
       return column;
     } catch (error) {
       console.error('[columns] ошибка переименования:', error);
+      await get().load();
+      throw error;
+    }
+  },
+
+  setColor: async (id, color) => {
+    try {
+      const column = await getTaskApi().columns.setColor(id, color);
+      set((s) => ({ columns: s.columns.map((c) => (c.id === id ? column : c)) }));
+      return column;
+    } catch (error) {
+      // Меню «⋮» не показывает ошибку инлайн (как форма) — тост
+      // обязателен; перечитывание откатывает возможный рассинхрон
+      console.error('[columns] ошибка смены цвета:', error);
+      const message = t(getCurrentLanguage(), 'toast.columnColorFailed');
+      useUiStore.getState().showToast(message, 'error');
+      await get().load();
+      throw error;
+    }
+  },
+
+  reorder: async (orderedIds) => {
+    const previous = get().columns;
+    // Оптимистично: dnd-kit уже показал пользователю новый порядок,
+    // откат к старому до ответа API выглядел бы миганием столбцов
+    // (тот же подход, что и у moveTask в tasksStore)
+    const optimistic: BoardColumn[] = [];
+    if (orderedIds.length === previous.length) {
+      const byId = new Map(previous.map((column) => [column.id, column]));
+      for (const [index, id] of orderedIds.entries()) {
+        const column = byId.get(id);
+        // защита от рассинхрона: незнакомый id — не применяем оптимистично
+        if (!column) break;
+        optimistic.push({ ...column, position: index });
+      }
+    }
+    if (optimistic.length === orderedIds.length && optimistic.length > 0) {
+      set({ columns: optimistic });
+    }
+    try {
+      const columns = await getTaskApi().columns.reorder(orderedIds);
+      set({ columns });
+    } catch (error) {
+      console.error('[columns] ошибка сортировки:', error);
+      const message = t(getCurrentLanguage(), 'toast.columnsReorderFailed');
+      useUiStore.getState().showToast(message, 'error');
       await get().load();
       throw error;
     }

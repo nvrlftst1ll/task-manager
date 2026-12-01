@@ -7,9 +7,11 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import type {
   BoardColumn,
+  ColumnColor,
   ColumnInput,
   MenuAction,
   Settings,
+  TagColor,
   Task,
   TaskInput,
   WindowState,
@@ -48,6 +50,17 @@ const api = {
     // undefined сериализуется в null — main-слой нормализует его в «все»
     archiveDone: (tag: string | undefined, ownerId: string): Promise<number> =>
       ipcRenderer.invoke('tasks:archive-done', { tag: tag ?? null, ownerId }),
+    // массовая архивация выполненных КОНКРЕТНОГО столбца (меню «⋮»)
+    archiveDoneInColumn: (
+      columnId: string,
+      tag: string | undefined,
+      ownerId: string,
+    ): Promise<number> =>
+      ipcRenderer.invoke('tasks:archive-done-in-column', {
+        columnId,
+        tag: tag ?? null,
+        ownerId,
+      }),
     restore: (id: string, ownerId: string): Promise<Task> =>
       ipcRenderer.invoke('tasks:restore', id, ownerId),
     // сброс данных: удаляет все задачи владельца (доска + архив)
@@ -66,8 +79,22 @@ const api = {
       ipcRenderer.invoke('columns:create', input),
     rename: (id: string, title: string): Promise<BoardColumn> =>
       ipcRenderer.invoke('columns:rename', { id, title }),
+    // смена цвета существующего столбца (меню «⋮» → секция «Цвет»)
+    setColor: (id: string, color: ColumnColor): Promise<BoardColumn> =>
+      ipcRenderer.invoke('columns:set-color', { id, color }),
+    // порядок id = новый порядок столбцов (position 0..n-1)
+    reorder: (orderedIds: string[]): Promise<BoardColumn[]> =>
+      ipcRenderer.invoke('columns:reorder', orderedIds),
     remove: (id: string, moveToColumnId?: string): Promise<void> =>
       ipcRenderer.invoke('columns:delete', { id, moveToColumnId }),
+  },
+
+  // цвета тегов: только явные override'ы владельца (см. TaskApi.tags)
+  tags: {
+    colors: (ownerId: string): Promise<Record<string, TagColor>> =>
+      ipcRenderer.invoke('tags:colors', ownerId),
+    setColor: (ownerId: string, tag: string, color: TagColor): Promise<void> =>
+      ipcRenderer.invoke('tags:set-color', { ownerId, tag, color }),
   },
 
   settings: {

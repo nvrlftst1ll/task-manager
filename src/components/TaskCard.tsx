@@ -4,6 +4,9 @@
 // TaskCard — draggable-обёртка. Клик/Enter открывают детали,
 // Space запускает перетаскивание с клавиатуры (dnd-kit).
 // Признак «выполнено» приходит от столбца (isDone), а не от задачи.
+// Если в описании есть чек-лист — рядом со сниппетом значок
+// прогресса «☑ 2/5» (checkboxProgress, интерактивные чек-боксы —
+// в модале деталей).
 // ============================================================
 import { useMemo } from 'react';
 import { useDraggable } from '@dnd-kit/core';
@@ -11,9 +14,12 @@ import { CSS } from '@dnd-kit/utilities';
 import type { Task } from '../types';
 import { formatDeadlineShort } from '../lib/format';
 import { useTranslation } from '../lib/i18n';
-import { markdownToPlain } from '../lib/markdown';
+import { checkboxProgress, markdownToPlain } from '../lib/markdown';
+import { resolveTagColor } from '../lib/tags';
+import { useTagsStore } from '../store/tagsStore';
 import { useUiStore } from '../store/uiStore';
 import { IconCalendar } from './icons';
+import { TagChip } from './TagChip';
 
 // ============================================================
 // [START: Сниппет описания для карточки]
@@ -57,10 +63,17 @@ export function TaskCardView({
   isDone?: boolean;
 }) {
   const { t, language } = useTranslation();
+  // Цвета тегов владельца: чипы карточки всегда тонированы
+  // (не интерактивны — выбор цвета живёт в деталях задачи)
+  const tagColors = useTagsStore((s) => s.tagColors);
   const deadlineTs = task.deadline ? Date.parse(task.deadline) : null;
   const overdue = deadlineTs !== null && deadlineTs < Date.now() && !isDone;
   // Сниппет — чистый текст без разметки: тяжёлая конвертация кэшируется
   const snippet = useMemo(() => descriptionSnippet(task.description), [task.description]);
+  // Прогресс чек-листа описания: «☑ 2/5» рядом со сниппетом, когда
+  // в описании есть чек-боксы (checkboxProgress считает их же так же,
+  // как интерактивный рендер в деталях). Сканирование кэшируется
+  const checklist = useMemo(() => checkboxProgress(task.description), [task.description]);
 
   return (
     <article
@@ -74,7 +87,22 @@ export function TaskCardView({
 
       <h4 className="task-card__title">{task.title}</h4>
 
-      {snippet !== '' && <p className="task-card__desc">{snippet}</p>}
+      {(snippet !== '' || checklist.total > 0) && (
+        <p className="task-card__desc">
+          {checklist.total > 0 && (
+            <span
+              className="task-card__checklist"
+              aria-label={t('card.checklistProgress', {
+                done: checklist.done,
+                total: checklist.total,
+              })}
+            >
+              ☑ {checklist.done}/{checklist.total}
+            </span>
+          )}
+          {snippet}
+        </p>
+      )}
 
       {(task.deadline || task.tags.length > 0) && (
         <div className="task-card__meta">
@@ -85,9 +113,7 @@ export function TaskCardView({
             </span>
           )}
           {task.tags.map((tag) => (
-            <span key={tag} className="task-card__tag">
-              #{tag}
-            </span>
+            <TagChip key={tag} tag={tag} color={resolveTagColor(tag, tagColors)} />
           ))}
         </div>
       )}

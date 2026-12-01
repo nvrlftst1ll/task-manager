@@ -23,7 +23,7 @@ flowchart LR
   end
 
   subgraph Main["Main (Node.js)"]
-    IPC["ipcMain.handle:<br/>tasks:*, columns:*, settings:*,<br/>session:owner<br/>ipcMain.on: window:*"]
+    IPC["ipcMain.handle:<br/>tasks:*, columns:*, tags:*, settings:*,<br/>session:owner<br/>ipcMain.on: window:*"]
     Repos["repositories.ts<br/>(чистый better-sqlite3)"]
     Watcher["Наблюдатель<br/>дедлайнов (60 с)<br/>фильтр по владельцу"]
     Menu["Меню приложения"]
@@ -79,6 +79,11 @@ erDiagram
     TEXT key PK
     TEXT value
   }
+  tag_colors {
+    TEXT owner_id PK "FK профиля (localStorage)"
+    TEXT tag PK
+    TEXT color "emerald|amber|rose|teal|slate|orange|purple|pink"
+  }
 }
 ```
 
@@ -87,7 +92,9 @@ erDiagram
 Ключи настроек: `theme`, `language` (ru|en), `notificationsEnabled`,
 `deadlineThresholdHours`, `onboarded`.
 Миграции идемпотентны (PRAGMA table_info → ALTER + бэкфилл):
-`column_id = status`, `archived = 0`, `owner_id = 'local'`.
+`column_id = status`, `archived = 0`, `owner_id = 'local'`;
+`tag_colors` создаётся с нуля (CREATE TABLE IF NOT EXISTS, без
+бэкфилла — отсутствие записи = дефолтный цвет тега по хешу).
 
 ## Ключевые потоки
 
@@ -143,13 +150,16 @@ flowchart TD
   синхронно во всех трёх реализациях: types/index.ts, preload, database.ts
   и localStorage-адаптер.
 - Список каналов: `tasks:list|create|update|delete|list-archived|archive|
-  archive-done|restore|delete-all`, `columns:list|create|rename|delete`,
+  archive-done|archive-done-in-column|restore|delete-all`, `columns:list|
+  create|rename|delete|reorder|set-color`, `tags:colors|set-color`,
   `settings:get-all|set`, `session:owner`; события: `window:state`,
   `menu:action`.
 - Чистые модули (без electron/DOM): `electron/ipc/repositories.ts`,
   `src/lib/validation.ts`, `src/lib/filters.ts`, `src/lib/archive.ts`,
-  `src/lib/markdown.ts`, `src/lib/auth.ts`, `src/lib/i18n.ts` — расширение
-  логики лучше начинать здесь, оно автоматически попадёт под тесты.
+  `src/lib/markdown.ts`, `src/lib/auth.ts`, `src/lib/i18n.ts`,
+  `src/lib/columns.ts` (порядок столбцов), `src/lib/tags.ts` (цвета
+  тегов) — расширение логики лучше начинать здесь, оно автоматически
+  попадёт под тесты.
 - Server-side сообщения (валидация, репозитории) — на русском; UI-строки —
   только через словарь i18n (паритет ru/en проверяется тестом).
 - Видимость FAB — единая функция `src/lib/fab.ts` (потребители: App.tsx,

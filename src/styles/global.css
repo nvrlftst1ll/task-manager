@@ -35,6 +35,31 @@
   --col-rose: #e11d48;
   --col-teal: #0d9488;
   --col-slate: #64748b;
+  /* Палитра тегов (8 цветов, без синего): тинт-подложка, текст и точка */
+  --tag-emerald-bg: #d1fae5;
+  --tag-emerald-fg: #047857;
+  --tag-emerald-dot: #059669;
+  --tag-amber-bg: #fef3c7;
+  --tag-amber-fg: #b45309;
+  --tag-amber-dot: #d97706;
+  --tag-rose-bg: #ffe4e6;
+  --tag-rose-fg: #be123c;
+  --tag-rose-dot: #e11d48;
+  --tag-teal-bg: #ccfbf1;
+  --tag-teal-fg: #0f766e;
+  --tag-teal-dot: #0d9488;
+  --tag-slate-bg: #e2e8f0;
+  --tag-slate-fg: #475569;
+  --tag-slate-dot: #64748b;
+  --tag-orange-bg: #ffedd5;
+  --tag-orange-fg: #c2410c;
+  --tag-orange-dot: #ea580c;
+  --tag-purple-bg: #ede9fe;
+  --tag-purple-fg: #6d28d9;
+  --tag-purple-dot: #7c3aed;
+  --tag-pink-bg: #fce7f3;
+  --tag-pink-fg: #be185d;
+  --tag-pink-dot: #db2777;
   color-scheme: light;
 }
 
@@ -63,6 +88,31 @@
   --col-rose: #f43f5e;
   --col-teal: #14b8a6;
   --col-slate: #94a3b8;
+  /* Палитра тегов: тёмные тинты-подложки, светлые тексты и точки */
+  --tag-emerald-bg: #064e3b;
+  --tag-emerald-fg: #34d399;
+  --tag-emerald-dot: #10b981;
+  --tag-amber-bg: #451a03;
+  --tag-amber-fg: #fbbf24;
+  --tag-amber-dot: #f59e0b;
+  --tag-rose-bg: #4c0519;
+  --tag-rose-fg: #fb7185;
+  --tag-rose-dot: #f43f5e;
+  --tag-teal-bg: #042f2e;
+  --tag-teal-fg: #2dd4bf;
+  --tag-teal-dot: #14b8a6;
+  --tag-slate-bg: #1e293b;
+  --tag-slate-fg: #cbd5e1;
+  --tag-slate-dot: #94a3b8;
+  --tag-orange-bg: #431407;
+  --tag-orange-fg: #fb923c;
+  --tag-orange-dot: #f97316;
+  --tag-purple-bg: #2e1065;
+  --tag-purple-fg: #c4b5fd;
+  --tag-purple-dot: #a78bfa;
+  --tag-pink-bg: #500724;
+  --tag-pink-fg: #f9a8d4;
+  --tag-pink-dot: #f472b6;
   color-scheme: dark;
 }
 
@@ -548,12 +598,84 @@ kbd {
   background: var(--panel-alt);
   transition:
     border-color 0.15s,
-    box-shadow 0.15s;
+    box-shadow 0.15s,
+    transform 150ms ease;
+}
+
+/* Источник drag & drop столбца: пока «призрак» в DragOverlay,
+   оригинал приглушён и помечен пунктирной рамкой акцента */
+.board-col--dragging {
+  opacity: 0.45;
+  border: 1px dashed var(--accent);
 }
 
 .board-col--over {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* Компактный «призрак» столбца в DragOverlay: цвет-маркер,
+   заголовок и счётчик задач (вместо всей колонки) */
+.board-col__ghost {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: 300px;
+  padding: 10px 16px;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+}
+
+.board-col__ghost-title {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.board-col__ghost-count {
+  flex: none;
+  min-width: 24px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: 1px 7px;
+}
+
+/* Грип перетаскивания столбца в заголовке (активатор dnd-kit):
+   всегда виден, но приглушён — акцент при наведении */
+.board-col__handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: grab;
+  transition:
+    color 0.12s,
+    background 0.12s;
+}
+
+.board-col__handle:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.board-col__handle:active {
+  cursor: grabbing;
 }
 
 /* Цветная полоска сверху столбца (цвет — из палитры столбцов) */
@@ -707,25 +829,18 @@ kbd {
   cursor: default;
 }
 
-/* Кнопка «Архивировать выполненные» в столбце с isDone */
-.board-col__archive {
-  position: relative;
-  flex: none;
-  /* Кнопка забирает свободное место себе и прижимает к правому краю
-     и себя, и следующее за ней меню «⋮» (в столбцах без isDone
-     авто-марgin остаётся у меню) */
-  margin-left: auto;
-}
-
-.board-col__archive + .board-col__menu {
-  margin-left: 0;
-}
-
-/* Дропдаун массовой архивации: шире обычного меню, тег-чипы в пунктах */
+/* Меню столбца «⋮»: объединённое меню (действия + секция архивации) —
+   шире обычного, тег-чипы в пунктах, скролл при длинном списке тегов */
 .board-col__dropdown--archive {
   min-width: 230px;
   max-height: 260px;
   overflow-y: auto;
+}
+
+/* Разделитель секции массовой архивации в меню столбца */
+.board-col__dropdown-separator {
+  border-top: 1px solid var(--border);
+  margin: 4px 2px 2px;
 }
 
 .board-col__dropdown-head {
@@ -905,6 +1020,19 @@ kbd {
   overflow: hidden;
 }
 
+/* Прогресс чек-листа описания: «☑ 2/5» рядом со сниппетом. */
+.task-card__checklist {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--panel-alt);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
 .task-card__meta {
   display: flex;
   align-items: center;
@@ -923,15 +1051,6 @@ kbd {
 
 .task-card__deadline--late {
   color: var(--danger);
-}
-
-.task-card__tag {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--accent-strong);
-  background: var(--accent-soft);
-  border-radius: 999px;
-  padding: 1px 8px;
 }
 
 /* ---------- Кнопки ---------- */
@@ -1360,6 +1479,60 @@ kbd {
   box-shadow: 0 0 0 3px var(--bg-deep);
 }
 
+/* Свотчи смены цвета СУЩЕСТВУЮЩЕГО столбца в меню «⋮»:
+   кольца-кнопки цвета из палитры столбцов (--col-*) */
+.board-col__swatches {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 10px 8px;
+}
+
+.board-col__swatch {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  cursor: pointer;
+  background: var(--swatch, var(--text-muted));
+  transition:
+    transform 0.12s,
+    box-shadow 0.12s;
+}
+
+.board-col__swatch--emerald {
+  --swatch: var(--col-emerald);
+}
+
+.board-col__swatch--amber {
+  --swatch: var(--col-amber);
+}
+
+.board-col__swatch--rose {
+  --swatch: var(--col-rose);
+}
+
+.board-col__swatch--teal {
+  --swatch: var(--col-teal);
+}
+
+.board-col__swatch--slate {
+  --swatch: var(--col-slate);
+}
+
+.board-col__swatch:hover {
+  transform: scale(1.12);
+}
+
+/* Текущий цвет столбца: двойное кольцо поверх фона дропдауна */
+.board-col__swatch--active {
+  box-shadow:
+    0 0 0 2px var(--panel),
+    0 0 0 4px var(--swatch);
+  transform: scale(1.06);
+}
+
 /* ---------- Редактор тегов ---------- */
 .tags-editor {
   display: flex;
@@ -1387,16 +1560,93 @@ kbd {
   background: transparent;
 }
 
+/* ---------- Чипы тегов (TagChip) ---------- */
+/* Обёртка чипа: якорь позиционирования попапа-палитры (детали) */
+.tag-chip-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
 .tag-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 12px;
+  gap: 5px;
+  font-size: 11.5px;
   font-weight: 600;
-  color: var(--accent-strong);
-  background: var(--accent-soft);
+  /* Модификатор tag-chip--{color} задаёт тройку --tag-bg/fg/dot;
+     фолбэк — акцентные токены (чип без модификатора) */
+  color: var(--tag-fg, var(--accent-strong));
+  background: var(--tag-bg, var(--accent-soft));
+  border: none;
   border-radius: 999px;
-  padding: 3px 6px 3px 10px;
+  padding: 2px 9px;
+}
+
+/* Цветная точка чипа: насыщеннее текста (свотч того же тона) */
+.tag-chip__dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--tag-dot, var(--accent-strong));
+}
+
+/* Интерактивный чип (детали задачи): кольцо цвета точки на hover */
+button.tag-chip {
+  cursor: pointer;
+  transition: box-shadow 0.12s;
+}
+
+button.tag-chip:hover {
+  box-shadow: 0 0 0 2px var(--tag-dot, var(--accent-strong));
+}
+
+.tag-chip--emerald {
+  --tag-bg: var(--tag-emerald-bg);
+  --tag-fg: var(--tag-emerald-fg);
+  --tag-dot: var(--tag-emerald-dot);
+}
+
+.tag-chip--amber {
+  --tag-bg: var(--tag-amber-bg);
+  --tag-fg: var(--tag-amber-fg);
+  --tag-dot: var(--tag-amber-dot);
+}
+
+.tag-chip--rose {
+  --tag-bg: var(--tag-rose-bg);
+  --tag-fg: var(--tag-rose-fg);
+  --tag-dot: var(--tag-rose-dot);
+}
+
+.tag-chip--teal {
+  --tag-bg: var(--tag-teal-bg);
+  --tag-fg: var(--tag-teal-fg);
+  --tag-dot: var(--tag-teal-dot);
+}
+
+.tag-chip--slate {
+  --tag-bg: var(--tag-slate-bg);
+  --tag-fg: var(--tag-slate-fg);
+  --tag-dot: var(--tag-slate-dot);
+}
+
+.tag-chip--orange {
+  --tag-bg: var(--tag-orange-bg);
+  --tag-fg: var(--tag-orange-fg);
+  --tag-dot: var(--tag-orange-dot);
+}
+
+.tag-chip--purple {
+  --tag-bg: var(--tag-purple-bg);
+  --tag-fg: var(--tag-purple-fg);
+  --tag-dot: var(--tag-purple-dot);
+}
+
+.tag-chip--pink {
+  --tag-bg: var(--tag-pink-bg);
+  --tag-fg: var(--tag-pink-fg);
+  --tag-dot: var(--tag-pink-dot);
 }
 
 .tag-chip__x {
@@ -1411,8 +1661,84 @@ kbd {
   cursor: pointer;
 }
 
+/* Нейтральная подложка hover: читается на тинте любого цвета */
 .tag-chip__x:hover {
-  background: rgba(2, 44, 34, 0.12);
+  background: rgba(15, 23, 42, 0.12);
+}
+
+[data-theme='dark'] .tag-chip__x:hover {
+  background: rgba(226, 232, 240, 0.14);
+}
+
+/* Палитра цветов тега под чипом (попап в деталях задачи) */
+.tag-chip__swatches {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 45;
+  display: flex;
+  gap: 6px;
+  padding: 6px 8px;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  box-shadow: var(--shadow-lg);
+}
+
+.tag-chip__swatch {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  cursor: pointer;
+  background: var(--swatch, var(--text-muted));
+  transition:
+    transform 0.12s,
+    box-shadow 0.12s;
+}
+
+.tag-chip__swatch--emerald {
+  --swatch: var(--tag-emerald-dot);
+}
+
+.tag-chip__swatch--amber {
+  --swatch: var(--tag-amber-dot);
+}
+
+.tag-chip__swatch--rose {
+  --swatch: var(--tag-rose-dot);
+}
+
+.tag-chip__swatch--teal {
+  --swatch: var(--tag-teal-dot);
+}
+
+.tag-chip__swatch--slate {
+  --swatch: var(--tag-slate-dot);
+}
+
+.tag-chip__swatch--orange {
+  --swatch: var(--tag-orange-dot);
+}
+
+.tag-chip__swatch--purple {
+  --swatch: var(--tag-purple-dot);
+}
+
+.tag-chip__swatch--pink {
+  --swatch: var(--tag-pink-dot);
+}
+
+.tag-chip__swatch:hover {
+  transform: scale(1.12);
+}
+
+/* Текущий цвет: двойное кольцо — подложка попапа + цвет свотча */
+.tag-chip__swatch--active {
+  box-shadow:
+    0 0 0 2px var(--panel),
+    0 0 0 4px var(--swatch);
 }
 
 /* ---------- Детали задачи ---------- */
@@ -1545,6 +1871,20 @@ kbd {
   margin: 0 7px 0 0;
   accent-color: var(--accent);
   cursor: default;
+}
+
+/* Интерактивные чек-боксы чек-листов (модал деталей): курсор-рука,
+   кольцо фокуса — тем же accent-токеном, что и глобальный :focus-visible,
+   но с чуть большим offset'ом, чтобы читалось на тексте описания.
+   Неинтерактивные чек-боксы (предпросмотр формы) — как выше, без изменений */
+.markdown__checkbox--interactive {
+  cursor: pointer;
+}
+
+.markdown__checkbox--interactive:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
 }
 
 /* Цитаты: изумрудная полоса + приглушённый фон */
@@ -1988,8 +2328,7 @@ kbd {
   /* Мягкий градиент в палитре приложения (без синих оттенков) */
   background:
     radial-gradient(600px 320px at 18% 12%, var(--accent-soft), transparent 70%),
-    radial-gradient(520px 300px at 84% 88%, var(--warn-soft), transparent 72%),
-    var(--bg);
+    radial-gradient(520px 300px at 84% 88%, var(--warn-soft), transparent 72%), var(--bg);
 }
 
 .auth-card {

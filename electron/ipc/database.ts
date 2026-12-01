@@ -1,8 +1,9 @@
 // ============================================================
-// [START: IPC задач и столбцов + управление соединением с SQLite]
+// [START: IPC задач, столбцов и тегов + управление соединением с SQLite]
 // Electron-«клей»: хранит единственное соединение с БД в каталоге
-// userData и регистрирует IPC-каналы задач и столбцов доски.
-// Вся SQL-логика — в чистом модуле repositories.ts (покрыта тестами).
+// userData и регистрирует IPC-каналы задач, столбцов доски и
+// цветов тегов. Вся SQL-логика — в чистом модуле repositories.ts
+// (покрыта тестами).
 // ============================================================
 import Database from 'better-sqlite3';
 import { app, ipcMain, type IpcMainInvokeEvent } from 'electron';
@@ -10,15 +11,18 @@ import path from 'node:path';
 import { assertOwnerId } from '../../src/lib/validation';
 import {
   createColumnRepository,
+  createTagRepository,
   createTaskRepository,
   prepareDatabase,
   type ColumnRepository,
+  type TagRepository,
   type TaskRepository,
 } from './repositories';
 
 let db: Database.Database | null = null;
 let repository: TaskRepository | null = null;
 let columnRepository: ColumnRepository | null = null;
+let tagRepository: TagRepository | null = null;
 
 /**
  * Возвращает singleton-соединение с БД, создавая его при первом вызове.
@@ -47,6 +51,12 @@ export function getColumnRepository(): ColumnRepository {
   return columnRepository;
 }
 
+/** Возвращает singleton-репозиторий цветов тегов. */
+export function getTagRepository(): TagRepository {
+  if (!tagRepository) tagRepository = createTagRepository(getDb());
+  return tagRepository;
+}
+
 /** Аккуратно закрывает соединение (вызывается при выходе из приложения). */
 export function closeDb(): void {
   try {
@@ -57,6 +67,7 @@ export function closeDb(): void {
     db = null;
     repository = null;
     columnRepository = null;
+    tagRepository = null;
   }
 }
 
@@ -91,6 +102,56 @@ function parseRenamePayload(payload: unknown): { id: string; title: string } {
   };
 }
 
+/** Разбирает payload канала columns:set-color: { id: string; color: string }. */
+function parseSetColorPayload(payload: unknown): { id: string; color: string } {
+  if (
+    typeof payload !== 'object' ||
+    payload === null ||
+    typeof (payload as { id?: unknown }).id !== 'string' ||
+    typeof (payload as { color?: unknown }).color !== 'string'
+  ) {
+    throw new Error('Некорректный запрос смены цвета столбца');
+  }
+  return {
+    id: (payload as { id: string }).id,
+    color: (payload as { color: string }).color,
+  };
+}
+
+/** Разбирает payload канала tags:set-color: { ownerId; tag; color }. */
+function parseTagColorPayload(payload: unknown): {
+  ownerId: string;
+  tag: string;
+  color: string;
+} {
+  if (
+    typeof payload !== 'object' ||
+    payload === null ||
+    typeof (payload as { ownerId?: unknown }).ownerId !== 'string' ||
+    typeof (payload as { tag?: unknown }).tag !== 'string' ||
+    typeof (payload as { color?: unknown }).color !== 'string'
+  ) {
+    throw new Error('Некорректный запрос установки цвета тега');
+  }
+  return {
+    ownerId: (payload as { ownerId: string }).ownerId,
+    tag: (payload as { tag: string }).tag,
+    color: (payload as { color: string }).color,
+  };
+}
+
+/** Разбирает payload канала columns:reorder: string[] (id в новом порядке). */
+function parseReorderPayload(payload: unknown): string[] {
+  if (
+    !Array.isArray(payload) ||
+    payload.length === 0 ||
+    payload.some((id) => typeof id !== 'string' || id === '')
+  ) {
+    throw new Error('Некорректный запрос сортировки столбцов');
+  }
+  return payload as string[];
+}
+
 /** Разбирает payload канала columns:delete: { id: string; moveToColumnId?: string }. */
 function parseRemoveColumnPayload(payload: unknown): { id: string; moveToColumnId?: string } {
   if (
@@ -113,6 +174,25 @@ function parseArchiveDonePayload(payload: unknown): { tag: unknown; ownerId: unk
     throw new Error('Некорректный запрос массовой архивации');
   }
   return {
+    tag: (payload as { tag?: unknown }).tag,
+    ownerId: (payload as { ownerId?: unknown }).ownerId,
+  };
+}
+
+/**
+ * Разбирает payload канала tasks:archive-done-in-column:
+ * { columnId?: unknown; tag?: unknown; ownerId: unknown }.
+ */
+function parseArchiveDoneInColumnPayload(payload: unknown): {
+  columnId: unknown;
+  tag: unknown;
+  ownerId: unknown;
+} {
+  if (typeof payload !== 'object' || payload === null) {
+    throw new Error('Некорректный запрос массовой архивации столбца');
+  }
+  return {
+    columnId: (payload as { columnId?: unknown }).columnId,
     tag: (payload as { tag?: unknown }).tag,
     ownerId: (payload as { ownerId?: unknown }).ownerId,
   };
@@ -223,6 +303,25 @@ export function registerDatabaseIpc(
     }),
   );
 
+  // Массовая архивация выполненных КОНКРЕТНОГО столбца (меню «⋮»):
+  // скоуп задач ограничен column_id, тег — тот же контракт, что выше
+  ipcMain.handle(
+    'tasks:archive-done-in-column',
+    logErrors((_event: IpcMainInvokeEvent, payload: unknown) => {
+      const { columnId, tag, ownerId } = parseArchiveDoneInColumnPayload(payload);
+      if (typeof columnId !== 'string' || columnId === '') {
+        throw new Error('Некорректный идентификатор столбца');
+      }
+      const normalizedTag = normalizeArchiveTag(tag);
+      // Число заархивированных: 0 — выполнять нечего (не ошибка)
+      return getTaskRepository().archiveDoneInColumn(
+        columnId,
+        normalizedTag,
+        assertOwnerId(ownerId),
+      );
+    }),
+  );
+
   ipcMain.handle(
     'tasks:restore',
     logErrors((_event: IpcMainInvokeEvent, id: unknown, ownerId: unknown) => {
@@ -273,6 +372,42 @@ export function registerDatabaseIpc(
     }),
   );
 
+  // Смена цвета существующего столбца (секция «Цвет» меню «⋮»):
+  // цвет проверяет репозиторий на границе (палитра COLUMN_COLORS)
+  ipcMain.handle(
+    'columns:set-color',
+    logErrors((_event: IpcMainInvokeEvent, payload: unknown) => {
+      const { id, color } = parseSetColorPayload(payload);
+      return getColumnRepository().setColor(id, color);
+    }),
+  );
+
+  // Цвета тегов: чтение карты override'ов владельца и установка цвета
+  // (валидация палитры и тега — в репозитории)
+  ipcMain.handle(
+    'tags:colors',
+    logErrors((_event: IpcMainInvokeEvent, ownerId: unknown) =>
+      getTagRepository().colors(assertOwnerId(ownerId)),
+    ),
+  );
+
+  ipcMain.handle(
+    'tags:set-color',
+    logErrors((_event: IpcMainInvokeEvent, payload: unknown) => {
+      const { ownerId, tag, color } = parseTagColorPayload(payload);
+      getTagRepository().setColor(ownerId, tag, color);
+    }),
+  );
+
+  // Пересортировка столбцов: payload — массив id в новом порядке.
+  // Точный состав списка проверяет репозиторий (assertReorderIds)
+  ipcMain.handle(
+    'columns:reorder',
+    logErrors((_event: IpcMainInvokeEvent, payload: unknown) =>
+      getColumnRepository().reorder(parseReorderPayload(payload)),
+    ),
+  );
+
   ipcMain.handle(
     'columns:delete',
     logErrors((_event: IpcMainInvokeEvent, payload: unknown) => {
@@ -282,5 +417,5 @@ export function registerDatabaseIpc(
   );
 }
 // ============================================================
-// [END: IPC задач и столбцов + управление соединением с SQLite]
+// [END: IPC задач, столбцов и тегов + управление соединением с SQLite]
 // ============================================================

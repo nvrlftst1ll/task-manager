@@ -10,14 +10,25 @@
 //  - ссылки получают target="_blank" + rel="noopener noreferrer",
 //    а main-процесс открывает их в системном браузере
 //    (см. electron/ipc/windows.ts, блок «Внешние ссылки»).
+// Чек-боксы GFM-чек-листов: по умолчанию неинтерактивны (предпросмотр
+// в форме задачи), но модал деталей передаёт onToggleCheckbox —
+// тогда клик по чек-боксу переключает маркер [ ]/[x] в описании
+// (чистая логика переключения — src/lib/markdown.ts, toggleCheckboxAt).
 // ============================================================
-import { memo } from 'react';
+import { memo, useMemo, useRef } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 interface MarkdownViewProps {
   /** Markdown-текст (пустая строка или одни пробелы — null). */
   text: string;
+  /**
+   * Обработчик клика по чек-боксу чек-листа: index — порядковый
+   * номер маркера в документе (сверху вниз), тот же, что считает
+   * toggleCheckboxAt в src/lib/markdown.ts. Не передан — чек-боксы
+   * рендерятся неинтерактивными (предпросмотр в форме задачи).
+   */
+  onToggleCheckbox?: (index: number) => void;
 }
 
 /**
@@ -77,6 +88,9 @@ const markdownComponents: Components = {
   // Чекбоксы GFM-чек-листов неинтерактивны: клики по ним не должны
   // выглядеть как редактирование задачи. defaultChecked + disabled
   // дают выключенный чекбокс без controlled-предупреждения React.
+  // Этот рендерер используется, когда onToggleCheckbox НЕ передан
+  // (предпросмотр в форме задачи и прочие места). Интерактивная
+  // ветка подменяет input в InteractiveMarkdownView ниже.
   input({ checked }) {
     return (
       <input type="checkbox" className="markdown__checkbox" defaultChecked={checked} disabled />
@@ -85,14 +99,84 @@ const markdownComponents: Components = {
 };
 
 /**
+ * Интерактивная ветка рендера (onToggleCheckbox передан): чек-боксы
+ * чек-листов кликабельны. Порядковый номер чек-бокса даёт
+ * замыкание-счётчик в порядке документа: react-markdown обходит
+ * дерево сверху вниз, и рендерер input вызывается для каждого
+ * чек-бокса ровно в этом порядке (проверено e2e-тестом; position
+ * у узлов react-markdown v10 не передаёт — считаем по вызовам).
+ * Счётчик живёт в useRef, а его сброс — в теле компонента на КАЖДЫЙ
+ * проход рендера: иначе при повторном рендере с тем же объектом
+ * components (useMemo вернул старое замыкание) индексы «уедут».
+ * Изменение только чек-бокса — controlled-input: маркер в тексте
+ * меняет вызывающая сторона (updateTask), этот слой не мутирует текст.
+ */
+function InteractiveMarkdownView({
+  text,
+  onToggleCheckbox,
+}: {
+  text: string;
+  onToggleCheckbox: (index: number) => void;
+}) {
+  const nextCheckboxIndex = useRef(0);
+  // Сброс счётчика на каждый проход рендера — см. комментарий выше
+  nextCheckboxIndex.current = 0;
+
+  // Пересобираем карту рендереров только при смене обработчика: при
+  // стабильном identity react-markdown не перестраивает дерево лишний раз
+  const components = useMemo<Components>(
+    () => ({
+      ...markdownComponents,
+      // Чек-боксы чек-листов интерактивны: клик/Space (нативный input
+      // даёт клавиатурный toggle из коробки) переключают маркер через
+      // onToggleCheckbox(index). onChange не вызывается при рендере —
+      // только по событию пользователя.
+      input({ checked }) {
+        const index = nextCheckboxIndex.current;
+        nextCheckboxIndex.current += 1;
+        return (
+          <input
+            type="checkbox"
+            className="markdown__checkbox markdown__checkbox--interactive"
+            checked={checked}
+            onChange={() => onToggleCheckbox(index)}
+          />
+        );
+      },
+    }),
+    [onToggleCheckbox],
+  );
+
+  return (
+    <div className="markdown">
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+        {text}
+      </ReactMarkdown>
+    </div>
+  );
+}
+
+/**
  * Безопасно рендерит Markdown-текст (без сырого HTML).
  * Пустой текст (или только пробелы) — ничего не рендерит.
  * @param props.text описание задачи в разметке Markdown
+ * @param props.onToggleCheckbox опциональный обработчик клика
+ *   по чек-боксу чек-листа (index — порядковый номер в документе)
  * @returns блок .markdown с содержимым либо null для пустого текста
  */
-export const MarkdownView = memo(function MarkdownView({ text }: MarkdownViewProps) {
+export const MarkdownView = memo(function MarkdownView({
+  text,
+  onToggleCheckbox,
+}: MarkdownViewProps) {
   if (text.trim() === '') {
     return null;
+  }
+  // Интерактивная ветка отделена от статичной: у предпросмотра в
+  // форме задачи (onToggleCheckbox не передан) рендер чек-боксов
+  // и мемоизация компонентов остаются прежними — выключенные
+  // чек-боксы, никакой интерактивности в режиме «только посмотреть»
+  if (onToggleCheckbox !== undefined) {
+    return <InteractiveMarkdownView text={text} onToggleCheckbox={onToggleCheckbox} />;
   }
   return (
     <div className="markdown">

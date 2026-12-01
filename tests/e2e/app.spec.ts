@@ -6,7 +6,8 @@
 // виртуальном дисплее xvfb, при этом CI=true добавляет флаги
 // --no-sandbox / --disable-gpu (без них headless-запуск падает).
 // Покрытие: запуск, авторизация, онбординг, создание задачи, FAB,
-// поиск, создание столбца, настройки (шестерёнка + смена темы),
+// поиск, создание столбца, цвета (тег из палитры в деталях +
+// столбец из меню «⋮»), настройки (шестерёнка + смена темы),
 // выход из профиля. Drag & drop
 // проверяется вручную (см. readme, раздел «Тесты»). Локально этот
 // файл НЕ запускается — держим код логически корректным под
@@ -250,6 +251,44 @@ test('архивация выполненной задачи и возврат �
   await app.close();
 });
 
+test('массовая архивация выполненных из меню столбца', async () => {
+  const app = await launchApp();
+  const window = await app.firstWindow();
+  await window.waitForLoadState('domcontentloaded');
+
+  await signInAndOnboard(window);
+
+  // Создаём задачу и переносим её в столбец Done через детали
+  const uniqueTitle = `E2E-меню-архив-${Date.now()}`;
+  await window.keyboard.press('Control+n');
+  await window.getByPlaceholder('Что нужно сделать?').fill(uniqueTitle);
+  await taskFormSubmitButton(window).click();
+  await expect(window.locator('.task-card', { hasText: uniqueTitle })).toBeVisible({
+    timeout: 5000,
+  });
+
+  await window.locator('.task-card', { hasText: uniqueTitle }).first().click();
+  await window.getByLabel('Столбец задачи').selectOption('done');
+  await window.keyboard.press('Escape'); // закрываем детали — дальше работаем с доской
+  const doneColumn = window.locator("[data-column-id='done']");
+  await expect(doneColumn.getByText(uniqueTitle)).toBeVisible({ timeout: 5000 });
+
+  // Меню «⋮» столбца Done → «Все выполненные (N)». N считаем по факту:
+  // сессия профиля восстанавливается из userData, и в Done могут
+  // остаться задачи предыдущих тестов (например, возвращённая из
+  // архива в тесте выше) — пункт обязан показывать фактическое число
+  const doneCount = await doneColumn.locator('.task-card').count();
+  await doneColumn.getByRole('button', { name: 'Меню столбца Done' }).click();
+  await doneColumn.getByRole('menuitem', { name: `Все выполненные (${doneCount})` }).click();
+
+  // Задача ушла с доски в архив — карточки больше нет
+  await expect(window.locator('.task-card', { hasText: uniqueTitle })).toHaveCount(0, {
+    timeout: 5000,
+  });
+
+  await app.close();
+});
+
 test('markdown-описание рендерится в деталях как разметка, а не сырой текст', async () => {
   const app = await launchApp();
   const window = await app.firstWindow();
@@ -257,11 +296,13 @@ test('markdown-описание рендерится в деталях как р
 
   await signInAndOnboard(window);
 
-  // Создаём задачу с Markdown-описанием
+  // Создаём задачу с Markdown-описанием: инлайн-разметка + чек-лист
   const uniqueTitle = `E2E-markdown-${Date.now()}`;
   await window.keyboard.press('Control+n');
   await window.getByPlaceholder('Что нужно сделать?').fill(uniqueTitle);
-  await window.getByPlaceholder('Детали, ссылки, критерии готовности…').fill('**жирный** и `код`');
+  await window
+    .getByPlaceholder('Детали, ссылки, критерии готовности…')
+    .fill('**жирный** и `код`\n\n- [ ] первый\n- [ ] второй');
   await taskFormSubmitButton(window).click();
 
   // Открываем детали по клику на карточку
@@ -273,6 +314,65 @@ test('markdown-описание рендерится в деталях как р
   await expect(descBlock.locator('strong')).toHaveText('жирный');
   await expect(descBlock.locator('.markdown__code')).toHaveText('код');
   await expect(descBlock).not.toContainText('**');
+
+  // Чек-боксы чек-листа интерактивны: клик переключает маркер [ ]/[x]
+  // в описании (updateTask → модал перерисовывается с новым текстом —
+  // чек-бокс визуально включается, модал не закрывается и не
+  // перемонтируется). nth вместо first там, где важен порядок
+  const checkboxes = descBlock.locator('.markdown__checkbox');
+  await expect(checkboxes).toHaveCount(2);
+  await expect(checkboxes.first()).not.toBeChecked();
+
+  // Включаем первый: [ ] → [x], второй остаётся выключенным
+  await checkboxes.first().click();
+  await expect(checkboxes.first()).toBeChecked();
+  await expect(checkboxes.nth(1)).not.toBeChecked();
+
+  // Выключаем обратно: полный цикл [ ] → [x] → [ ] персистится
+  await checkboxes.first().click();
+  await expect(checkboxes.first()).not.toBeChecked();
+
+  await app.close();
+});
+
+test('цвет тега из палитры в деталях и цвет столбца из меню «⋮»', async () => {
+  const app = await launchApp();
+  const window = await app.firstWindow();
+  await window.waitForLoadState('domcontentloaded');
+  await signInAndOnboard(window);
+
+  // Задача с уникальным тегом — на доске появляется цветной чип
+  const uniqueTitle = `E2E-цвет-${Date.now()}`;
+  const uniqueTag = `тег${Date.now() % 100000}`;
+  await window.keyboard.press('Control+n');
+  await window.getByPlaceholder('Что нужно сделать?').fill(uniqueTitle);
+  await window.getByPlaceholder('Добавить тег…').fill(uniqueTag);
+  await window.keyboard.press('Enter');
+  await taskFormSubmitButton(window).click();
+  const card = window.locator('.task-card', { hasText: uniqueTitle });
+  await expect(card).toBeVisible({ timeout: 5000 });
+
+  // Детали: клик по чипу тега открывает палитру — выбираем янтарный
+  await card.first().click();
+  const dialog = window.getByRole('dialog', { name: 'Детали задачи' });
+  await dialog.getByRole('button', { name: `#${uniqueTag}` }).click();
+  await dialog.getByRole('button', { name: 'Янтарный' }).click();
+  // чип в деталях перекрасился (класс tag-chip--amber)
+  await expect(dialog.locator('.tag-chip--amber')).toBeVisible();
+
+  // Закрываем и открываем детали снова — выбранный цвет сохранился
+  await window.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0, { timeout: 5000 });
+  await card.first().click();
+  await expect(dialog.locator('.tag-chip--amber')).toBeVisible();
+  await window.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0, { timeout: 5000 });
+
+  // Цвет столбца: меню «⋮» To Do → бирюзовый свотч → класс доски меняется
+  const todoColumn = window.locator("[data-column-id='todo']");
+  await todoColumn.getByRole('button', { name: 'Меню столбца To Do' }).click();
+  await todoColumn.getByRole('menuitemradio', { name: 'Бирюзовый' }).click();
+  await expect(todoColumn).toHaveClass(/board-col--teal/);
 
   await app.close();
 });

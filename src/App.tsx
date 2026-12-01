@@ -19,6 +19,7 @@ import { useTasksStore } from './store/tasksStore';
 import { useColumnsStore } from './store/columnsStore';
 import { useSettingsStore } from './store/settingsStore';
 import { useSessionStore } from './store/sessionStore';
+import { useTagsStore } from './store/tagsStore';
 import { useUiStore } from './store/uiStore';
 import { useTheme } from './hooks/useTheme';
 import { useHotkeys } from './hooks/useHotkeys';
@@ -40,6 +41,7 @@ export default function App() {
   const loadTasks = useTasksStore((s) => s.load);
   const loadColumns = useColumnsStore((s) => s.load);
   const loadSettings = useSettingsStore((s) => s.load);
+  const loadTagColors = useTagsStore((s) => s.load);
   const settingsOpen = useUiStore((s) => s.settingsOpen);
 
   // Гейт авторизации: профиль и его флаги
@@ -67,8 +69,10 @@ export default function App() {
   }, [loadSettings, loadColumns]);
 
   // Активация профиля: сид (браузер), владелец для наблюдателя
-  // уведомлений, загрузка задач/архива. Срабатывает при входе,
-  // регистрации и восстановлении сессии после перезапуска
+  // уведомлений, загрузка задач/архива и цветов тегов владельца
+  // (чипы тегов на доске/в форме/в архиве тонированы сразу).
+  // Срабатывает при входе, регистрации и восстановлении сессии
+  // после перезапуска
   useEffect(() => {
     if (!profile) return;
     ensureOwnerSeed(profile.id);
@@ -77,7 +81,8 @@ export default function App() {
       .session.setOwner(profile.id)
       .catch((error) => console.error('[session] не удалось задать владельца:', error));
     void loadTasks(profile.id);
-  }, [profile, loadTasks]);
+    void loadTagColors(profile.id);
+  }, [profile, loadTasks, loadTagColors]);
 
   // Миграция онбординга: глобальный settings.onboarded старых
   // версий означает «на этой машине онбординг уже проходили» —

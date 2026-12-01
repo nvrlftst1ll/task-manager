@@ -16,12 +16,15 @@ import {
 } from '../lib/validation';
 import { isoToLocalInput } from '../lib/format';
 import { useTranslation } from '../lib/i18n';
+import { resolveTagColor } from '../lib/tags';
 import { useColumnsStore } from '../store/columnsStore';
+import { useTagsStore } from '../store/tagsStore';
 import { useTasksStore } from '../store/tasksStore';
 import { useUiStore } from '../store/uiStore';
 import { MarkdownView } from './Markdown';
 import { Modal } from './Modal';
-import { IconPlus, IconX } from './icons';
+import { TagChip } from './TagChip';
+import { IconPlus } from './icons';
 
 /** Режим поля описания: редактирование Markdown-текста или предпросмотр. */
 type DescriptionMode = 'editor' | 'preview';
@@ -67,6 +70,8 @@ function TaskForm({ mode, task }: TaskFormProps) {
   const createTask = useTasksStore((s) => s.createTask);
   const updateTask = useTasksStore((s) => s.updateTask);
   const columns = useColumnsStore((s) => s.columns);
+  // Чипы тегов в форме только тонированы (не кликабельны — свой поток)
+  const tagColors = useTagsStore((s) => s.tagColors);
   const { t } = useTranslation();
 
   const [values, setValues] = useState<TaskFormValues>(() =>
@@ -274,17 +279,13 @@ function TaskForm({ mode, task }: TaskFormProps) {
         </span>
         <div className="tags-editor">
           {values.tags.map((tag) => (
-            <span key={tag} className="tag-chip">
-              #{tag}
-              <button
-                type="button"
-                className="tag-chip__x"
-                onClick={() => removeTag(tag)}
-                aria-label={t('taskForm.removeTag', { tag })}
-              >
-                <IconX size={11} />
-              </button>
-            </span>
+            <TagChip
+              key={tag}
+              tag={tag}
+              color={resolveTagColor(tag, tagColors)}
+              onRemove={() => removeTag(tag)}
+              removeLabel={t('taskForm.removeTag', { tag })}
+            />
           ))}
           <div className="tags-editor__input">
             <input

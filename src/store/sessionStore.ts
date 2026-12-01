@@ -18,6 +18,7 @@ import {
   type UserProfile,
 } from '../lib/auth';
 import { getCurrentLanguage, t } from '../lib/i18n';
+import { useTagsStore } from './tagsStore';
 import { useTasksStore } from './tasksStore';
 import { useUiStore } from './uiStore';
 
@@ -64,9 +65,10 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
 
   signOut: () => {
     signOutLib();
-    // Списки задач сбрасываются БЕЗ загрузки: следующий профиль
-    // загрузит свои данные эффектом в App
+    // Списки задач и цвета тегов сбрасываются БЕЗ загрузки: следующий
+    // профиль загрузит свои данные эффектом в App
     useTasksStore.getState().reset();
+    useTagsStore.getState().reset();
     useUiStore.getState().resetOverlays();
     useUiStore.getState().showToast(t(getCurrentLanguage(), 'toast.signedOut'), 'info');
     set({ profile: null, onboarded: false });

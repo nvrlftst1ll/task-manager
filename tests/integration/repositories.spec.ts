@@ -9,9 +9,11 @@ import Database from 'better-sqlite3';
 import {
   createColumnRepository,
   createSettingsRepository,
+  createTagRepository,
   createTaskRepository,
   prepareDatabase,
   type ColumnRepository,
+  type TagRepository,
   type TaskRepository,
 } from '../../electron/ipc/repositories';
 import type { TaskInput } from '../../src/types';
@@ -19,12 +21,14 @@ import type { TaskInput } from '../../src/types';
 let db: InstanceType<typeof Database>;
 let repo: TaskRepository;
 let columns: ColumnRepository;
+let tags: TagRepository;
 
 beforeEach(() => {
   db = new Database(':memory:');
   prepareDatabase(db);
   repo = createTaskRepository(db);
   columns = createColumnRepository(db);
+  tags = createTagRepository(db);
 });
 
 afterEach(() => {
@@ -275,6 +279,53 @@ describe('TaskRepository — архив', () => {
     expect(repo.listArchived('local')).toHaveLength(1);
   });
 
+  it('archiveDoneInColumn архивирует выполненные только указанного столбца', () => {
+    const doneTask = repo.create(
+      { ...validInput, title: 'Готово', columnId: 'done', tags: [] },
+      'local',
+    );
+    const open = repo.create({ ...validInput, title: 'В работе', tags: [] }, 'local');
+
+    const count = repo.archiveDoneInColumn('done', undefined, 'local');
+
+    expect(count).toBe(1);
+    expect(repo.listArchived('local').map((t) => t.id)).toEqual([doneTask.id]);
+    // задачи других столбцов не тронуты
+    expect(repo.list('local').map((t) => t.id)).toEqual([open.id]);
+  });
+
+  it('archiveDoneInColumn с тегом фильтрует по столбцу И тегу, регистр не важен', () => {
+    repo.create({ ...validInput, title: 'Релиз', columnId: 'done', tags: ['релиз'] }, 'local');
+    repo.create({ ...validInput, title: 'Быт', columnId: 'done', tags: ['дом'] }, 'local');
+    // тот же тег, но в другом столбце — вне скопа операции столбца
+    repo.create({ ...validInput, title: 'План релиза', tags: ['релиз'] }, 'local');
+
+    const count = repo.archiveDoneInColumn('done', 'РЕЛИЗ', 'local');
+
+    expect(count).toBe(1);
+    expect(repo.listArchived('local').map((t) => t.title)).toEqual(['Релиз']);
+    expect(
+      repo
+        .list('local')
+        .map((t) => t.title)
+        .sort(),
+    ).toEqual(['Быт', 'План релиза']);
+  });
+
+  it('archiveDoneInColumn с пустым тегом и пустым столбцом возвращает 0', () => {
+    repo.create(validInput, 'local'); // невыполненная в To Do
+
+    expect(repo.archiveDoneInColumn('done', undefined, 'local')).toBe(0);
+    expect(repo.archiveDoneInColumn('done', '   ', 'local')).toBe(0);
+    expect(repo.list('local')).toHaveLength(1);
+  });
+
+  it('archiveDoneInColumn несуществующего столбца — ошибка', () => {
+    expect(() => repo.archiveDoneInColumn('ghost', undefined, 'local')).toThrow(
+      'Столбец не найден',
+    );
+  });
+
   it('remove удаляет архивную задачу навсегда', () => {
     const created = repo.create(validInput, 'local');
     repo.archive(created.id, 'local');
@@ -490,6 +541,43 @@ describe('ColumnRepository', () => {
     expect(() => columns.rename('ghost', 'X')).toThrow('Столбец не найден');
   });
 
+  it('reorder транзакционно переписывает position всех столбцов', () => {
+    const custom = columns.create({ title: 'Ревью', color: 'teal' }); // position 3
+
+    const reordered = columns.reorder(['done', 'todo', 'in_progress', custom.id]);
+
+    expect(reordered.map((c) => c.id)).toEqual(['done', 'todo', 'in_progress', custom.id]);
+    expect(reordered.map((c) => c.position)).toEqual([0, 1, 2, 3]);
+    // порядок реально в БД (list читает из SQLite по position)
+    expect(columns.list().map((c) => c.id)).toEqual(['done', 'todo', 'in_progress', custom.id]);
+    // поля столбцов не потеряны
+    expect(columns.list().find((c) => c.id === 'done')?.isDone).toBe(true);
+
+    // обратная перестановка тоже работает (позиции перезаписываются с 0)
+    expect(columns.reorder([custom.id, 'in_progress', 'todo', 'done']).map((c) => c.id)).toEqual([
+      custom.id,
+      'in_progress',
+      'todo',
+      'done',
+    ]);
+  });
+
+  it('reorder: пропуск/лишний/подмена/дубль id — ошибка, позиции не меняются', () => {
+    expect(() => columns.reorder(['todo', 'done'])).toThrow(
+      'Список столбцов для сортировки неполон',
+    );
+    expect(() => columns.reorder(['todo', 'in_progress', 'done', 'ghost'])).toThrow(
+      'Список столбцов для сортировки неполон',
+    );
+    expect(() => columns.reorder(['todo', 'in_progress', 'ghost'])).toThrow('Столбец не найден');
+    expect(() => columns.reorder(['todo', 'todo', 'done'])).toThrow(
+      'Дубликат столбца в списке сортировки',
+    );
+
+    // ни одна неудачная попытка не переписала позиции в БД
+    expect(columns.list().map((c) => c.id)).toEqual(['todo', 'in_progress', 'done']);
+  });
+
   it('remove запрещает удалять столбец Done', () => {
     expect(() => columns.remove('done')).toThrow('Столбец Done удалить нельзя');
   });
@@ -539,6 +627,92 @@ describe('ColumnRepository', () => {
 
   it('remove несуществующего столбца — ошибка', () => {
     expect(() => columns.remove('ghost')).toThrow('Столбец не найден');
+  });
+});
+
+describe('ColumnRepository — цвет столбца (setColor)', () => {
+  it('меняет цвет и возвращает обновлённый столбец, остальные поля не тронуты', () => {
+    const before = columns.list().find((c) => c.id === 'todo');
+    expect(before?.color).toBe('slate');
+
+    const updated = columns.setColor('todo', 'teal');
+    expect(updated.id).toBe('todo');
+    expect(updated.color).toBe('teal');
+    expect(updated.title).toBe(before?.title);
+    expect(updated.position).toBe(before?.position);
+    expect(updated.isDone).toBe(before?.isDone);
+
+    // изменение видно через list (записано в БД)
+    expect(columns.list().find((c) => c.id === 'todo')?.color).toBe('teal');
+  });
+
+  it('цвет пользовательского столбца тоже меняется', () => {
+    const created = columns.create({ title: 'Ревью', color: 'rose' });
+    expect(columns.setColor(created.id, 'emerald').color).toBe('emerald');
+  });
+
+  it('невалидный цвет — ошибка, цвет столбца не меняется', () => {
+    expect(() => columns.setColor('todo', 'indigo')).toThrow('Некорректный цвет столбца');
+    expect(columns.list().find((c) => c.id === 'todo')?.color).toBe('slate');
+  });
+
+  it('несуществующий столбец — ошибка', () => {
+    expect(() => columns.setColor('ghost', 'teal')).toThrow('Столбец не найден');
+  });
+});
+
+describe('TagRepository — цвета тегов (tag_colors)', () => {
+  it('colors пуст до первого setColor', () => {
+    expect(tags.colors('local')).toEqual({});
+  });
+
+  it('setColor пишет строку, colors читает; повтор — перезапись', () => {
+    tags.setColor('local', 'работа', 'amber');
+    expect(tags.colors('local')).toEqual({ работа: 'amber' });
+
+    tags.setColor('local', 'работа', 'purple');
+    tags.setColor('local', 'дом', 'pink');
+    expect(tags.colors('local')).toEqual({ работа: 'purple', дом: 'pink' });
+  });
+
+  it('тег обрезается от пробелов', () => {
+    tags.setColor('local', '  работа  ', 'teal');
+    expect(tags.colors('local')).toEqual({ работа: 'teal' });
+  });
+
+  it('изоляция владельцев: один тег — разные цвета', () => {
+    tags.setColor('owner-a', 'общий', 'rose');
+    tags.setColor('owner-b', 'общий', 'teal');
+    expect(tags.colors('owner-a')).toEqual({ общий: 'rose' });
+    expect(tags.colors('owner-b')).toEqual({ общий: 'teal' });
+  });
+
+  it('невалидный цвет — ошибка, строка не пишется', () => {
+    expect(() => tags.setColor('local', 'тег', 'blue')).toThrow('Некорректный цвет тега');
+    expect(tags.colors('local')).toEqual({});
+  });
+
+  it('пустой/длинный тег и некорректный владелец — ошибка', () => {
+    expect(() => tags.setColor('local', '   ', 'rose')).toThrow('Некорректный тег');
+    expect(() => tags.setColor('local', 'x'.repeat(25), 'rose')).toThrow('не больше');
+    expect(() => tags.setColor('', 'тег', 'rose')).toThrow('Некорректный владелец');
+    expect(() => tags.colors('')).toThrow('Некорректный владелец');
+  });
+
+  it('таблица tag_colors создаётся миграцией prepareDatabase (upsert работает)', () => {
+    // отдельная база: таблица появляется без ручного CREATE
+    const fresh = new Database(':memory:');
+    prepareDatabase(fresh);
+    const freshTags = createTagRepository(fresh);
+    freshTags.setColor('local', 'тег', 'orange');
+    expect(freshTags.colors('local')).toEqual({ тег: 'orange' });
+    fresh.close();
+  });
+
+  it('повреждённый цвет в БД тихо пропускается при чтении', () => {
+    tags.setColor('local', 'ок', 'rose');
+    db.prepare("INSERT INTO tag_colors (owner_id, tag, color) VALUES ('local', 'битый', 'indigo')").run();
+    expect(tags.colors('local')).toEqual({ ок: 'rose' });
   });
 });
 

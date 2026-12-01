@@ -11,9 +11,12 @@ import type { Task } from '../types';
 import { groupArchivedByTags, pluralizeTasks } from '../lib/archive';
 import { formatDeadlineShort } from '../lib/format';
 import { useTranslation } from '../lib/i18n';
+import { resolveTagColor } from '../lib/tags';
+import { useTagsStore } from '../store/tagsStore';
 import { useTasksStore } from '../store/tasksStore';
 import { useUiStore } from '../store/uiStore';
 import { Modal } from './Modal';
+import { TagChip } from './TagChip';
 import { IconRotateCcw, IconSearch, IconTrash } from './icons';
 
 /**
@@ -71,6 +74,8 @@ export function ArchiveModal() {
   const closeArchive = useUiStore((s) => s.closeArchive);
   const archived = useTasksStore((s) => s.archived);
   const restoreTask = useTasksStore((s) => s.restoreTask);
+  // Чипы тегов в архиве только тонированы (не кликабельны)
+  const tagColors = useTagsStore((s) => s.tagColors);
   const { t, language } = useTranslation();
   const [query, setQuery] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<Task | null>(null);
@@ -122,7 +127,7 @@ export function ArchiveModal() {
             <section key={group.tag ?? '__untagged__'} className="archive__group">
               <header className="archive__group-head">
                 {group.tag !== null ? (
-                  <span className="task-card__tag">#{group.tag}</span>
+                  <TagChip tag={group.tag} color={resolveTagColor(group.tag, tagColors)} />
                 ) : (
                   <span className="archive__group-untagged">{t('archive.untagged')}</span>
                 )}
@@ -135,9 +140,7 @@ export function ArchiveModal() {
                     <span className="archive__row-title">{task.title}</span>
                     <div className="archive__row-meta">
                       {task.tags.map((tag) => (
-                        <span key={tag} className="task-card__tag">
-                          #{tag}
-                        </span>
+                        <TagChip key={tag} tag={tag} color={resolveTagColor(tag, tagColors)} />
                       ))}
                       {task.archivedAt && (
                         <span className="archive__row-date">

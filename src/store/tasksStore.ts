@@ -17,6 +17,25 @@ import { pluralizeTasks } from '../lib/archive';
 import { getCurrentLanguage, t } from '../lib/i18n';
 import { useUiStore } from './uiStore';
 
+/**
+ * Тост о результате массовой архивации: 0 — «нечего архивировать»,
+ * иначе — число с плюрализацией (общее для обеих операций скоупа:
+ * всей доски и отдельного столбца).
+ * @param count число заархивированных задач
+ */
+function showArchiveDoneToast(count: number): void {
+  if (count === 0) {
+    useUiStore.getState().showToast(t(getCurrentLanguage(), 'toast.nothingToArchive'), 'info');
+  } else {
+    useUiStore.getState().showToast(
+      t(getCurrentLanguage(), 'toast.archivedCount', {
+        count,
+        tasks: pluralizeTasks(count, getCurrentLanguage()),
+      }),
+    );
+  }
+}
+
 interface TasksState {
   /** НЕархивированные задачи (доска). */
   tasks: Task[];
@@ -41,8 +60,14 @@ interface TasksState {
   moveTask: (id: string, columnId: string) => Promise<void>;
   /** Убирает задачу с доски в архив. */
   archiveTask: (id: string) => Promise<void>;
-  /** Архивирует выполненные задачи (все или с конкретным тегом). */
+  /** Архивирует выполненные задачи всей доски (все или с конкретным тегом). */
   archiveDoneTasks: (tag?: string) => Promise<void>;
+  /**
+   * Архивирует выполненные задачи КОНКРЕТНОГО столбца (все или с
+   * конкретным тегом) — пункт «Архивировать выполненные» в меню «⋮»
+   * столбца. Скоуп ограничен самим столбцом.
+   */
+  archiveDoneInColumn: (columnId: string, tag?: string) => Promise<void>;
   /** Возвращает архивную задачу на доску (в её прежний столбец). */
   restoreTask: (id: string) => Promise<void>;
   /**
@@ -152,18 +177,22 @@ export const useTasksStore = create<TasksState>()((set, get) => ({
       const count = await getTaskApi().tasks.archiveDone(tag, get().ownerId);
       // Массовая операция — надёжнее перечитать оба списка целиком
       await get().load();
-      if (count === 0) {
-        useUiStore.getState().showToast(t(getCurrentLanguage(), 'toast.nothingToArchive'), 'info');
-      } else {
-        useUiStore.getState().showToast(
-          t(getCurrentLanguage(), 'toast.archivedCount', {
-            count,
-            tasks: pluralizeTasks(count, getCurrentLanguage()),
-          }),
-        );
-      }
+      showArchiveDoneToast(count);
     } catch (error) {
       console.error('[tasks] ошибка массовой архивации:', error);
+      useUiStore.getState().showToast(t(getCurrentLanguage(), 'toast.archiveDoneFailed'), 'error');
+      await get().load();
+    }
+  },
+
+  archiveDoneInColumn: async (columnId, tag) => {
+    try {
+      const count = await getTaskApi().tasks.archiveDoneInColumn(columnId, tag, get().ownerId);
+      // Массовая операция — надёжнее перечитать оба списка целиком
+      await get().load();
+      showArchiveDoneToast(count);
+    } catch (error) {
+      console.error('[tasks] ошибка массовой архивации столбца:', error);
       useUiStore.getState().showToast(t(getCurrentLanguage(), 'toast.archiveDoneFailed'), 'error');
       await get().load();
     }

@@ -129,3 +129,112 @@ export function markdownToPlain(description: string): string {
 // ============================================================
 // [END: Конвертация Markdown в чистый текст]
 // ============================================================
+// ============================================================
+// [START: Интерактивные чек-боксы GFM-чек-листов]
+// Чистые функции подсчёта и переключения маркеров [ ]/[x] в
+// описании задачи: модал деталей рендерит чек-листы интерактивно
+// (клик обновляет описание через updateTask — см. TaskDetailModal),
+// карточка показывает прогресс «☑ 2/5» (см. TaskCard). Порядок
+// маркеров — порядок следования в документе (сверху вниз), он
+// совпадает с порядком, в котором react-markdown вызывает рендерер
+// input для чек-боксов, поэтому индексы между слоем-логикой и
+// слоем-рендером согласованы.
+// ============================================================
+
+/**
+ * Строка-элемент чек-листа: любой отступ (вложенные списки),
+ * маркер списка (- / * / + / 1. / 1)), пробел и маркер чек-бокса
+ * [ ] / [x] / [X]. Группы: префикс до чек-бокса и сам маркер —
+ * при переключении меняется только маркер, отступ и вид маркера
+ * списка сохраняются как есть.
+ */
+const CHECKBOX_ITEM = /^([ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+)(\[[ xX]\])/;
+
+/** Найденный чек-бокс: номер строки в тексте и текущее состояние. */
+interface CheckboxMatch {
+  /** Индекс строки (0-based) с маркером чек-бокса. */
+  line: number;
+  /** Маркер в состоянии «выполнено» ([x] или [X]). */
+  checked: boolean;
+}
+
+/**
+ * Сканирует текст построчно и собирает все чек-боксы чек-листов
+ * в порядке следования. Маркеры внутри fenced-кода (``` / ~~~)
+ * не считаются — там это просто текст, а не разметка; состояние
+ * fence отслеживается построчно так же, как в markdownToPlain.
+ * @param source исходный текст описания в разметке Markdown
+ * @returns список найденных чек-боксов (пустой, если их нет)
+ */
+function scanCheckboxes(source: string): CheckboxMatch[] {
+  const found: CheckboxMatch[] = [];
+  let inFence = false;
+  const lines = source.split('\n');
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (FENCE_MARKER.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) {
+      continue;
+    }
+    const match = CHECKBOX_ITEM.exec(line);
+    if (match !== null) {
+      found.push({ line: i, checked: match[2] !== '[ ]' });
+    }
+  }
+  return found;
+}
+
+/**
+ * Переключает index-й (с нуля) маркер чек-бокса GFM-чек-листа:
+ * [ ] → [x], [x]/[X] → [ ] (включая — нормализуем к строчному «x»,
+ * выключая — пишем пустой маркер). Считаются только маркеры пунктов
+ * списков вне блоков кода (включая вложенные), порядок — документный.
+ * Индекс вне диапазона, нецелый индекс или отсутствие чек-боксов —
+ * вход возвращается без изменений. Функция чистая: входная строка
+ * не изменяется, результат — новая строка.
+ * @param source исходный текст описания
+ * @param index порядковый номер чек-бокса (0-based)
+ * @returns новый текст с переключённым маркером либо вход как есть
+ */
+export function toggleCheckboxAt(source: string, index: number): string {
+  const found = scanCheckboxes(source);
+  if (!Number.isInteger(index) || index < 0 || index >= found.length) {
+    return source;
+  }
+  const lines = source.split('\n');
+  const target = found[index];
+  lines[target.line] = lines[target.line].replace(
+    CHECKBOX_ITEM,
+    (_all: string, prefix: string, checkbox: string) =>
+      prefix + (checkbox === '[ ]' ? '[x]' : '[ ]'),
+  );
+  return lines.join('\n');
+}
+
+/**
+ * Считает маркеры чек-боксов GFM-чек-листов в тексте (вне блоков
+ * кода, включая вложенные списки) — в том же порядке, что видит
+ * рендер react-markdown.
+ * @param source исходный текст описания
+ * @returns число чек-боксов (0, если их нет)
+ */
+export function countCheckboxes(source: string): number {
+  return scanCheckboxes(source).length;
+}
+
+/**
+ * Прогресс чек-листа описания: сколько пунктов выполнено и сколько
+ * всего. Используется карточкой задачи для значка «☑ 2/5».
+ * @param source исходный текст описания
+ * @returns { done, total }; при отсутствии чек-боксов total = 0
+ */
+export function checkboxProgress(source: string): { done: number; total: number } {
+  const found = scanCheckboxes(source);
+  return { done: found.filter((item) => item.checked).length, total: found.length };
+}
+// ============================================================
+// [END: Интерактивные чек-боксы GFM-чек-листов]
+// ============================================================

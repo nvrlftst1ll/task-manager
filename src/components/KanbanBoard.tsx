@@ -4,22 +4,34 @@
 // Pointer-сенсором (порог 6px отделяет клик от drag) и с клавиатуры
 // (Space — старт, стрелки — перемещение, Enter — бросить).
 // Drop в столбец = перенос задачи через moveTask(taskId, columnId).
-// В конце доски — плитка «Добавить столбец»; меню «⋮» в заголовке
-// столбца открывает переименование и удаление.
+// Перетаскивание самого столбца (за грип в заголовке) —
+// SortableContext с горизонтальной стратегией: optimistic-порядок
+// через moveColumn и сохранение через columns.reorder(orderedIds).
+// В конце доски — плитка «Добавить столбец» (вне сортировки);
+// меню «⋮» в заголовке столбца открывает переименование и удаление.
 // ============================================================
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   DndContext,
   DragOverlay,
   KeyboardSensor,
   PointerSensor,
+  closestCenter,
+  rectIntersection,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
 } from '@dnd-kit/core';
+import {
+  SortableContext,
+  horizontalListSortingStrategy,
+  sortableKeyboardCoordinates,
+} from '@dnd-kit/sortable';
 import type { BoardColumn, Task } from '../types';
 import { useTranslation } from '../lib/i18n';
+import { moveColumn, orderedIdsFrom } from '../lib/columns';
 import { useTasksStore } from '../store/tasksStore';
 import { useColumnsStore } from '../store/columnsStore';
 import { TaskColumn } from './TaskColumn';
@@ -43,30 +55,74 @@ const KEYBOARD_CODES = {
 export function KanbanBoard({ tasks }: { tasks: Task[] }) {
   const columns = useColumnsStore((s) => s.columns);
   const moveTask = useTasksStore((s) => s.moveTask);
+  const reorderColumns = useColumnsStore((s) => s.reorder);
   const { t } = useTranslation();
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [activeColumnId, setActiveColumnId] = useState<string | null>(null);
   const [columnForm, setColumnForm] = useState<ColumnFormState>(null);
   const [deleteTarget, setDeleteTarget] = useState<BoardColumn | null>(null);
 
+  // sortableKeyboardCoordinates: стрелки переносят перетаскиваемый
+  // элемент к соседнему droppable (для столбцов — соседний столбец),
+  // а не на фиксированный шаг пикселей
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(KeyboardSensor, { keyboardCodes: KEYBOARD_CODES }),
+    useSensor(KeyboardSensor, {
+      keyboardCodes: KEYBOARD_CODES,
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
   );
+
+  /** Коллизии: для drag столбца — ближайший центр (предсказуемый порядок в горизонтали), для карточек — прежний rectIntersection. */
+  const collisionDetection: CollisionDetection = useCallback((args) => {
+    if (args.active.data.current?.type === 'column') {
+      return closestCenter(args);
+    }
+    return rectIntersection(args);
+  }, []);
 
   const activeTask = activeTaskId ? (tasks.find((t) => t.id === activeTaskId) ?? null) : null;
   const activeTaskIsDone = activeTask
     ? columns.some((c) => c.id === activeTask.columnId && c.isDone)
     : false;
+  const activeColumn = activeColumnId
+    ? (columns.find((c) => c.id === activeColumnId) ?? null)
+    : null;
+  const activeColumnTaskCount = activeColumn
+    ? tasks.filter((t) => t.columnId === activeColumn.id).length
+    : 0;
 
   const handleDragStart = (event: DragStartEvent) => {
+    // Перетаскивание столбца помечаем отдельным id, чтобы DragOverlay
+    // показал компактный «призрак» столбца, а не карточку
+    if (event.active.data.current?.type === 'column') {
+      setActiveColumnId(String(event.active.id));
+      return;
+    }
     setActiveTaskId(String(event.active.id));
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
-    setActiveTaskId(null);
+    const isColumnDrag = event.active.data.current?.type === 'column';
+    if (isColumnDrag) setActiveColumnId(null);
+    else setActiveTaskId(null);
+
     const over = event.over;
     if (!over) return;
 
+    if (isColumnDrag) {
+      const dragId = String(event.active.id);
+      const overId = String(over.id);
+      // бросили на место — порядок не менялся
+      if (overId === dragId) return;
+      const reordered = moveColumn(columns, dragId, overId);
+      if (reordered === columns) return;
+      // тост и откат уже выполнены в сторе; проброс погашен здесь
+      void reorderColumns(orderedIdsFrom(reordered)).catch(() => undefined);
+      return;
+    }
+
+    // существующая логика карточек — без изменений
     const taskId = String(event.active.id);
     const targetColumnId = String(over.id);
     if (!columns.some((column) => column.id === targetColumnId)) return;
@@ -81,20 +137,32 @@ export function KanbanBoard({ tasks }: { tasks: Task[] }) {
   return (
     <DndContext
       sensors={sensors}
+      collisionDetection={collisionDetection}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
-      onDragCancel={() => setActiveTaskId(null)}
+      onDragCancel={() => {
+        setActiveTaskId(null);
+        setActiveColumnId(null);
+      }}
     >
       <div className="board">
-        {columns.map((column) => (
-          <TaskColumn
-            key={column.id}
-            column={column}
-            tasks={tasks.filter((t) => t.columnId === column.id)}
-            onRename={() => setColumnForm({ mode: 'rename', column })}
-            onDelete={() => setDeleteTarget(column)}
-          />
-        ))}
+        {/* SortableContext: перетаскивание столбцов за грип; items —
+            id столбцов в текущем порядке. Плитка «Добавить столбец»
+            не участвует в сортировке (вне контекста и без useSortable) */}
+        <SortableContext
+          items={columns.map((column) => column.id)}
+          strategy={horizontalListSortingStrategy}
+        >
+          {columns.map((column) => (
+            <TaskColumn
+              key={column.id}
+              column={column}
+              tasks={tasks.filter((t) => t.columnId === column.id)}
+              onRename={() => setColumnForm({ mode: 'rename', column })}
+              onDelete={() => setDeleteTarget(column)}
+            />
+          ))}
+        </SortableContext>
 
         <button
           type="button"
@@ -106,9 +174,21 @@ export function KanbanBoard({ tasks }: { tasks: Task[] }) {
         </button>
       </div>
 
-      {/* Полупрозрачная копия карточки «в руке» */}
+      {/* Полупрозрачная копия «в руке»: карточка либо компактный
+          призрак столбца (заголовок и счётчик) при drag столбца */}
       <DragOverlay>
-        {activeTask ? <TaskCardView task={activeTask} overlay isDone={activeTaskIsDone} /> : null}
+        {activeTask ? (
+          <TaskCardView task={activeTask} overlay isDone={activeTaskIsDone} />
+        ) : activeColumn ? (
+          <div className="board-col__ghost">
+            <span
+              className={`board-col__dot board-col__dot--${activeColumn.color}`}
+              aria-hidden="true"
+            />
+            <span className="board-col__ghost-title">{activeColumn.title}</span>
+            <span className="board-col__ghost-count">{activeColumnTaskCount}</span>
+          </div>
+        ) : null}
       </DragOverlay>
 
       {/* Модальные слои доски: создание/переименование и удаление столбцов */}

@@ -133,6 +133,7 @@ const ru = {
   // Карточка задачи
   'card.overdue': 'Просрочено',
   'card.done': 'Выполнено',
+  'card.checklistProgress': 'Чек-лист: {done} из {total} выполнено',
 
   // Колонка доски и её меню
   'column.aria': 'Колонка {title}',
@@ -143,7 +144,26 @@ const ru = {
   'column.deleteLastDisabled': 'Нельзя удалить последний столбец',
   'column.archiveDone': 'Архивировать выполненные',
   'column.archiveAllDone': 'Все выполненные ({count})',
+  'column.archiveNotAvailable': 'Архивация недоступна',
+  'column.archiveNotAvailableHint':
+    'Архивировать можно только выполненные задачи; этот столбец не является столбцом выполненных',
+  'column.archiveNothing': 'Нет выполненных задач',
   'column.empty': 'Пусто — перетащите задачи сюда',
+  'column.dragHandle': 'Перетащите, чтобы изменить порядок',
+  'column.colorSection': 'Цвет',
+
+  // Палитра цветов (свотчи столбцов и тегов)
+  'color.emerald': 'Изумрудный',
+  'color.amber': 'Янтарный',
+  'color.rose': 'Малиновый',
+  'color.teal': 'Бирюзовый',
+  'color.slate': 'Грифельный',
+  'color.orange': 'Оранжевый',
+  'color.purple': 'Фиолетовый',
+  'color.pink': 'Розовый',
+
+  // Цвета тегов (чипы деталей задачи)
+  'tags.pickColor': 'Выберите цвет тега',
 
   // Форма столбца
   'columnForm.newTitle': 'Новый столбец',
@@ -270,10 +290,14 @@ const ru = {
   'toast.tasksLoadFailed': 'Не удалось загрузить задачи',
   'toast.moveFailed': 'Не удалось переместить задачу',
   'toast.columnsLoadFailed': 'Не удалось загрузить столбцы',
+  'toast.columnsReorderFailed': 'Не удалось изменить порядок столбцов',
   'toast.settingsLoadFailed': 'Не удалось загрузить настройки',
   'toast.settingsSaveFailed': 'Не удалось сохранить настройки',
   'toast.columnCreated': 'Столбец создан',
   'toast.columnRenamed': 'Столбец переименован',
+  'toast.columnColorFailed': 'Не удалось изменить цвет столбца',
+  'toast.tagColorsLoadFailed': 'Не удалось загрузить цвета тегов',
+  'toast.tagColorFailed': 'Не удалось сохранить цвет тега',
   'toast.welcome': 'Добро пожаловать в Task Manager',
   'toast.exportDone': 'Экспорт готов: {file}',
   'toast.exportFailed': 'Не удалось выполнить экспорт',
@@ -400,6 +424,7 @@ const en: Record<TranslationKey, string> = {
   // Task card
   'card.overdue': 'Overdue',
   'card.done': 'Done',
+  'card.checklistProgress': 'Checklist: {done} of {total} done',
 
   // Board column and its menu
   'column.aria': 'Column {title}',
@@ -410,7 +435,26 @@ const en: Record<TranslationKey, string> = {
   'column.deleteLastDisabled': 'Cannot delete the last column',
   'column.archiveDone': 'Archive completed',
   'column.archiveAllDone': 'All completed ({count})',
+  'column.archiveNotAvailable': 'Archiving unavailable',
+  'column.archiveNotAvailableHint':
+    'Only completed tasks can be archived; this column is not a completed column',
+  'column.archiveNothing': 'No completed tasks',
   'column.empty': 'Empty — drag tasks here',
+  'column.dragHandle': 'Drag to reorder',
+  'column.colorSection': 'Color',
+
+  // Color palette (column and tag swatches)
+  'color.emerald': 'Emerald',
+  'color.amber': 'Amber',
+  'color.rose': 'Rose',
+  'color.teal': 'Teal',
+  'color.slate': 'Slate',
+  'color.orange': 'Orange',
+  'color.purple': 'Purple',
+  'color.pink': 'Pink',
+
+  // Tag colors (chips in task details)
+  'tags.pickColor': 'Pick tag color',
 
   // Column form
   'columnForm.newTitle': 'New column',
@@ -537,10 +581,14 @@ const en: Record<TranslationKey, string> = {
   'toast.tasksLoadFailed': 'Failed to load tasks',
   'toast.moveFailed': 'Failed to move the task',
   'toast.columnsLoadFailed': 'Failed to load columns',
+  'toast.columnsReorderFailed': 'Failed to reorder columns',
   'toast.settingsLoadFailed': 'Failed to load settings',
   'toast.settingsSaveFailed': 'Failed to save settings',
   'toast.columnCreated': 'Column created',
   'toast.columnRenamed': 'Column renamed',
+  'toast.columnColorFailed': 'Failed to change the column color',
+  'toast.tagColorsLoadFailed': 'Failed to load tag colors',
+  'toast.tagColorFailed': 'Failed to save the tag color',
   'toast.welcome': 'Welcome to Task Manager',
   'toast.exportDone': 'Export ready: {file}',
   'toast.exportFailed': 'Export failed',

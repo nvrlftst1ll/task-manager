@@ -9,13 +9,17 @@
 // (ensureSeed) генерируются отдельно для каждого владельца.
 // ============================================================
 import {
+  COLUMN_COLORS,
   DEFAULT_COLUMNS,
   DEFAULT_SETTINGS,
   LANGUAGES,
+  TAG_COLORS,
   type BoardColumn,
+  type ColumnColor,
   type ColumnInput,
   type Language,
   type Settings,
+  type TagColor,
   type Task,
   type TaskApi,
   type TaskInput,
@@ -25,9 +29,11 @@ import {
   assertOwnerId,
   assertTaskInput,
   isColumnTitleUnique,
+  MAX_TAG_LENGTH,
   normalizeColumnColor,
   validateColumnTitle,
 } from './validation';
+import { assertReorderIds } from './columns';
 
 export type { TaskApi };
 
@@ -37,6 +43,11 @@ export type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 const TASKS_KEY = 'tm:tasks';
 const COLUMNS_KEY = 'tm:columns';
 const SETTINGS_KEY = 'tm:settings';
+/**
+ * Цвета тегов: Record<ownerId, Record<тег, TagColor>> — изоляция
+ * по владельцу, как у задач. Хранятся только явные override'ы.
+ */
+const TAG_COLORS_KEY = 'tm:tag-colors';
 /** Старый флаг сида (до профилей) — валиден только для владельца 'local'. */
 const SEED_FLAG_KEY = 'tm:seeded';
 /** Префикс флага сида конкретного владельца: tm:seeded:<ownerId>. */
@@ -163,6 +174,40 @@ export class LocalStorageApi implements TaskApi {
 
   private writeColumns(columns: BoardColumn[]): void {
     this.storage.setItem(COLUMNS_KEY, JSON.stringify(columns));
+  }
+
+  /**
+   * Читает цвета тегов всех владельцев (Record ownerId → тег → цвет).
+   * Повреждённая запись/невалидный цвет тихо пропускаются — такой
+   * тег остаётся с детерминированным дефолтным цветом (зеркалит
+   * санитизацию read() репозитория настроек).
+   */
+  private readTagColors(): Record<string, Record<string, TagColor>> {
+    try {
+      const raw = this.storage.getItem(TAG_COLORS_KEY);
+      const parsed: unknown = raw ? JSON.parse(raw) : null;
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
+      const result: Record<string, Record<string, TagColor>> = {};
+      for (const [ownerId, colors] of Object.entries(parsed as Record<string, unknown>)) {
+        if (typeof colors !== 'object' || colors === null || Array.isArray(colors)) continue;
+        const sanitized: Record<string, TagColor> = {};
+        for (const [tag, color] of Object.entries(colors)) {
+          if ((TAG_COLORS as readonly string[]).includes(color as string)) {
+            sanitized[tag] = color as TagColor;
+          }
+        }
+        result[ownerId] = sanitized;
+      }
+      return result;
+    } catch (error) {
+      console.error('[localStorage-api] не удалось прочитать цвета тегов:', error);
+      return {};
+    }
+  }
+
+  /** Записывает карту цветов тегов всех владельцев целиком. */
+  private writeTagColors(all: Record<string, Record<string, TagColor>>): void {
+    this.storage.setItem(TAG_COLORS_KEY, JSON.stringify(all));
   }
 
   private readSettings(): Settings {
@@ -399,6 +444,40 @@ export class LocalStorageApi implements TaskApi {
       return targets.length;
     },
 
+    /**
+     * Массовая архивация задач КОНКРЕТНОГО столбца (меню «⋮» столбца):
+     * неархивированные задачи владельца этого столбца, при непустом
+     * теге — только с ним (сравнение без учёта регистра). Зеркалит
+     * SQLite-репозиторий, включая проверку существования столбца.
+     */
+    archiveDoneInColumn: async (
+      columnId: string,
+      tag: string | undefined,
+      ownerId: string,
+    ): Promise<number> => {
+      const owner = assertOwnerId(ownerId);
+      this.assertColumnExists(columnId);
+      const wantedTag = typeof tag === 'string' ? tag.trim().toLowerCase() : '';
+      const tasks = this.readTasks();
+      const targets = tasks.filter(
+        (task) =>
+          !task.archived &&
+          task.ownerId === owner &&
+          task.columnId === columnId &&
+          (wantedTag === '' || task.tags.some((t) => t.toLowerCase() === wantedTag)),
+      );
+      if (targets.length === 0) return 0;
+
+      const archivedAt = new Date().toISOString();
+      const targetIds = new Set(targets.map((task) => task.id));
+      this.writeTasks(
+        tasks.map((task) =>
+          targetIds.has(task.id) ? { ...task, archived: true, archivedAt } : task,
+        ),
+      );
+      return targets.length;
+    },
+
     restore: async (id: string, ownerId: string): Promise<Task> => {
       const owner = assertOwnerId(ownerId);
       const tasks = this.readTasks();
@@ -436,6 +515,35 @@ export class LocalStorageApi implements TaskApi {
     },
   };
 
+  /** Цвета тегов: явные override'ы по владельцам (зеркалит tag_colors в SQLite). */
+  readonly tags = {
+    colors: async (ownerId: string): Promise<Record<string, TagColor>> => {
+      const owner = assertOwnerId(ownerId);
+      // Копия: потребитель не сможет мутировать внутреннее состояние адаптера
+      return { ...(this.readTagColors()[owner] ?? {}) };
+    },
+
+    setColor: async (ownerId: string, tag: string, color: TagColor): Promise<void> => {
+      const owner = assertOwnerId(ownerId);
+      if (typeof tag !== 'string' || tag.trim() === '') {
+        throw new Error('Некорректный тег');
+      }
+      if (tag.trim().length > MAX_TAG_LENGTH) {
+        throw new Error(`Тег: не больше ${MAX_TAG_LENGTH} символов`);
+      }
+      if (!(TAG_COLORS as readonly string[]).includes(color)) {
+        throw new Error('Некорректный цвет тега');
+      }
+      // РЕШЕНИЕ: строка хранится всегда (явный override), операции
+      // «сбросить цвет» в UI v1 нет — модель совпадает с SQLite-бэкендом
+      const all = this.readTagColors();
+      const ownerColors = { ...(all[owner] ?? {}) };
+      ownerColors[tag.trim()] = color;
+      all[owner] = ownerColors;
+      this.writeTagColors(all);
+    },
+  };
+
   readonly columns = {
     list: async (): Promise<BoardColumn[]> =>
       [...this.readColumns()].sort((a, b) => a.position - b.position),
@@ -470,6 +578,41 @@ export class LocalStorageApi implements TaskApi {
       next[index] = updated;
       this.writeColumns(next);
       return updated;
+    },
+
+    /** Меняет цвет существующего столбца (валидация зеркалит main-процесс). */
+    setColor: async (id: string, color: ColumnColor): Promise<BoardColumn> => {
+      // Строгая проверка (не тихая нормализация): смена цвета —
+      // адресная операция с готовым значением из UI
+      if (!(COLUMN_COLORS as readonly string[]).includes(color)) {
+        throw new Error('Некорректный цвет столбца');
+      }
+      const columns = this.readColumns();
+      const index = columns.findIndex((c) => c.id === id);
+      if (index === -1) throw new Error('Столбец не найден');
+      const updated: BoardColumn = { ...columns[index], color };
+      const next = [...columns];
+      next[index] = updated;
+      this.writeColumns(next);
+      return updated;
+    },
+
+    /** Переписывает position по порядку orderedIds (0..n-1), зеркалит SQLite-репозиторий. */
+    reorder: async (orderedIds: string[]): Promise<BoardColumn[]> => {
+      const columns = this.readColumns();
+      // Валидация зеркалит main-процесс: набор id обязан совпадать
+      assertReorderIds(orderedIds, columns);
+      const positionById = new Map<string, number>(
+        orderedIds.map((id, index) => [id, index] as [string, number]),
+      );
+      const sorted = columns
+        .map((column) => ({
+          ...column,
+          position: positionById.get(column.id) ?? column.position,
+        }))
+        .sort((a, b) => a.position - b.position);
+      this.writeColumns(sorted);
+      return sorted;
     },
 
     remove: async (id: string, moveToColumnId?: string): Promise<void> => {

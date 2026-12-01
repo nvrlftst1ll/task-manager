@@ -4,15 +4,27 @@
 // (селект из columnsStore + кнопка «Вернуть в To Do»),
 // редактирование (переход в форму), удаление (диалог подтверждения).
 // Для выполненных задач (в isDone-столбце) — кнопка «В архив».
+// Чек-боксы чек-листов в описании интерактивны: клик переключает
+// маркер [ ]/[x] в тексте описания через updateTask (чистая
+// логика — toggleCheckboxAt из src/lib/markdown.ts).
+// Чипы тегов кликабельны: открывают палитру выбора цвета тега
+// (тегиStore.setColor текущего владельца — оптимистично, чип
+// перекрашивается мгновенно; ошибка — тост и откат стора).
 // ============================================================
 import { formatDeadlineFull } from '../lib/format';
 import { useTranslation } from '../lib/i18n';
+import { toggleCheckboxAt } from '../lib/markdown';
+import { resolveTagColor } from '../lib/tags';
 import { useColumnsStore } from '../store/columnsStore';
+import { useSessionStore } from '../store/sessionStore';
+import { useTagsStore } from '../store/tagsStore';
 import { useTasksStore } from '../store/tasksStore';
 import { useUiStore } from '../store/uiStore';
 import { MarkdownView } from './Markdown';
 import { Modal } from './Modal';
+import { TagChip } from './TagChip';
 import { IconArchive, IconPencil, IconRotateCcw, IconTrash } from './icons';
+import type { TagColor } from '../types';
 
 export function TaskDetailModal() {
   const detailTaskId = useUiStore((s) => s.detailTaskId);
@@ -21,9 +33,24 @@ export function TaskDetailModal() {
   const askDelete = useUiStore((s) => s.askDelete);
   const moveTask = useTasksStore((s) => s.moveTask);
   const archiveTask = useTasksStore((s) => s.archiveTask);
+  const updateTask = useTasksStore((s) => s.updateTask);
   const columns = useColumnsStore((s) => s.columns);
   const task = useTasksStore((s) => s.tasks.find((t) => t.id === detailTaskId) ?? null);
+  // Цвета тегов текущего владельца + профиль для ownerId записи
+  const tagColors = useTagsStore((s) => s.tagColors);
+  const setTagColor = useTagsStore((s) => s.setColor);
+  const profile = useSessionStore((s) => s.profile);
   const { t, language } = useTranslation();
+
+  /**
+   * Выбор цвета тега в палитре чипа: оптимистичная запись стора
+   * (тост и откат — внутри setColor при ошибке; reject гасим —
+   * ошибка уже показана, попап закрыт).
+   */
+  const pickTagColor = (tag: string, color: TagColor) => {
+    if (!profile) return;
+    setTagColor(profile.id, tag, color).catch(() => undefined);
+  };
 
   // Быстрое действие доступно, только если дефолтный столбец To Do существует
   const canReturnToTodo =
@@ -87,9 +114,12 @@ export function TaskDetailModal() {
               <dd>
                 {task.tags.length > 0
                   ? task.tags.map((tag) => (
-                      <span key={tag} className="task-card__tag">
-                        #{tag}
-                      </span>
+                      <TagChip
+                        key={tag}
+                        tag={tag}
+                        color={resolveTagColor(tag, tagColors)}
+                        onPickColor={(color) => pickTagColor(tag, color)}
+                      />
                     ))
                   : t('detail.noTags')}
               </dd>
@@ -112,9 +142,21 @@ export function TaskDetailModal() {
           {task.description.trim() !== '' && (
             <div className="field">
               <span className="field__label">{t('detail.description')}</span>
-              {/* Разметка рендерится безопасно — без сырого HTML (см. Markdown.tsx) */}
+              {/* Разметка рендерится безопасно — без сырого HTML (см. Markdown.tsx).
+                  Чек-боксы чек-листов кликабельны: замыкание всегда свежее,
+                  т.к. модал перерисовывается при каждом обновлении задачи
+                  в сторе (селектор выше возвращает новый объект задачи).
+                  Модал не перемонтируется: описание меняется текстом,
+                  остальные поля (селект столбца и т.д.) сохраняют состояние. */}
               <div className="detail__desc">
-                <MarkdownView text={task.description} />
+                <MarkdownView
+                  text={task.description}
+                  onToggleCheckbox={(index) => {
+                    void updateTask(task.id, {
+                      description: toggleCheckboxAt(task.description, index),
+                    });
+                  }}
+                />
               </div>
             </div>
           )}

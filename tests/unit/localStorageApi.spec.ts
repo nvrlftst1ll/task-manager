@@ -275,6 +275,39 @@ describe('LocalStorageApi — столбцы', () => {
     await expect(api.columns.rename('нет-такого', 'X')).rejects.toThrow('Столбец не найден');
   });
 
+  it('reorder переписывает position (0..n-1) и возвращает столбцы по новому порядку', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+
+    const reordered = await api.columns.reorder(['done', 'todo', 'in_progress']);
+
+    expect(reordered.map((c) => c.id)).toEqual(['done', 'todo', 'in_progress']);
+    expect(reordered.map((c) => c.position)).toEqual([0, 1, 2]);
+    // порядок сохранён в хранилище — переживает «перезапуск»
+    expect((await api.columns.list()).map((c) => c.id)).toEqual(['done', 'todo', 'in_progress']);
+    // поля столбцов не потеряны
+    expect(reordered.find((c) => c.id === 'done')?.isDone).toBe(true);
+  });
+
+  it('reorder: пропуск/лишний/подмена/дубль id — ошибка, порядок не меняется', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+
+    await expect(api.columns.reorder(['todo', 'done'])).rejects.toThrow(
+      'Список столбцов для сортировки неполон',
+    );
+    await expect(api.columns.reorder(['todo', 'in_progress', 'done', 'ghost'])).rejects.toThrow(
+      'Список столбцов для сортировки неполон',
+    );
+    await expect(api.columns.reorder(['todo', 'in_progress', 'ghost'])).rejects.toThrow(
+      'Столбец не найден',
+    );
+    await expect(api.columns.reorder(['todo', 'todo', 'done'])).rejects.toThrow(
+      'Дубликат столбца в списке сортировки',
+    );
+
+    // ни одна неудачная попытка не переписала позиции
+    expect((await api.columns.list()).map((c) => c.id)).toEqual(['todo', 'in_progress', 'done']);
+  });
+
   it('remove запрещает удалять столбец Done', async () => {
     const api = new LocalStorageApi(new MemoryStorage());
     await expect(api.columns.remove('done')).rejects.toThrow('Столбец Done удалить нельзя');
@@ -456,6 +489,68 @@ describe('LocalStorageApi — архив', () => {
 
     expect(await api.tasks.archiveDone(undefined, 'local')).toBe(0);
     expect(await api.tasks.list('local')).toHaveLength(1);
+  });
+
+  it('archiveDoneInColumn архивирует выполненные только указанного столбца', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    const doneTask = await api.tasks.create({ ...validInput, columnId: 'done', tags: [] }, 'local');
+    const open = await api.tasks.create(validInput, 'local'); // в To Do
+
+    const count = await api.tasks.archiveDoneInColumn('done', undefined, 'local');
+
+    expect(count).toBe(1);
+    expect((await api.tasks.listArchived('local')).map((t) => t.id)).toEqual([doneTask.id]);
+    // задачи других столбцов не тронуты
+    expect((await api.tasks.list('local')).map((t) => t.id)).toEqual([open.id]);
+  });
+
+  it('archiveDoneInColumn с тегом фильтрует по столбцу И тегу одновременно', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await api.tasks.create(
+      { ...validInput, title: 'Релиз', columnId: 'done', tags: ['релиз'] },
+      'local',
+    );
+    await api.tasks.create(
+      { ...validInput, title: 'Быт', columnId: 'done', tags: ['дом'] },
+      'local',
+    );
+    // тот же тег, но в другом столбце — не должен попасть в скоуп
+    await api.tasks.create({ ...validInput, title: 'План релиза', tags: ['релиз'] }, 'local');
+
+    const count = await api.tasks.archiveDoneInColumn('done', 'РЕЛИЗ', 'local');
+
+    expect(count).toBe(1);
+    expect((await api.tasks.listArchived('local')).map((t) => t.title)).toEqual(['Релиз']);
+    expect((await api.tasks.list('local')).map((t) => t.title).sort()).toEqual([
+      'Быт',
+      'План релиза',
+    ]);
+  });
+
+  it('archiveDoneInColumn с пустым столбцом и пустым тегом возвращает 0', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await api.tasks.create(validInput, 'local'); // невыполненная в To Do
+
+    expect(await api.tasks.archiveDoneInColumn('done', undefined, 'local')).toBe(0);
+    expect(await api.tasks.archiveDoneInColumn('done', '   ', 'local')).toBe(0);
+    expect(await api.tasks.list('local')).toHaveLength(1);
+  });
+
+  it('archiveDoneInColumn не трогает уже архивированные задачи столбца', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    const doneTask = await api.tasks.create({ ...validInput, columnId: 'done', tags: [] }, 'local');
+    await api.tasks.archive(doneTask.id, 'local');
+
+    expect(await api.tasks.archiveDoneInColumn('done', undefined, 'local')).toBe(0);
+    expect(await api.tasks.listArchived('local')).toHaveLength(1);
+  });
+
+  it('archiveDoneInColumn несуществующего столбца — ошибка', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+
+    await expect(api.tasks.archiveDoneInColumn('ghost', undefined, 'local')).rejects.toThrow(
+      'Столбец не найден',
+    );
   });
 
   it('удаление архивной задачи вычищает её из архива', async () => {
@@ -687,6 +782,129 @@ describe('LocalStorageApi — демо-данные', () => {
     api.ensureSeed('owner-fresh');
     expect(await api.tasks.list('owner-fresh')).toHaveLength(4);
     expect(await api.tasks.list('owner-existing')).toHaveLength(1);
+  });
+});
+
+describe('LocalStorageApi — цвет столбца (columns.setColor)', () => {
+  it('меняет цвет существующего столбца и возвращает обновлённый', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    // дефолтный todo — slate
+    expect((await api.columns.list()).find((c) => c.id === 'todo')?.color).toBe('slate');
+
+    const updated = await api.columns.setColor('todo', 'teal');
+    expect(updated.id).toBe('todo');
+    expect(updated.color).toBe('teal');
+    // остальные поля не тронуты
+    expect(updated.title).toBe('To Do');
+    expect(updated.position).toBe(0);
+    // изменение записано в хранилище
+    expect((await api.columns.list()).find((c) => c.id === 'todo')?.color).toBe('teal');
+  });
+
+  it('цвет персистит между «перезапусками»', async () => {
+    const storage = new MemoryStorage();
+    const api = new LocalStorageApi(storage);
+    await api.columns.setColor('in_progress', 'rose');
+    await api.columns.setColor('done', 'slate');
+
+    const reopened = new LocalStorageApi(storage);
+    const columns = await reopened.columns.list();
+    expect(columns.find((c) => c.id === 'in_progress')?.color).toBe('rose');
+    expect(columns.find((c) => c.id === 'done')?.color).toBe('slate');
+  });
+
+  it('невалидный цвет — ошибка, цвет столбца не меняется', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await expect(api.columns.setColor('todo', 'indigo' as never)).rejects.toThrow(
+      'Некорректный цвет столбца',
+    );
+    expect((await api.columns.list()).find((c) => c.id === 'todo')?.color).toBe('slate');
+  });
+
+  it('несуществующий столбец — ошибка', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await expect(api.columns.setColor('ghost', 'teal')).rejects.toThrow('Столбец не найден');
+  });
+});
+
+describe('LocalStorageApi — цвета тегов (tags)', () => {
+  it('colors пуст для нового владельца', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    expect(await api.tags.colors('local')).toEqual({});
+  });
+
+  it('setColor сохраняет и читает обратно, переживает «перезапуск»', async () => {
+    const storage = new MemoryStorage();
+    const api = new LocalStorageApi(storage);
+    await api.tags.setColor('local', 'работа', 'amber');
+    await api.tags.setColor('local', 'дом', 'purple');
+
+    expect(await api.tags.colors('local')).toEqual({ работа: 'amber', дом: 'purple' });
+
+    // тот же storage — новый экземпляр адаптера («перезапуск»)
+    const reopened = new LocalStorageApi(storage);
+    expect(await reopened.tags.colors('local')).toEqual({ работа: 'amber', дом: 'purple' });
+  });
+
+  it('повторная запись того же тега перезаписывает цвет', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await api.tags.setColor('local', 'тег', 'rose');
+    await api.tags.setColor('local', 'тег', 'teal');
+    expect(await api.tags.colors('local')).toEqual({ тег: 'teal' });
+  });
+
+  it('тег обрезается от пробелов', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await api.tags.setColor('local', '  работа  ', 'amber');
+    expect(await api.tags.colors('local')).toEqual({ работа: 'amber' });
+  });
+
+  it('невалидный цвет — ошибка, запись не появляется', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await expect(api.tags.setColor('local', 'тег', 'blue' as never)).rejects.toThrow(
+      'Некорректный цвет тега',
+    );
+    expect(await api.tags.colors('local')).toEqual({});
+  });
+
+  it('пустой/длинный тег и некорректный владелец — ошибка', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await expect(api.tags.setColor('local', '   ', 'rose')).rejects.toThrow('Некорректный тег');
+    await expect(api.tags.setColor('local', 'x'.repeat(25), 'rose')).rejects.toThrow('не больше');
+    await expect(api.tags.setColor('', 'тег', 'rose')).rejects.toThrow('Некорректный владелец');
+    await expect(api.tags.colors('')).rejects.toThrow('Некорректный владелец');
+  });
+
+  it('изоляция владельцев: один тег — разные цвета', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await api.tags.setColor('owner-a', 'общий', 'rose');
+    await api.tags.setColor('owner-b', 'общий', 'teal');
+    // перезапись у одного не трогает другого
+    await api.tags.setColor('owner-a', 'личный', 'pink');
+
+    expect(await api.tags.colors('owner-a')).toEqual({ общий: 'rose', личный: 'pink' });
+    expect(await api.tags.colors('owner-b')).toEqual({ общий: 'teal' });
+  });
+
+  it('colors возвращает копию: мутация результата не портит хранилище', async () => {
+    const storage = new MemoryStorage();
+    const api = new LocalStorageApi(storage);
+    await api.tags.setColor('local', 'тег', 'amber');
+
+    const colors = await api.tags.colors('local');
+    colors['тег'] = 'pink';
+    expect(await api.tags.colors('local')).toEqual({ тег: 'amber' });
+  });
+
+  it('повреждённое хранилище цветов тихо санитизируется', async () => {
+    const storage = new MemoryStorage();
+    // руками «сломанные» записи: невалидный цвет и мусорная структура
+    storage.setItem(
+      'tm:tag-colors',
+      JSON.stringify({ local: { тег: 'indigo', ок: 'rose' }, 'мусор': 'не-объект' }),
+    );
+    const api = new LocalStorageApi(storage);
+    expect(await api.tags.colors('local')).toEqual({ ок: 'rose' });
   });
 });
 // ============================================================

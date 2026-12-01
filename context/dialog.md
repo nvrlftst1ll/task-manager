@@ -218,3 +218,48 @@ devlog [1.3.0]; testlog — 14 строк прогонов и итог; dialog (
 запись); readme/context актуализированы (новая ER-схема: таблица
 columns, owner_id, archived; потоки auth/archive/i18n); версия
 1.3.0; ZIP пересобран; витрина обновлена.
+
+## 2026-12-02 21:40 (Europe/Moscow)
+
+### Пользователь
+
+Добавь возможность перетаскивать столбцы, менять их местами, также
+добавь для каждого столбца меню для включения архивации. Ещё сделай
+markdown разметку в описании задач интерактивной (кликабельные
+чекбоксы и т.д.). Ещё добавь color picker для отдельных столбцов
+и тегов.
+
+### Агент
+
+Фича-пак v1.4.0 — четыре последовательных субагента (формат
+«одна задача — один субагент» сохранён):
+
+1. **feat-dnd-columns**: грип-ручка в заголовке, useSortable +
+   SortableContext (horizontal), «призрак» столбца в DragOverlay,
+   клавиатурный drag; `columns.reorder` (SQLite-транзакция,
+   валидация набора id — lib/columns.ts, localStorage-фолбэк);
+   оптимистичный стор с откатом; DnD карточек не тронут (payload
+   различается по data.type).
+2. **feat-column-menu-archive**: архивация консолидирована в меню
+   «⋮» КАЖДОГО столбца (isDone: «Все выполненные (N)» + по тегам;
+   не-done: disabled с пояснением; пустой: заглушка); отдельная
+   кнопка-архив удалена; новый `tasks.archiveDoneInColumn(columnId,
+   tag, ownerId)` скоупит операцию на столбец, старый API сохранён.
+3. **feat-markdown-interactive**: чекбоксы GFM в деталях кликабельны
+   (контролируемый input, Space); `toggleCheckboxAt`/
+   `countCheckboxes`/`checkboxProgress` (fenced-код исключён,
+   вложенные списки, `[X]`→`[ ]`); бейдж «☑ 2/5» на карточке;
+   предпросмотр формы read-only.
+4. **feat-colors**: `columns.setColor` (свотчи в «⋮», 5 цветов) +
+   цвета тегов: 8-цветная палитра без синих, таблица `tag_colors`
+   (PK owner_id+tag), дефолт по 32-бит хешу тега (lib/tags.ts),
+   TagChip-компонент (5 мест), пикер кликом по чипу в деталях,
+   localStorage `tm:tag-colors` per-owner.
+
+Прогоны после каждой задачи и сквозной финальный: typecheck 0/0,
+ESLint 0/0, unit 291/291 (10 файлов), integration 82/82, build OK,
+e2e 12/12 (Xvfb, CI-флаги — окружение идентично GitHub Actions).
+errors.md +ERR-013/014; testlog +4 строки; devlog [1.4.0];
+readme/context актуализированы (tag_colors в ER, список каналов
+с reorder/set-color/tags); версия 1.4.0; ZIP пересобран; витрина
+обновлена.
