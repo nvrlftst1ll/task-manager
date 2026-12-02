@@ -27,6 +27,25 @@
 #       * под Electron  → e2e и упаковка (electron-builder install-app-deps);
 #   - у проекта нет lockfile-кэша setup-node, поэтому node_modules
 #     кэшируется вручную по хэшу package-lock.json.
+#
+# Отказоустойчивость macOS (урок прогона #10):
+#   - «The job was not acquired by Runner of type hosted even after
+#     multiple attempts» + «capacity constraints … macOS arm64» — это
+#     инфраструктурная проблема GitHub, а не ошибка кода: Linux/Windows
+#     собираются, job отменяется до первого шага (логов нет). Что делать:
+#       1) пин macos-15 вместо macos-latest — «latest» всегда указывает
+#          на самый свежий и самый перегруженный образ; фиксированная
+#          версия ставится в очередь к менее загруженным раннерам;
+#       2) теги не отменяются конкуренцией (см. concurrency ниже) —
+#          упаковка редкая и дорогая, отменять её из-за нового push
+#          той же ветки/тега расточительно;
+#       3) если ёмкость всё же кончилась — кнопка «Re-run failed jobs»
+#          на странице прогона перезапускает ТОЛЬКО упавший job матрицы
+#          (fail-fast: false не даёт macOS уронить Linux/Windows),
+#          успешные задания и их артефакты не пересобираются;
+#   - dmg собирается сразу под две архитектуры (x64 + arm64):
+#     Intel- и Apple Silicon-Маки получают нативные сборки из одного
+#     задания — двух очередей к дефицитным macOS-раннерам не нужно.
 # ============================================================
 
 name: "Task Manager CI"
@@ -48,10 +67,14 @@ on:
         default: false
         type: boolean
 
-# Новый push в ту же ветку/PR отменяет устаревший прогон
+# Новый push в ту же ветку/PR отменяет устаревший прогон — но только
+# для веток: дешёвая проверка кода спокойно перезапускается. Сборки
+# по тегам НЕ отменяются: очередь к macOS-раннеру может длиться десятки
+# минут, и отмена упаковки из-за повторного push тега приводила к
+# «This job was cancelled» без единого шага и лога (прогон #10).
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 permissions:
   contents: read
@@ -262,8 +285,16 @@ jobs:
             artifact: release-windows
             electron_cache: ~\AppData\Local\electron\Cache
             builder_cache: ~\AppData\Local\electron-builder\Cache
-          - os: macos-latest
-            target: .dmg
+          # Пин версии вместо macos-latest: «latest» указывает на новейший
+          # образ, к которому выстраивается самая длинная очередь (уведомление
+          # GitHub: «jobs targeting macOS arm64 runners may experience longer
+          # queue times»). macos-15 — стабильный arm64-образ с меньшей
+          # конкуренцией. Одна задача строит dmg для x64 И arm64 — Electron
+          # 33 и better-sqlite3 имеют готовые артефакты для обеих архитектур,
+          # кросс-сборка не запускает чужой код (скачивание + упаковка), так
+          # что двух macOS-задач в матрице не требуется.
+          - os: macos-15
+            target: dmg (x64 + arm64)
             artifact: release-macos
             electron_cache: ~/Library/Caches/electron
             builder_cache: ~/Library/Caches/electron-builder
@@ -318,9 +349,15 @@ jobs:
         run: npm run build
 
       # Конфигурация упаковки — в package.json (секция "build"):
-      # targets nsis / dmg / AppImage, asarUnpack для user-flow.html
+      # targets nsis / dmg (x64+arm64) / AppImage, asarUnpack для
+      # user-flow.html. На macOS задача строит ДВА dmg: *-x64.dmg и
+      # *-arm64.dmg — один артефакт release-macos несёт оба файла.
       - name: Упаковка (electron-builder)
         run: npx electron-builder --publish never
+        # Дефицит раннеров GitHub («not acquired by Runner … multiple
+        # attempts») не ошибка кода: перезапустите это задание кнопкой
+        # «Re-run failed jobs» — ретри упавшей матрицы не пересобирает
+        # успешные Linux/Windows.
 
       # Только установщики и файлы автообновления: без распакованных
       # каталогов *-unpacked (сотни МБ)

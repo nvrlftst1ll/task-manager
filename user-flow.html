@@ -605,7 +605,7 @@ body {
   </span>
 </section>
 
-<!-- ==================== СХЕМА: 8 КОЛОНОК-СЦЕНАРИЕВ ==================== -->
+<!-- ==================== СХЕМА: 10 КОЛОНОК-СЦЕНАРИЕВ ==================== -->
 <main class="flow-grid">
 
   <!-- ========== 1. Запуск и онбординг ========== -->
@@ -615,8 +615,51 @@ body {
     <div class="node node--start">Запуск приложения<small class="sub">Electron: main-процесс · создание окна</small></div>
     <div class="v-arrow"></div>
 
-    <div class="node node--screen">Загрузка данных<small class="sub">SQLite: список задач + настройки</small></div>
+    <div class="node node--screen">Загрузка данных<small class="sub">SQLite: задачи + настройки + профиль</small></div>
     <div class="v-arrow"></div>
+
+    <div class="node node--screen">Экран входа<small class="sub">email + пароль · локальный профиль</small></div>
+    <div class="v-arrow"></div>
+
+    <div class="decision"><div class="decision-box"><span>Есть профиль?</span></div></div>
+
+    <div class="branches">
+      <div class="branch branch--yes">
+        <div class="corner corner--l"></div>
+        <span class="tag tag--yes">Да</span>
+        <div class="node node--action">Вход<small class="sub">проверка email и пароля</small></div>
+        <div class="drop"></div>
+      </div>
+      <div class="branch branch--no">
+        <div class="corner corner--r"></div>
+        <span class="tag tag--no">Нет</span>
+        <div class="node node--action">Регистрация<small class="sub">email · пароль · подтверждение</small></div>
+        <div class="drop"></div>
+      </div>
+    </div>
+    <div class="merge"><span class="ah"></span></div>
+
+    <div class="decision"><div class="decision-box"><span>Вход выполнен?</span></div></div>
+
+    <div class="branches">
+      <div class="branch branch--yes">
+        <div class="corner corner--l"></div>
+        <span class="tag tag--yes">Да</span>
+        <div class="node node--action">Сессия открыта<small class="sub">профиль активен</small></div>
+        <div class="drop"></div>
+      </div>
+      <div class="branch branch--no">
+        <div class="corner corner--r"></div>
+        <span class="tag tag--no">Нет</span>
+        <div class="node node--error">Ошибка входа<small class="sub">неверный пароль · email уже занят</small></div>
+        <div class="loopback">
+          <div class="v-arrow v-arrow--dashed v-arrow--up v-arrow--slim"></div>
+          <span class="loop-label">исправить поля и повторить</span>
+        </div>
+        <div class="drop"></div>
+      </div>
+    </div>
+    <div class="merge"><span class="ah"></span></div>
 
     <div class="decision"><div class="decision-box"><span>Первый запуск?</span></div></div>
 
@@ -624,7 +667,7 @@ body {
       <div class="branch branch--yes">
         <div class="corner corner--l"></div>
         <span class="tag tag--yes">Да</span>
-        <div class="node node--screen">Онбординг<small class="sub">приветствие · выбор темы · подсказки интерфейса</small></div>
+        <div class="node node--screen">Онбординг<small class="sub">персональный: приветствие · тема · подсказки</small></div>
         <div class="drop"></div>
       </div>
       <div class="branch branch--no">
@@ -636,8 +679,8 @@ body {
     </div>
     <div class="merge"><span class="ah"></span></div>
 
-    <div class="node node--hub">ГЛАВНЫЙ ЭКРАН<small class="sub">Канбан-доска: To Do · In Progress · Done</small></div>
-    <p class="flow-note">отсюда начинаются все сценарии 2–8</p>
+    <div class="node node--hub">ГЛАВНЫЙ ЭКРАН<small class="sub">Канбан-доска: настраиваемые столбцы</small></div>
+    <p class="flow-note">отсюда начинаются все сценарии 2–10</p>
   </section>
 
   <!-- ========== 2. Создание задачи ========== -->
@@ -649,7 +692,13 @@ body {
       <div class="v-arrow v-arrow--dashed v-arrow--slim"></div>
     </div>
 
-    <div class="node node--screen">Форма задачи<small class="sub">название · описание · дедлайн · приоритет · теги</small></div>
+    <div class="node node--screen">Форма задачи<small class="sub">название · столбец · дедлайн · приоритет</small></div>
+    <div class="v-arrow"></div>
+
+    <div class="node node--action">Описание Markdown<small class="sub">редактор | предпросмотр · чек-листы</small></div>
+    <div class="v-arrow"></div>
+
+    <div class="node node--action">Теги<small class="sub">до 10 · палитра 8 цветов + HEX/RGB</small></div>
     <div class="v-arrow"></div>
 
     <div class="decision"><div class="decision-box"><span>Валидация пройдена?</span></div></div>
@@ -660,7 +709,7 @@ body {
         <span class="tag tag--yes">Да</span>
         <div class="node node--screen">Сохранение задачи<small class="sub">IPC-мост · main-процесс · SQLite</small></div>
         <div class="v-arrow v-arrow--slim"></div>
-        <div class="node node--action">Карточка в колонке To Do<small class="sub">доска обновляется сразу</small></div>
+        <div class="node node--action">Карточка в выбранном столбце<small class="sub">доска обновляется сразу</small></div>
         <div class="exit">
           <div class="v-arrow v-arrow--dashed v-arrow--slim"></div>
           <span class="hub-chip">возврат на Главный экран</span>
@@ -687,11 +736,14 @@ body {
       <div class="v-arrow v-arrow--dashed v-arrow--slim"></div>
     </div>
 
-    <div class="node node--screen">Детали задачи<small class="sub">просмотр всех полей и статуса</small></div>
+    <div class="node node--screen">Детали задачи<small class="sub">все поля · Markdown-описание</small></div>
     <div class="mini-note">Esc — закрыть без изменений</div>
     <div class="v-arrow"></div>
 
-    <div class="node node--action">Изменение полей<small class="sub">название · описание · дедлайн · приоритет · теги</small></div>
+    <div class="node node--action">Чек-листы в деталях<small class="sub">клик переключает пункт · сохранение сразу</small></div>
+    <div class="v-arrow"></div>
+
+    <div class="node node--action">Изменение полей<small class="sub">название · столбец · дедлайн · приоритет · теги</small></div>
     <div class="v-arrow"></div>
 
     <div class="decision"><div class="decision-box"><span>Валидация пройдена?</span></div></div>
@@ -720,55 +772,61 @@ body {
     </div>
   </section>
 
-  <!-- ========== 4. Изменение статуса ========== -->
-  <section class="flow-column" aria-label="Сценарий 4: изменение статуса задачи">
-    <div class="col-head"><span class="col-num">4</span><h2>Изменение статуса</h2></div>
+  <!-- ========== 4. Перемещение задач ========== -->
+  <section class="flow-column" aria-label="Сценарий 4: перемещение задач">
+    <div class="col-head"><span class="col-num">4</span><h2>Перемещение задач</h2></div>
 
     <div class="entry">
-      <span class="hub-chip">из Главного экрана · drag &amp; drop карточки или кнопки статуса</span>
+      <span class="hub-chip">из Главного экрана · drag &amp; drop карточки и столбцов, колесо мыши или окно деталей</span>
       <div class="v-arrow v-arrow--dashed v-arrow--slim"></div>
     </div>
 
-    <div class="node node--action">Задача в статусе «To Do»</div>
+    <div class="node node--action">Перемещение карточки<small class="sub">drag &amp; drop: мышь и клавиатура</small></div>
     <div class="v-arrow"></div>
 
-    <div class="decision"><div class="decision-box"><span>Работа начата?</span></div></div>
+    <div class="decision"><div class="decision-box"><span>Опущена в другой столбец?</span></div></div>
 
     <div class="branches">
       <div class="branch branch--yes">
         <div class="corner corner--l"></div>
         <span class="tag tag--yes">Да</span>
-        <div class="node node--screen">Перенос в «In Progress»<small class="sub">dnd-kit · dragEnd</small></div>
+        <div class="node node--screen">Перенос в столбец назначения<small class="sub">dnd-kit · dragEnd · SQLite</small></div>
         <div class="drop"></div>
       </div>
       <div class="branch branch--no">
         <div class="corner corner--r"></div>
         <span class="tag tag--no">Нет</span>
-        <div class="node node--alt">Остаётся в «To Do»</div>
+        <div class="node node--alt">Остаётся в своём столбце</div>
         <div class="drop"></div>
       </div>
     </div>
     <div class="merge"><span class="ah"></span></div>
 
-    <div class="decision"><div class="decision-box"><span>Работа завершена?</span></div></div>
+    <div class="decision"><div class="decision-box"><span>Столбец перетащили?</span></div></div>
 
     <div class="branches">
       <div class="branch branch--yes">
         <div class="corner corner--l"></div>
         <span class="tag tag--yes">Да</span>
-        <div class="node node--screen">Перенос в «Done»<small class="sub">задача закрыта</small></div>
+        <div class="node node--screen">Порядок столбцов сохранён<small class="sub">грип-ручка · позиция в SQLite</small></div>
         <div class="drop"></div>
       </div>
       <div class="branch branch--no">
         <div class="corner corner--r"></div>
         <span class="tag tag--no">Нет</span>
-        <div class="node node--alt">Остаётся в «In Progress»</div>
+        <div class="node node--alt">Порядок не меняется</div>
         <div class="drop"></div>
       </div>
     </div>
     <div class="merge"><span class="ah"></span></div>
 
-    <div class="node node--action">Сохранение статуса<small class="sub">IPC · SQLite · счётчики колонок</small></div>
+    <div class="node node--action">Прокрутка доски колесом мыши<small class="sub">горизонтальная прокрутка столбцов</small></div>
+    <div class="v-arrow"></div>
+
+    <div class="node node--action">Смена столбца из окна деталей<small class="sub">селектор столбца · сохранение</small></div>
+    <div class="v-arrow"></div>
+
+    <div class="node node--action">Сохранение раскладки<small class="sub">IPC · SQLite · счётчики столбцов</small></div>
     <div class="v-arrow"></div>
 
     <div class="decision"><div class="decision-box"><span>Дедлайн близко?</span></div></div>
@@ -842,7 +900,7 @@ body {
       <div class="v-arrow v-arrow--dashed v-arrow--slim"></div>
     </div>
 
-    <div class="node node--screen">Панель поиска<small class="sub">текст · статус · приоритет · теги · дата</small></div>
+    <div class="node node--screen">Панель поиска<small class="sub">текст · столбец · приоритет · теги · дата</small></div>
     <div class="v-arrow"></div>
 
     <div class="decision"><div class="decision-box"><span>Есть совпадения?</span></div></div>
@@ -892,23 +950,29 @@ body {
     <div class="col-head"><span class="col-num">7</span><h2>Настройки</h2></div>
 
     <div class="entry">
-      <span class="hub-chip">из Главного экрана · Ctrl+, или меню Edit → Settings</span>
+      <span class="hub-chip">из Главного экрана · шестерёнка в title bar или Ctrl+,</span>
       <div class="v-arrow v-arrow--dashed v-arrow--slim"></div>
     </div>
 
-    <div class="node node--screen">Экран настроек<small class="sub">Тема · Уведомления · Горячие клавиши</small></div>
+    <div class="node node--screen">Модал настроек<small class="sub">поверх доски · закрывается по Esc</small></div>
     <div class="v-arrow"></div>
 
-    <div class="node node--action">Тема оформления<small class="sub">светлая / тёмная / системная · применяется мгновенно</small></div>
+    <div class="node node--action">Тема и язык<small class="sub">светлая / тёмная / системная · Русский / English</small></div>
+    <div class="v-arrow"></div>
+
+    <div class="node node--action">Цветовой профиль<small class="sub">Графит (светлый) · Лес (тёмный) · Океан (тёмный) · применяется сразу</small></div>
     <div class="v-arrow"></div>
 
     <div class="node node--action">Уведомления дедлайнов<small class="sub">вкл/выкл · порог 1–24 часа</small></div>
     <div class="v-arrow"></div>
 
-    <div class="node node--action">Горячие клавиши<small class="sub">Ctrl+N · Ctrl+F · Ctrl+,</small></div>
+    <div class="node node--action">Экспорт данных<small class="sub">выгрузка всех задач в JSON</small></div>
     <div class="v-arrow"></div>
 
-    <div class="node node--screen">Сохранение настроек<small class="sub">SQLite · применяются сразу</small></div>
+    <div class="node node--error">Удалить все задачи профиля<small class="sub">красная зона · подтверждение действия</small></div>
+    <div class="v-arrow"></div>
+
+    <div class="node node--screen">Настройки применены<small class="sub">SQLite · мгновенно</small></div>
 
     <div class="exit">
       <div class="v-arrow v-arrow--dashed v-arrow--slim"></div>
@@ -949,6 +1013,84 @@ body {
     <div class="node node--final">ПРИЛОЖЕНИЕ ЗАКРЫТО<small class="sub">данные готовы к следующему запуску</small></div>
   </section>
 
+  <!-- ========== 9. Полноэкранный режим ========== -->
+  <section class="flow-column" aria-label="Сценарий 9: полноэкранный режим">
+    <div class="col-head"><span class="col-num">9</span><h2>Полноэкранный режим</h2></div>
+
+    <div class="entry">
+      <span class="hub-chip">из Главного экрана · F11 или меню «Вид → Во весь экран»</span>
+      <div class="v-arrow v-arrow--dashed v-arrow--slim"></div>
+    </div>
+
+    <div class="node node--screen">Полноэкранный режим<small class="sub">шапка скрыта · доска занимает весь экран</small></div>
+    <div class="v-arrow"></div>
+
+    <div class="node node--action">Подсказка выхода<small class="sub">тост «F11 для выхода» · кнопка выхода в правом верхнем углу</small></div>
+    <div class="v-arrow"></div>
+
+    <div class="decision"><div class="decision-box"><span>Выход из полноэкранного?</span></div></div>
+
+    <div class="branches">
+      <div class="branch branch--yes">
+        <div class="corner corner--l"></div>
+        <span class="tag tag--yes">Да</span>
+        <div class="node node--action">Возврат в окно<small class="sub">F11 или кнопка выхода · шапка восстановлена</small></div>
+        <div class="drop"></div>
+      </div>
+      <div class="branch branch--no">
+        <div class="corner corner--r"></div>
+        <span class="tag tag--no">Нет</span>
+        <div class="node node--alt">Доска остаётся во весь экран</div>
+        <div class="drop"></div>
+      </div>
+    </div>
+    <div class="merge"><span class="ah"></span></div>
+
+    <div class="exit">
+      <div class="v-arrow v-arrow--dashed v-arrow--slim"></div>
+      <span class="hub-chip">возврат на Главный экран</span>
+    </div>
+  </section>
+
+  <!-- ========== 10. Архив выполненных ========== -->
+  <section class="flow-column" aria-label="Сценарий 10: архив выполненных задач">
+    <div class="col-head"><span class="col-num">10</span><h2>Архив выполненных</h2></div>
+
+    <div class="entry">
+      <span class="hub-chip">из Главного экрана · меню «⋮» столбца → «Архивировать выполненные»</span>
+      <div class="v-arrow v-arrow--dashed v-arrow--slim"></div>
+    </div>
+
+    <div class="node node--action">Архивирование выполненных<small class="sub">все задачи столбца или по тегу</small></div>
+    <div class="v-arrow"></div>
+
+    <div class="node node--screen">Окно архива<small class="sub">группировка по тегам · поиск по архиву</small></div>
+    <div class="v-arrow"></div>
+
+    <div class="decision"><div class="decision-box"><span>Возвратить задачу?</span></div></div>
+
+    <div class="branches">
+      <div class="branch branch--yes">
+        <div class="corner corner--l"></div>
+        <span class="tag tag--yes">Да</span>
+        <div class="node node--action">Возврат на доску<small class="sub">задача возвращается в столбец</small></div>
+        <div class="drop"></div>
+      </div>
+      <div class="branch branch--no">
+        <div class="corner corner--r"></div>
+        <span class="tag tag--no">Нет</span>
+        <div class="node node--screen">Удаление навсегда<small class="sub">задача стирается из архива</small></div>
+        <div class="drop"></div>
+      </div>
+    </div>
+    <div class="merge"><span class="ah"></span></div>
+
+    <div class="exit">
+      <div class="v-arrow v-arrow--dashed v-arrow--slim"></div>
+      <span class="hub-chip">возврат на Главный экран</span>
+    </div>
+  </section>
+
 </main>
 
 <!-- ==================== ПОДВАЛ ==================== -->
@@ -986,53 +1128,75 @@ body {
 
      КОЛОНКА 1. ЗАПУСК И ОНБОРДИНГ
      1) СТАРТ: «Запуск приложения» — Electron создаёт main-процесс и окно.
-     2) Экран: «Загрузка данных» — из SQLite читаются список задач и настройки.
-     3) РЕШЕНИЕ: «Первый запуск?»
-        - ДА → Экран «Онбординг»: приветствие, выбор темы, подсказки
-          по интерфейсу. После завершения поток сливается с нижним узлом.
-        - НЕТ → Действие «Пропуск онбординга»: пользователь сразу попадает
-          к сохранённым задачам. Поток сливается с нижним узлом.
-     4) ГЛАВНЫЙ ЭКРАН — канбан-доска с колонками To Do, In Progress, Done.
-        Это центральный узел: из него начинаются сценарии 2–8.
+     2) Экран: «Загрузка данных» — из SQLite читаются задачи, настройки
+        и локальный профиль пользователя.
+     3) Экран «Экран входа»: поля email и пароль (локальный вход).
+     4) РЕШЕНИЕ: «Есть профиль?»
+        - ДА → Действие «Вход»: проверка email и пароля.
+        - НЕТ → Действие «Регистрация»: email, пароль и подтверждение
+          пароля. Ветви сливаются.
+     5) РЕШЕНИЕ: «Вход выполнен?»
+        - ДА → Действие «Сессия открыта»: профиль активен.
+        - НЕТ → Ошибка «Ошибка входа»: неверный пароль либо email уже
+          занят; обратная петля — исправить поля и повторить.
+        Ветви сливаются.
+     6) РЕШЕНИЕ: «Первый запуск?»
+        - ДА → Экран «Онбординг»: персональный — приветствие, выбор
+          темы, подсказки интерфейса.
+        - НЕТ → Действие «Пропуск онбординга»: сразу к сохранённым задачам.
+        Ветви сливаются.
+     7) ГЛАВНЫЙ ЭКРАН — канбан-доска с настраиваемыми столбцами.
+        Это центральный узел: из него начинаются сценарии 2–10.
 
      КОЛОНКА 2. СОЗДАНИЕ ЗАДАЧИ
      1) ВХОД: из Главного экрана по Ctrl+N или кнопке «+ Новая задача».
-     2) Экран «Форма задачи»: поля название, описание, дедлайн, приоритет
-        (low / medium / high), теги.
-     3) РЕШЕНИЕ: «Валидация пройдена?»
+     2) Экран «Форма задачи»: поля название, выбор столбца, дедлайн,
+        приоритет (low / medium / high).
+     3) Действие «Описание Markdown»: редактор и предпросмотр,
+        поддержка чек-листов.
+     4) Действие «Теги»: до 10 тегов; цвет задаётся палитрой из 8
+        цветов и color picker'ом с полями HEX/RGB.
+     5) РЕШЕНИЕ: «Валидация пройдена?»
         - ДА → Экран «Сохранение задачи» (через IPC-мост в main-процесс
-          и SQLite), затем действие «Карточка в колонке To Do», затем
-          возврат на Главный экран.
+          и SQLite), затем действие «Карточка в выбранном столбце»,
+          затем возврат на Главный экран.
         - НЕТ → Ошибка валидации: пустое название или дедлайн в прошлом.
           Обратная петля: исправить поля и отправить форму снова.
 
      КОЛОНКА 3. РЕДАКТИРОВАНИЕ ЗАДАЧИ
      1) ВХОД: из Главного экрана по клику на карточку задачи.
-     2) Экран «Детали задачи»: просмотр всех полей и статуса.
+     2) Экран «Детали задачи»: все поля и Markdown-описание.
         Примечание: Esc закрывает окно без изменений.
-     3) Действие «Изменение полей»: название, описание, дедлайн,
+     3) Действие «Чек-листы в деталях»: клик по пункту переключает его
+        состояние, изменение сохраняется сразу.
+     4) Действие «Изменение полей»: название, столбец, дедлайн,
         приоритет, теги.
-     4) РЕШЕНИЕ: «Валидация пройдена?»
+     5) РЕШЕНИЕ: «Валидация пройдена?»
         - ДА → Экран «Обновление в БД», затем действие «Карточка
           обновлена», затем возврат на Главный экран.
         - НЕТ → Ошибка «Изменения отклонены» с подсветкой некорректных
           полей; обратная петля — исправить и сохранить снова.
 
-     КОЛОНКА 4. ИЗМЕНЕНИЕ СТАТУСА
-     1) ВХОД: из Главного экрана перетаскиванием карточки (drag & drop)
-        или кнопками смены статуса.
-     2) Действие: задача находится в статусе «To Do».
-     3) РЕШЕНИЕ: «Работа начата?»
-        - ДА → Экран «Перенос в In Progress» (событие dragEnd в dnd-kit).
-        - НЕТ → Нейтральный исход: остаётся в «To Do».
+     КОЛОНКА 4. ПЕРЕМЕЩЕНИЕ ЗАДАЧ
+     1) ВХОД: из Главного экрана — drag & drop карточки или столбца,
+        колесо мыши или окно деталей.
+     2) Действие «Перемещение карточки»: drag & drop мышью и с клавиатуры.
+     3) РЕШЕНИЕ: «Опущена в другой столбец?»
+        - ДА → Экран «Перенос в столбец назначения» (событие dragEnd
+          в dnd-kit, запись в SQLite).
+        - НЕТ → Нейтральный исход: остаётся в своём столбце.
         Ветви сливаются.
-     4) РЕШЕНИЕ: «Работа завершена?»
-        - ДА → Экран «Перенос в Done» — задача закрыта.
-        - НЕТ → Нейтральный исход: остаётся в «In Progress».
+     4) РЕШЕНИЕ: «Столбец перетащили?»
+        - ДА → Экран «Порядок столбцов сохранён»: перетаскивание за
+          грип-ручку, позиция записывается в SQLite.
+        - НЕТ → Нейтральный исход: порядок не меняется.
         Ветви сливаются.
-     5) Действие «Сохранение статуса»: запись в SQLite, обновление
-        счётчиков колонок.
-     6) РЕШЕНИЕ: «Дедлайн близко?»
+     5) Действие «Прокрутка доски колесом мыши»: горизонтальная
+        прокрутка столбцов.
+     6) Действие «Смена столбца из окна деталей»: селектор столбца
+        в окне деталей, сохранение.
+     7) Экран «Сохранение раскладки»: IPC, SQLite, счётчики столбцов.
+     8) РЕШЕНИЕ: «Дедлайн близко?»
         - ДА → Действие «Системное уведомление» (Electron Notification,
           порог задаётся в настройках).
         - НЕТ → Нейтральный исход: уведомление не требуется.
@@ -1050,7 +1214,7 @@ body {
 
      КОЛОНКА 6. ПОИСК И ФИЛЬТРАЦИЯ
      1) ВХОД: из Главного экрана по Ctrl+F или клику в поле поиска.
-     2) Экран «Панель поиска»: текстовый запрос, фильтры по статусу,
+     2) Экран «Панель поиска»: текстовый запрос, фильтры по столбцу,
         приоритету, тегам и дате.
      3) РЕШЕНИЕ: «Есть совпадения?»
         - ДА → Действие «Отфильтрованная доска»: фильтрация в реальном
@@ -1063,15 +1227,19 @@ body {
         Ветви сливаются; возврат на Главный экран.
 
      КОЛОНКА 7. НАСТРОЙКИ
-     1) ВХОД: из Главного экрана по Ctrl+, или через меню Edit → Settings.
-     2) Экран «Настройки» с разделами: Тема, Уведомления, Горячие клавиши.
-     3) Действие «Тема оформления»: светлая / тёмная / системная,
-        применяется мгновенно.
+     1) ВХОД: из Главного экрана — шестерёнка в title bar или Ctrl+,.
+        Открывается модальное окно поверх доски, закрывается по Esc.
+     2) Действие «Тема и язык»: светлая / тёмная / системная тема;
+        язык Русский или English.
+     3) Действие «Цветовой профиль»: три карточки — Графит (светлый),
+        Лес (тёмный), Океан (тёмный); применяется сразу.
      4) Действие «Уведомления дедлайнов»: включение/выключение,
         порог от 1 до 24 часов.
-     5) Действие «Горячие клавиши»: Ctrl+N, Ctrl+F, Ctrl+,.
-     6) Экран «Сохранение настроек» в SQLite; изменения применяются
-        сразу. Возврат на Главный экран.
+     5) Действие «Экспорт данных»: выгрузка всех задач в JSON.
+     6) Красный узел «Удалить все задачи профиля»: красная зона,
+        удаление всех задач профиля с подтверждением действия.
+     7) Экран «Настройки применены»: запись в SQLite, применение
+        мгновенное. Возврат на Главный экран.
 
      КОЛОНКА 8. ВЫХОД ИЗ ПРИЛОЖЕНИЯ
      1) ВХОД: меню File → Quit или кнопка закрытия окна.
@@ -1081,6 +1249,31 @@ body {
         Ветви сливаются.
      3) Действие «Закрытие окна и процессов»: renderer → main → app.quit().
      4) ФИНАЛ: «ПРИЛОЖЕНИЕ ЗАКРЫТО» — данные готовы к следующему запуску.
+
+     КОЛОНКА 9. ПОЛНОЭКРАННЫЙ РЕЖИМ
+     1) ВХОД: из Главного экрана — клавиша F11 или меню
+        «Вид → Во весь экран».
+     2) Экран «Полноэкранный режим»: шапка скрыта, доска занимает
+        весь экран.
+     3) Действие «Подсказка выхода»: тост «F11 для выхода» и кнопка
+        выхода в правом верхнем углу.
+     4) РЕШЕНИЕ: «Выход из полноэкранного?»
+        - ДА → Действие «Возврат в окно»: повторный F11 или кнопка
+          выхода, шапка восстановлена.
+        - НЕТ → Нейтральный исход: доска остаётся во весь экран.
+        Ветви сливаются; возврат на Главный экран.
+
+     КОЛОНКА 10. АРХИВ ВЫПОЛНЕННЫХ
+     1) ВХОД: из Главного экрана — меню «⋮» столбца, команда
+        «Архивировать выполненные».
+     2) Действие «Архивирование выполненных»: все задачи столбца
+        или только по тегу.
+     3) Экран «Окно архива»: группировка по тегам, поиск по архиву.
+     4) РЕШЕНИЕ: «Возвратить задачу?»
+        - ДА → Действие «Возврат на доску»: задача возвращается
+          в свой столбец.
+        - НЕТ → Экран «Удаление навсегда»: задача стирается из архива.
+        Ветви сливаются; возврат на Главный экран.
      ================================================================ -->
 </body>
 </html>

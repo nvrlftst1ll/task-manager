@@ -8,10 +8,10 @@
 // Покрытие: запуск, авторизация, онбординг, создание задачи, FAB,
 // поиск, создание столбца, цвета (тег из палитры в деталях +
 // столбец из меню «⋮»), настройки (шестерёнка + смена темы),
-// полноэкранный режим (F11), выход из профиля. Drag & drop
-// проверяется вручную (см. readme, раздел «Тесты»). Локально этот
-// файл НЕ запускается — держим код логически корректным под
-// текущую структуру доски.
+// полноэкранный режим (F11), прокрутка столбцов колесом мыши,
+// выход из профиля. Drag & drop проверяется вручную (см. readme,
+// раздел «Тесты»). Локально этот файл НЕ запускается — держим код
+// логически корректным под текущую структуру доски.
 // ============================================================
 import { test, expect } from '@playwright/test';
 import { _electron as electron } from 'playwright';
@@ -455,6 +455,63 @@ test('полноэкранный режим: F11 скрывает шапку, к
     )
     .toBe(false);
   await expect(window.locator('.titlebar')).toBeVisible();
+
+  await app.close();
+});
+
+test('колесо мыши прокручивает столбцы доски по горизонтали', async () => {
+  const app = await launchApp();
+  const window = await app.firstWindow();
+  await window.waitForLoadState('domcontentloaded');
+  await signInAndOnboard(window);
+
+  // Дефолтных трёх столбцов мало для переполнения: создаём ещё три,
+  // чтобы суммарная минимальная ширина (6 × 250px + зазоры) превысила
+  // ширину окна и у .board появился настоящий горизонтальный скролл.
+  // Считаем столбцы ДО создания: при восстановленной сессии профиль
+  // мог накопить столбцы прошлого прогона — тест остаётся идемпотентным
+  const columnsBefore = await window.locator('.board-col').count();
+  for (let i = 0; i < 3; i += 1) {
+    await window.locator('.board-add').click();
+    await window.getByPlaceholder('Например: Ревью').fill(`E2E-скролл-${Date.now()}-${i}`);
+    await window.getByRole('button', { name: 'Создать', exact: true }).click();
+    await expect(window.locator('.board-col')).toHaveCount(columnsBefore + i + 1, {
+      timeout: 5000,
+    });
+  }
+
+  // У доски есть переполнение по горизонтали — иначе колесу некуда ехать
+  const board = window.locator('.board');
+  const boardBox = await board.boundingBox();
+  if (!boardBox) throw new Error('Доска не отрендерилась');
+  const overflow = await board.evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(overflow).toBeGreaterThan(0);
+
+  // Клик по .board-add автоскроллит доску вправо (плитка уезжает за
+  // край по мере роста числа столбцов) — возвращаем доску к левому
+  // краю, чтобы стартовая позиция была детерминированной
+  await board.evaluate((el) => {
+    el.scrollLeft = 0;
+  });
+
+  // Курсор над заголовком первого столбца (вне .board-col__list):
+  // вертикального потребителя нет — колесо обязано уйти в доску.
+  // mouse.wheel диспатчит настоящее событие через CDP — слушатель
+  // в KanbanBoard получает его и перенаправляет дельту в scrollLeft
+  await window.mouse.move(boardBox.x + 120, boardBox.y + 16);
+  await window.mouse.wheel(0, 600);
+  await expect
+    .poll(() => board.evaluate((el) => el.scrollLeft))
+    .toBeGreaterThan(0);
+
+  // Обратное направление откатывает доску влево. Точное значение
+  // зависит от clamp у правого края (дельта могла упереться в max),
+  // поэтому сравниваем со значением ДО отката, а не с нулём
+  const scrolled = await board.evaluate((el) => el.scrollLeft);
+  await window.mouse.wheel(0, -600);
+  await expect
+    .poll(() => board.evaluate((el) => el.scrollLeft))
+    .toBeLessThan(scrolled);
 
   await app.close();
 });

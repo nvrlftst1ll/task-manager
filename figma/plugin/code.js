@@ -1,10 +1,11 @@
 /* ============================================================
  * Task Manager — Design Generator (плагин для Figma)
  * ============================================================
- * Рисует дизайн менеджера задач из проекта task-manager:
- * канбан-доску в светлой и тёмной темах, модальные окна,
- * настройки, онбординг и UI-кит. Палитры и размеры — 1:1 из
- * src/styles/global.css.
+ * Рисует дизайн менеджера задач из проекта task-manager (v1.6.0):
+ * канбан-доску в базовых темах и трёх цветовых профилях
+ * (графит/лес/океан), модальные окна (в т.ч. Color Picker),
+ * настройки (язык + цветовой профиль), онбординг, полноэкранный
+ * режим и UI-кит. Палитры и размеры — 1:1 из src/styles/global.css.
  *
  * КАК ЗАПУСТИТЬ (один раз, ~2 минуты):
  *   1. Откройте Figma Desktop (или figma.com в браузере).
@@ -15,7 +16,7 @@
  *      (важно: именно папку с этим файлом и manifest.json).
  *   4. Правый клик по холсту → Plugins → Development →
  *      «Task Manager — Design Generator».
- *   5. Готово: появится страница «Task Manager — UI Kit» с 7 экранами.
+ *   5. Готово: появится страница «Task Manager — UI Kit» с 12 экранами.
  *
  * Плагин работает только с открытым файлом (API Figma не позволяет
  * создавать файлы извне). Ничего не отправляет в сеть.
@@ -39,6 +40,8 @@ const LIGHT = {
   shadow: { r: 15 / 255, g: 23 / 255, b: 42 / 255, a: 0.08 },
   shadowLg: { r: 15 / 255, g: 23 / 255, b: 42 / 255, a: 0.14 },
   overlay: { r: 15 / 255, g: 23 / 255, b: 42 / 255, a: 0.45 },
+  tags: null,                     // подставляется ниже (TAGS_LIGHT)
+  col: null,                      // подставляется ниже (COL_LIGHT)
 };
 
 const DARK = {
@@ -54,9 +57,141 @@ const DARK = {
   shadow: { r: 0, g: 0, b: 0, a: 0.4 },
   shadowLg: { r: 0, g: 0, b: 0, a: 0.55 },
   overlay: { r: 2 / 255, g: 6 / 255, b: 23 / 255, a: 0.65 },
+  tags: null,                     // подставляется ниже (TAGS_DARK)
+  col: null,                      // подставляется ниже (COL_DARK)
 };
 
-// Цвета статусов (board-col__dot--*)
+// ------------------------------------------------------------
+// Цветовые профили v1.6.0 — 1:1 из блоков [data-profile]
+// в src/styles/global.css. Палитры-примитивы Color Hunt;
+// производные через color-mix пересчитаны в конкретные hex
+// (смешивание с фоном профиля). Семантика warn/danger/теней
+// наследуется от базовой темы профиля (graphite → light,
+// forest/ocean → dark) — как в приложении.
+// ------------------------------------------------------------
+const GRAPHITE = {
+  // светлый монохром: #f7f7f7 / #eeeeee / #393e46 / #929aab
+  bg: '#f7f7f7', bgDeep: '#ececec', panel: '#fdfdfd', panelAlt: '#eeeeee',
+  border: '#dddfe3', borderStrong: '#bfc4cd',       // --g-muted 26%/55% поверх фона
+  text: '#393e46', textMuted: '#929aab',
+  accent: '#393e46', accentStrong: '#2e3239', accentSoft: '#e1e3e6',  // muted 22% поверх фона
+  warn: '#d97706', warnSoft: '#fef3c7',             // унаследовано от light
+  danger: '#dc2626', dangerStrong: '#b91c1c', dangerSoft: '#fee2e2',
+  titlebar: '#fcfcfc',                              // белый 60% + фон
+  onAccent: '#ffffff',                              // .btn--primary на светлом — белый текст
+  chipLowBg: '#ececec',
+  statusTodo: '#64748b',                            // --col-slate светлой темы
+  shadow: { r: 15 / 255, g: 23 / 255, b: 42 / 255, a: 0.08 },
+  shadowLg: { r: 15 / 255, g: 23 / 255, b: 42 / 255, a: 0.14 },
+  overlay: { r: 57 / 255, g: 62 / 255, b: 70 / 255, a: 0.45 },
+  tags: null, col: null,                           // подставляются ниже
+};
+
+const FOREST = {
+  // тёмный оливковый: #181c14 / #3c3d37 / #697565 / #ecdfcc
+  bg: '#181c14', bgDeep: '#131610', panel: '#3c3d37', panelAlt: '#2c2e27',
+  border: '#36372e', borderStrong: '#495145',       // крем 14% / muted 60% поверх фона
+  text: '#ecdfcc', textMuted: '#697565',
+  accent: '#ecdfcc', accentStrong: '#efe5d5', accentSoft: '#3e3f35',  // крем 18% поверх фона
+  warn: '#f59e0b', warnSoft: '#451a03',             // унаследовано от dark
+  danger: '#f87171', dangerStrong: '#ef4444', dangerSoft: '#450a0a',
+  titlebar: '#31332d',                              // панель 70% + фон
+  onAccent: '#181c14',                              // [data-profile=forest] .btn--primary
+  chipLowBg: '#131610',
+  statusTodo: '#94a3b8',                            // --col-slate тёмной темы
+  shadow: { r: 0, g: 0, b: 0, a: 0.4 },
+  shadowLg: { r: 0, g: 0, b: 0, a: 0.55 },
+  overlay: { r: 10 / 255, g: 12 / 255, b: 8 / 255, a: 0.55 },
+  tags: null, col: null,                           // подставляются ниже
+};
+
+const OCEAN = {
+  // тёмный сине-стальной: #27374d / #526d82 / #9db2bf / #dde6ed
+  bg: '#27374d', bgDeep: '#202d3f', panel: '#526d82', panelAlt: '#3f556a',
+  border: '#445367', borderStrong: '#6e8191',       // светлый 16% / muted 60% поверх фона
+  text: '#dde6ed', textMuted: '#9db2bf',
+  accent: '#dde6ed', accentStrong: '#e2eaf0', accentSoft: '#48576a',  // светлый 18% поверх фона
+  warn: '#f59e0b', warnSoft: '#451a03',             // унаследовано от dark
+  danger: '#f87171', dangerStrong: '#ef4444', dangerSoft: '#450a0a',
+  titlebar: '#455d72',                              // панель 70% + фон
+  onAccent: '#27374d',                              // [data-profile=ocean] .btn--primary
+  chipLowBg: '#202d3f',
+  statusTodo: '#94a3b8',                            // --col-slate тёмной темы
+  shadow: { r: 0, g: 0, b: 0, a: 0.4 },
+  shadowLg: { r: 0, g: 0, b: 0, a: 0.55 },
+  overlay: { r: 15 / 255, g: 23 / 255, b: 42 / 255, a: 0.55 },
+  tags: null, col: null,                           // подставляются ниже
+};
+
+// ------------------------------------------------------------
+// Палитра тегов — 1:1 из --tag-* в global.css. Триплет каждого
+// цвета: подложка bg / текст fg / точка dot. Профили наследуют
+// палитру своей базовой темы (graphite → светлую, forest/ocean
+// → тёмную), как в приложении.
+// ------------------------------------------------------------
+const TAGS_LIGHT = {
+  emerald: { bg: '#d1fae5', fg: '#047857', dot: '#059669' },
+  amber:   { bg: '#fef3c7', fg: '#b45309', dot: '#d97706' },
+  rose:    { bg: '#ffe4e6', fg: '#be123c', dot: '#e11d48' },
+  teal:    { bg: '#ccfbf1', fg: '#0f766e', dot: '#0d9488' },
+  slate:   { bg: '#e2e8f0', fg: '#475569', dot: '#64748b' },
+  orange:  { bg: '#ffedd5', fg: '#c2410c', dot: '#ea580c' },
+  purple:  { bg: '#ede9fe', fg: '#6d28d9', dot: '#7c3aed' },
+  pink:    { bg: '#fce7f3', fg: '#be185d', dot: '#db2777' },
+};
+const TAGS_DARK = {
+  emerald: { bg: '#064e3b', fg: '#34d399', dot: '#10b981' },
+  amber:   { bg: '#451a03', fg: '#fbbf24', dot: '#f59e0b' },
+  rose:    { bg: '#4c0519', fg: '#fb7185', dot: '#f43f5e' },
+  teal:    { bg: '#042f2e', fg: '#2dd4bf', dot: '#14b8a6' },
+  slate:   { bg: '#1e293b', fg: '#cbd5e1', dot: '#94a3b8' },
+  orange:  { bg: '#431407', fg: '#fb923c', dot: '#f97316' },
+  purple:  { bg: '#2e1065', fg: '#c4b5fd', dot: '#a78bfa' },
+  pink:    { bg: '#500724', fg: '#f9a8d4', dot: '#f472b6' },
+};
+
+// ------------------------------------------------------------
+// Палитра столбцов — 1:1 из --col-* (emerald/amber динамические:
+// var(--accent)/var(--warn), у профилей — их акценты; rose/teal/
+// slate фиксированы базовой темой).
+// ------------------------------------------------------------
+const COL_LIGHT = {
+  emerald: '#059669', amber: '#d97706', rose: '#e11d48', teal: '#0d9488', slate: '#64748b',
+};
+const COL_DARK = {
+  emerald: '#10b981', amber: '#f59e0b', rose: '#f43f5e', teal: '#14b8a6', slate: '#94a3b8',
+};
+const COL_GRAPHITE = {
+  emerald: '#393e46', amber: '#d97706', rose: '#e11d48', teal: '#0d9488', slate: '#64748b',
+};
+const COL_FOREST = {
+  emerald: '#ecdfcc', amber: '#f59e0b', rose: '#f43f5e', teal: '#14b8a6', slate: '#94a3b8',
+};
+const COL_OCEAN = {
+  emerald: '#dde6ed', amber: '#f59e0b', rose: '#f43f5e', teal: '#14b8a6', slate: '#94a3b8',
+};
+
+LIGHT.tags = TAGS_LIGHT; LIGHT.col = COL_LIGHT;
+DARK.tags = TAGS_DARK; DARK.col = COL_DARK;
+GRAPHITE.tags = TAGS_LIGHT; GRAPHITE.col = COL_GRAPHITE;
+FOREST.tags = TAGS_DARK; FOREST.col = COL_FOREST;
+OCEAN.tags = TAGS_DARK; OCEAN.col = COL_OCEAN;
+
+// Свотчи карточек профилей в настройках (PROFILE_SWATCHES
+// из src/components/SettingsModal.tsx) и подписи
+const PROFILE_SWATCHES = {
+  graphite: ['#f7f7f7', '#eeeeee', '#393e46', '#929aab'],
+  forest:   ['#181c14', '#3c3d37', '#697565', '#ecdfcc'],
+  ocean:    ['#27374d', '#526d82', '#9db2bf', '#dde6ed'],
+};
+
+// Демо-цвета тегов доски (детерминированный дефолт pickDefaultTagColor
+// из src/lib/tags.ts приблизительно: хэш имени → индекс TAG_COLORS)
+const TAG_DEMO = {
+  'работа': 'amber', 'техдолг': 'slate', 'дизайн': 'purple', 'ui': 'rose', 'ci': 'teal',
+};
+
+// Цвета статусов (board-col__dot--*): базовый — грифельный
 const STATUS_TODO = '#64748b';
 
 // Размеры макета
@@ -145,6 +280,35 @@ function setShadowLg(f, c) {
       radius: 30, spread: 0, visible: true, blendMode: 'NORMAL',
     }];
   });
+}
+
+/**
+ * Линейный градиент (как CSS linear-gradient).
+ * angle — CSS-градусы (0 = вверх, по часовой); stops — [{position,
+ * color:{r,g,b,a}}]. Матрица растягивает ось градиента на весь бокс
+ * вдоль направления (приближение, достаточное для макета).
+ */
+function gradientFill(angle, stops) {
+  const rad = (angle * Math.PI) / 180;
+  const dx = Math.sin(rad);
+  const dy = -Math.cos(rad);
+  return [{
+    type: 'GRADIENT_LINEAR',
+    gradientStops: stops,
+    gradientTransform: [
+      [dx, -dy, 0.5 - dx / 2],
+      [dy, dx, 0.5 - dy / 2],
+    ],
+  }];
+}
+
+/** Конический градиент (индикатор «Свой цвет» в пикере). */
+function angularFill(stops) {
+  return [{
+    type: 'GRADIENT_ANGULAR',
+    gradientStops: stops,
+    gradientTransform: [[1, 0, 0], [0, 1, 0]],
+  }];
 }
 
 // ------------------------------------------------------------
@@ -289,6 +453,52 @@ function chip(label, C, bg, fg, opts) {
   return f;
 }
 
+/**
+ * Цветной чип тега (TagChip.tsx): точка + тонированная подложка +
+ * цветной текст. key — имя цвета из палитры C.tags; если палитры/ключа
+ * нет, откат на акцентные токены (прежний вид чипов).
+ */
+function tagChip(tag, C, key, opts) {
+  const o = opts || {};
+  const pal = C.tags && C.tags[key || TAG_DEMO[tag]];
+  if (!pal) {
+    return chip('#' + tag, C, C.accentSoft, C.accentStrong, {
+      size: o.size || 11, pad: o.pad || [1, 8, 1, 8], upper: false,
+    });
+  }
+  const f = box('TagChip / #' + tag, {
+    layout: 'HORIZONTAL', gap: 5, pad: o.pad || [2, 9, 2, 9], radius: 999,
+    fill: pal.bg, center2: true,
+  });
+  put(f, ellipse(6, 6, pal.dot, { name: 'dot' }));
+  put(f, txt('#' + tag, { size: o.size || 11, weight: 600, color: pal.fg }));
+  return f;
+}
+
+/** Чип тега с крестиком удаления (редактор тегов в форме задачи). */
+function tagRemovable(tag, C, key) {
+  const f = tagChip(tag, C, key, { size: 12, pad: [3, 9, 3, 9] });
+  const x = txt('×', { size: 12, weight: 700, color: C.textMuted, name: 'remove' });
+  put(f, x);
+  return f;
+}
+
+/** Плавающая кнопка создания задачи (Fab.tsx): градиентный круг 52×52. */
+function fab(C) {
+  const f = box('FAB / Новая задача', {
+    w: 52, h: 52, radius: 999, shadowLg: C.shadowLg, clip: true,
+  });
+  safe(() => {
+    f.fills = gradientFill(135, [
+      { position: 0, color: hex(C.accent) },
+      { position: 1, color: hex(C.accentStrong) },
+    ]);
+  });
+  place(f, rect(18, 3, '#ffffff', { radius: 1.5, name: 'plus h' }), 17, 24.5);
+  place(f, rect(3, 18, '#ffffff', { radius: 1.5, name: 'plus v' }), 24.5, 17);
+  return f;
+}
+
 /** kbd-плашка горячей клавиши. */
 function kbd(label, C) {
   const f = box('Kbd / ' + label, {
@@ -360,7 +570,7 @@ function checkIcon(color) {
 // Крупные блоки
 // ------------------------------------------------------------
 
-/** Кастомный title bar (frameless-окно). */
+/** Кастомный title bar (frameless-окно). o.profileChip — {name, initials, color}. */
 function titleBar(C, width, opts) {
   const o = opts || {};
   const f = box('TitleBar', {
@@ -373,6 +583,21 @@ function titleBar(C, width, opts) {
   place(f, logo, 14, 14);
   place(f, txt('Task Manager', { size: 13, weight: 600, ls: 0.2 }), 34, 12);
   place(f, chip('BROWSER', C, null, C.textMuted, { size: 11, pad: [1, 8, 1, 8], stroke: C.borderStrong }), 170, 11);
+
+  // чип профиля (аватар + имя) перед кнопками окна — как в TitleBar.tsx
+  if (o.profileChip) {
+    const pc = o.profileChip;
+    const chipW = 4 + 28 + 8 + pc.name.length * 7.2 + 12;
+    const prof = box('profile chip', {
+      layout: 'HORIZONTAL', gap: 8, pad: [3, 10, 3, 4], radius: 999,
+      fill: null, center2: true, clip: true,
+    });
+    const avatar = box('avatar', { w: 28, h: 28, radius: 999, fill: pc.color, clip: true, name: 'avatar' });
+    place(avatar, txt(pc.initials, { size: 11, weight: 700, color: '#ffffff', center: true }), 28 / 2 - pc.initials.length * 3.2, 8);
+    put(prof, avatar);
+    put(prof, txt(pc.name, { size: 12.5, weight: 600 }));
+    place(f, prof, width - 124 - 12 - chipW, 5);
+  }
 
   // кнопки управления окном: свернуть / развернуть / закрыть
   const btnMin = box('win / minimize', { w: 40, h: 30, fill: null, radius: 6 });
@@ -457,23 +682,33 @@ function taskCard(C, task) {
     mx += task.deadline.length * 6.6 + 12;
   }
   for (const tag of (task.tags || [])) {
-    const chipNode = chip('#' + tag, C, C.accentSoft, C.accentStrong, { size: 11, pad: [1, 8, 1, 8], upper: false });
-    place(f, chipNode, mx, metaY - 1);
-    mx += tag.length * 7 + 26;
+    const useColor = task.tagColors && C.tags && task.tagColors[tag];
+    const chipNode = useColor
+      ? tagChip(tag, C, task.tagColors[tag])
+      : chip('#' + tag, C, C.accentSoft, C.accentStrong, { size: 11, pad: [1, 8, 1, 8], upper: false });
+    place(f, chipNode, mx, metaY - 2);
+    mx += tag.length * 7 + (useColor ? 38 : 26);
   }
   return f;
 }
 
-/** Колонка канбана. */
+/** Колонка канбана. o.colors = { dot, strip } — цвет столбца из палитры --col-*. */
 function column(C, status, count, tasks, opts) {
   const o = opts || {};
   const titles = { todo: 'To Do', progress: 'In Progress', done: 'Done' };
-  const dotColor = status === 'todo' ? STATUS_TODO : (status === 'progress' ? C.warn : C.accent);
+  const dotColor = o.colors
+    ? o.colors.dot
+    : (status === 'todo' ? (C.statusTodo || STATUS_TODO) : (status === 'progress' ? C.warn : C.accent));
 
   const col = box('Column / ' + titles[status], {
     layout: 'VERTICAL', w: COL_W, h: COL_H,
     fill: C.panelAlt, radius: 12, stroke: C.border, clip: true,
   });
+
+  // цветная полоска-маркер сверху столбца (board-col__strip, 3px)
+  if (o.colors) {
+    put(col, box('color strip', { h: 3, fill: o.colors.strip, clip: true }), { stretch: true });
+  }
 
   // шапка колонки (absolute внутри)
   const head = box('head', { h: 42, fill: null, clip: true });
@@ -500,11 +735,15 @@ function column(C, status, count, tasks, opts) {
   return col;
 }
 
-/** Сборка доски (title bar + тулбар + 3 колонки). */
+/**
+ * Сборка доски (title bar + тулбар + 3 колонки).
+ * o.fab — плавающая кнопка; o.profileChip — чип профиля в шапке;
+ * o.colColors — { todo, progress, done } → { dot, strip } из палитры столбцов.
+ */
 function boardScreen(C, name, opts) {
   const o = opts || {};
   const f = box(name, { w: SCREEN_W, h: SCREEN_H, fill: C.bg, clip: true, name });
-  place(f, titleBar(C, SCREEN_W, { dim: o.dim }), 0, 0);
+  place(f, titleBar(C, SCREEN_W, { dim: o.dim, profileChip: o.profileChip }), 0, 0);
 
   const inner = box('board page', { w: SCREEN_W - PAGE_PAD * 2, h: SCREEN_H - 40, fill: null });
   place(f, inner, PAGE_PAD, 40);
@@ -513,14 +752,35 @@ function boardScreen(C, name, opts) {
   const board = box('Board', { w: SCREEN_W - PAGE_PAD * 2, fill: null });
   place(inner, board, 0, 100);
   const tasks = o.tasks || TASKS;
-  place(board, column(C, 'todo', tasks.todo.length, tasks.todo, { dim: o.dim }), 0, 0);
-  place(board, column(C, 'progress', tasks.progress.length, tasks.progress, { dim: o.dim }), COL_W + COL_GAP, 0);
-  place(board, column(C, 'done', tasks.done.length, tasks.done, { dim: o.dim }), (COL_W + COL_GAP) * 2, 0);
+  const colOpts = (key) => ({
+    dim: o.dim,
+    colors: o.colColors ? { dot: o.colColors[key], strip: o.colColors[key] } : null,
+  });
+  place(board, column(C, 'todo', tasks.todo.length, tasks.todo, colOpts('todo')), 0, 0);
+  place(board, column(C, 'progress', tasks.progress.length, tasks.progress, colOpts('progress')), COL_W + COL_GAP, 0);
+  place(board, column(C, 'done', tasks.done.length, tasks.done, colOpts('done')), (COL_W + COL_GAP) * 2, 0);
+
+  // плавающая кнопка создания задачи (правый нижний угол, 24px от края)
+  if (o.fab) place(f, fab(C), SCREEN_W - 24 - 52, SCREEN_H - 24 - 52);
   return f;
 }
 
+/**
+ * Экраны доски в цветовых профилях v1.6.0: та же композиция, что
+ * у базовых Board Light/Dark, плюс маркеры цвета столбцов,
+ * тонированные чипы тегов, чип профиля в шапке и FAB.
+ */
+function profileBoardScreen(C, label) {
+  return boardScreen(C, 'Board / ' + label + ' — профиль', {
+    profileChip: { name: 'Иван Петров', initials: 'ИП', color: C.col.teal },
+    colColors: { todo: C.col.slate, progress: C.col.amber, done: C.col.emerald },
+    tasks: PROFILE_TASKS,
+    fab: true,
+  });
+}
+
 // ------------------------------------------------------------
-// Экран 3: модалка «Новая задача» (light)
+// Экран 6: модалка «Новая задача» (light)
 // ------------------------------------------------------------
 function createTaskModalScreen() {
   const C = LIGHT;
@@ -559,11 +819,28 @@ function createTaskModalScreen() {
   put(f1, inputBox(MODAL_W - 36, 38, '', C, { name: 'title', muted: true, error: true }), { stretch: true });
   put(f1, txt('Укажите название задачи', { size: 12, weight: 600, color: C.danger }), { stretch: true });
 
-  // поле «Описание»
+  // поле «Описание»: редактор Markdown с вкладками «Редактор | Предпросмотр»
   const f2 = box('field / Описание', { layout: 'VERTICAL', gap: 5, fill: null });
   put(body, f2, { stretch: true });
-  put(f2, txt('Описание', { size: 12, weight: 700, color: C.textMuted, upper: true, ls: 0.4 }), { stretch: true });
-  put(f2, inputBox(MODAL_W - 36, 70, 'Сводка по закрытым задачам, метрики скорости…', C, { name: 'desc', muted: true }), { stretch: true });
+  const descHead = box('field head / tabs', { layout: 'HORIZONTAL', between: true, center2: true, fill: null });
+  put(f2, descHead, { stretch: true });
+  put(descHead, txt('Описание', { size: 12, weight: 700, color: C.textMuted, upper: true, ls: 0.4 }));
+  const mdTabs = box('segment-tabs / markdown', {
+    layout: 'HORIZONTAL', gap: 2, pad: [2, 2, 2, 2], fill: C.panelAlt, radius: 8, clip: true,
+  });
+  put(descHead, mdTabs);
+  const mdTab = (label, active) => {
+    const it = box('tab / ' + label, {
+      layout: 'HORIZONTAL', pad: [3, 10, 3, 10], radius: 6,
+      fill: active ? C.panel : null, center2: true,
+    });
+    put(it, txt(label, { size: 11.5, weight: 600, color: active ? C.text : C.textMuted }));
+    return it;
+  };
+  put(mdTabs, mdTab('Редактор', true));
+  put(mdTabs, mdTab('Предпросмотр', false));
+  put(f2, inputBox(MODAL_W - 36, 70, '**Сводка** по закрытым задачам, метрики скорости…', C, { name: 'desc', muted: true }), { stretch: true });
+  put(f2, txt('Поддержка Markdown: **жирный**, *курсив*, `код`, списки', { size: 12, color: C.textMuted }), { stretch: true });
 
   // строка: приоритет + дедлайн
   const row = box('row', { layout: 'HORIZONTAL', gap: 12, fill: null });
@@ -602,8 +879,9 @@ function createTaskModalScreen() {
     stroke: C.borderStrong, wrap: true,
   });
   put(f5, tags, { stretch: true });
-  put(tags, chip('#работа ×', C, C.accentSoft, C.accentStrong, { size: 12, pad: [3, 10, 3, 10], upper: false }));
-  put(tags, chip('#дизайн ×', C, C.accentSoft, C.accentStrong, { size: 12, pad: [3, 10, 3, 10], upper: false }));
+  // чипы тегов с цветами (TagChip.tsx: точка + подложка + текст) и × удаления
+  put(tags, tagRemovable('работа', C, 'amber'));
+  put(tags, tagRemovable('дизайн', C, 'purple'));
   put(tags, txt('Добавить тег…', { size: 12.5, color: C.textMuted }));
 
   // футер (auto-layout: элементы выравниваются вправо)
@@ -617,7 +895,7 @@ function createTaskModalScreen() {
 }
 
 // ------------------------------------------------------------
-// Экран 4: модалка «Детали задачи» (dark)
+// Экран 7: модалка «Детали задачи» (dark)
 // ------------------------------------------------------------
 function detailModalScreen() {
   const C = DARK;
@@ -673,12 +951,12 @@ function detailModalScreen() {
   place(rowDl, txt('ДЕДЛАЙН', { size: 12, weight: 700, color: C.textMuted, ls: 0.4 }), 0, 2);
   place(rowDl, txt('10 дек, 12:00', { size: 13, weight: 600, color: C.danger }), 82, 1);
 
-  // строка «Теги»
+  // строка «Теги» — цветные чипы с точкой (тонированные, как TagChip.tsx)
   const rowTags = box('row / Теги', { layout: 'HORIZONTAL', gap: 10, center2: true, fill: null });
   put(body, rowTags, { stretch: true });
   place(rowTags, txt('ТЕГИ', { size: 12, weight: 700, color: C.textMuted, ls: 0.4 }), 0, 2);
-  put(rowTags, chip('#дизайн', C, C.accentSoft, C.accentStrong, { size: 11, pad: [2, 10, 2, 10], upper: false }));
-  put(rowTags, chip('#ui', C, C.accentSoft, C.accentStrong, { size: 11, pad: [2, 10, 2, 10], upper: false }));
+  put(rowTags, tagChip('дизайн', C, 'purple', { size: 11, pad: [2, 10, 2, 10] }));
+  put(rowTags, tagChip('ui', C, 'rose', { size: 11, pad: [2, 10, 2, 10] }));
 
   // описание
   const desc = box('desc', { layout: 'VERTICAL', pad: [12, 14, 12, 14], fill: C.panelAlt, radius: 10, stroke: C.border });
@@ -696,7 +974,7 @@ function detailModalScreen() {
 }
 
 // ------------------------------------------------------------
-// Экран 5: настройки (dark)
+// Экран 9: настройки (dark)
 // ------------------------------------------------------------
 function settingsScreen() {
   const C = DARK;
@@ -737,7 +1015,7 @@ function settingsScreen() {
     return r;
   };
 
-  // Внешний вид
+  // Внешний вид: тема + цветовой профиль + язык (как в SettingsModal.tsx)
   section('Внешний вид', (s) => {
     const seg = box('segmented / theme', {
       layout: 'HORIZONTAL', gap: 4, pad: [4, 4, 4, 4], fill: C.panelAlt, radius: 10, stroke: C.border,
@@ -755,6 +1033,39 @@ function settingsScreen() {
     put(seg, opt('Системная', false));
     row(s, 'Тема оформления', seg);
     put(s, txt('Системная тема следует за настройками ОС. Изменение применяется сразу и сохраняется в базе.', { size: 12.5, color: C.textMuted, lh: 19 }), { stretch: true });
+
+    // --- Цветовой профиль: 3 карточки с 4 свотчами ---
+    put(s, txt('Цветовой профиль', { size: 12, weight: 700, color: C.textMuted, upper: true, ls: 0.4 }), { stretch: true });
+    const profileCards = box('profile cards', { layout: 'HORIZONTAL', gap: 10, fill: null });
+    put(s, profileCards, { stretch: true });
+    const profileCard = (key, label, active) => {
+      const card = box('profile / ' + label, {
+        layout: 'HORIZONTAL', gap: 10, pad: [10, 12, 10, 12], w: 200,
+        fill: C.panelAlt, radius: 12, clip: true,
+        stroke: active ? C.accent : C.borderStrong,
+        strokeWeight: 2, center2: true,
+      });
+      const sw = box('swatches', { layout: 'HORIZONTAL', gap: 5, fill: null });
+      put(card, sw);
+      for (const c of PROFILE_SWATCHES[key]) {
+        put(sw, ellipse(12, 12, c, { name: c }));
+      }
+      put(card, txt(label, { size: 12.5, weight: 600 }));
+      if (active) put(card, checkIcon(C.accent));
+      return card;
+    };
+    put(profileCards, profileCard('graphite', 'Графит', false));
+    put(profileCards, profileCard('forest', 'Лес', true));
+    put(profileCards, profileCard('ocean', 'Океан', false));
+    put(s, txt('Готовая палитра поверх базовой темы: «Графит» закрепляет светлый режим, «Лес» и «Океан» — тёмный.', { size: 12.5, color: C.textMuted, lh: 19 }), { stretch: true });
+
+    // --- Язык интерфейса: Русский / English ---
+    const langSeg = box('segmented / language', {
+      layout: 'HORIZONTAL', gap: 4, pad: [4, 4, 4, 4], fill: C.panelAlt, radius: 10, stroke: C.border,
+    });
+    put(langSeg, opt('Русский', true));
+    put(langSeg, opt('English', false));
+    row(s, 'Язык интерфейса', langSeg);
   });
 
   // Уведомления
@@ -789,7 +1100,189 @@ function settingsScreen() {
 }
 
 // ------------------------------------------------------------
-// Экран 6: онбординг (light)
+// Экран 8: Color Picker — выбор цвета тега (dark)
+// По образцу src/components/ColorPicker.tsx: пресеты-свотчи (8
+// цветов тегов), SV-область с градиентами, ползунок оттенка,
+// поля HEX и R/G/B, кнопка применения.
+// ------------------------------------------------------------
+function colorPickerScreen() {
+  const C = DARK;
+  // задний план: затемнённая доска без карточек
+  const f = boardScreen(C, 'Modal / Color Picker (dark)', {
+    dim: true, tasks: { todo: [], progress: [], done: [] },
+  });
+  place(f, rect(SCREEN_W, SCREEN_H, C.overlay, { name: 'overlay' }), 0, 0);
+
+  const W = 340;
+  const modal = box('Modal / Цвет тега', {
+    layout: 'VERTICAL', w: W, fill: C.panel, radius: 16,
+    stroke: C.border, shadowLg: C.shadowLg, clip: true,
+  });
+  place(f, modal, (SCREEN_W - W) / 2, 96);
+
+  // шапка
+  const head = box('head', { h: 50, fill: null, clip: true });
+  put(modal, head, { stretch: true });
+  place(head, txt('Цвет тега', { size: 15, weight: 700 }), 18, 16);
+  const closeBtn = box('close', { w: 30, h: 30, fill: null, radius: 8 });
+  place(closeBtn, closeIcon(C), 9, 9);
+  place(head, closeBtn, W - 44, 10);
+  place(head, rect(W, 1, C.border, { name: 'divider' }), 0, 49);
+
+  // тело — панель пикера (.cp)
+  const body = box('body / picker', { layout: 'VERTICAL', gap: 12, pad: [16, 16, 16, 16], fill: null });
+  put(modal, body, { stretch: true });
+  const IN_W = W - 32;                    // внутренняя ширина 308
+
+  // текущее значение: тег-чип с редактируемым цветом (emerald)
+  const ctx = box('context row', { layout: 'HORIZONTAL', gap: 10, center2: true, fill: null });
+  put(body, ctx, { stretch: true });
+  put(ctx, txt('ТЕГ', { size: 12, weight: 700, color: C.textMuted, ls: 0.4 }));
+  put(ctx, tagChip('дизайн', C, 'emerald', { size: 11.5, pad: [2, 10, 2, 10] }));
+
+  // ряд пресетов: 8 свотчей цветов тегов + «Свой цвет» (конический)
+  const presets = box('presets', { layout: 'HORIZONTAL', gap: 8, center2: true, fill: null });
+  put(body, presets, { stretch: true });
+  for (const key of Object.keys(TAGS_DARK)) {
+    const active = key === 'emerald';
+    put(presets, ellipse(18, 18, TAGS_DARK[key].dot, {
+      name: 'preset / ' + key,
+      stroke: active ? '#ffffff' : C.borderStrong,
+      strokeWeight: active ? 2 : 1,
+    }));
+  }
+  const custom = box('preset / custom', { w: 18, h: 18, radius: 999, clip: true, stroke: C.borderStrong, strokeWeight: 1 });
+  safe(() => {
+    custom.fills = angularFill([
+      { position: 0, color: hex('#e11d48') },
+      { position: 0.25, color: hex('#d97706') },
+      { position: 0.5, color: hex('#059669') },
+      { position: 0.75, color: hex('#0d9488') },
+      { position: 1, color: hex('#e11d48') },
+    ]);
+  });
+  put(presets, custom);
+
+  // SV-область: базовый оттенок + белизна слева + чернота снизу
+  // (h≈161 — изумруд #059669; s=0.97, v=0.59)
+  const SV_H = 140;
+  const sv = box('sv area', { w: IN_W, h: SV_H, fill: null, radius: 6, stroke: C.borderStrong, clip: true });
+  put(body, sv, { stretch: true });
+  const svBase = rect(IN_W, SV_H, '#00ffae', { name: 'hue base (hsl 161 100% 50%)' });
+  const svWhite = rect(IN_W, SV_H, null, { name: 'white overlay' });
+  const svBlack = rect(IN_W, SV_H, null, { name: 'black overlay' });
+  safe(() => {
+    svWhite.fills = gradientFill(90, [
+      { position: 0, color: { r: 1, g: 1, b: 1, a: 1 } },   // слева — белый
+      { position: 1, color: { r: 1, g: 1, b: 1, a: 0 } },
+    ]);
+    svBlack.fills = gradientFill(0, [
+      { position: 0, color: { r: 0, g: 0, b: 0, a: 1 } },   // снизу — чёрный
+      { position: 1, color: { r: 0, g: 0, b: 0, a: 0 } },
+    ]);
+  });
+  place(sv, svBase, 0, 0);
+  place(sv, svWhite, 0, 0);
+  place(sv, svBlack, 0, 0);
+  // курсор (s=96.7%, v=58.8% → лево-верх от нижнего края)
+  place(sv, ellipse(12, 12, '#ffffff', {
+    name: 'sv cursor', stroke: '#334155', strokeWeight: 1,
+  }), 0.967 * IN_W - 6, (1 - 0.588) * SV_H - 6);
+
+  // ползунок оттенка: радужная дорожка + курсор (h=161 из 360)
+  const hueWrap = box('hue slider', { w: IN_W, h: 18, fill: null, clip: true });
+  put(body, hueWrap, { stretch: true });
+  const track = rect(IN_W, 12, null, { name: 'track', radius: 999 });
+  safe(() => {
+    track.fills = gradientFill(90, [
+      { position: 0.0, color: hex('#ff0000') },
+      { position: 1 / 6, color: hex('#ffff00') },
+      { position: 2 / 6, color: hex('#00ff00') },
+      { position: 3 / 6, color: hex('#00ffff') },
+      { position: 4 / 6, color: hex('#0000ff') },
+      { position: 5 / 6, color: hex('#ff00ff') },
+      { position: 1.0, color: hex('#ff0000') },
+    ]);
+  });
+  place(hueWrap, track, 0, 3);
+  place(hueWrap, rect(10, 18, '#ffffff', {
+    name: 'hue cursor', radius: 999, stroke: C.borderStrong, strokeWeight: 2,
+  }), (161 / 360) * IN_W - 5, 0);
+
+  // поля: HEX + R/G/B (значения изумрудного #059669)
+  const hexField = box('field / HEX', {
+    w: IN_W, h: 30, fill: C.panel, radius: 8, stroke: C.borderStrong, clip: true,
+  });
+  put(body, hexField, { stretch: true });
+  place(hexField, txt('#', { size: 12.5, weight: 700, color: C.textMuted, name: 'prefix' }), 10, 7);
+  place(hexField, txt('059669', { size: 12.5, weight: 600, name: 'value' }), 22, 7);
+
+  const rgbRow = box('rgb fields', { layout: 'HORIZONTAL', gap: 6, fill: null });
+  put(body, rgbRow, { stretch: true });
+  const rgbField = (label, value) => {
+    const fld = box('field / ' + label, {
+      w: (IN_W - 12) / 3, h: 30, fill: C.panel, radius: 8, stroke: C.borderStrong, clip: true,
+    });
+    place(fld, txt(label, { size: 11, weight: 700, color: C.textMuted, name: 'label' }), 8, 8);
+    place(fld, txt(String(value), { size: 12.5, weight: 600, name: 'value' }), 26, 7);
+    return fld;
+  };
+  put(rgbRow, rgbField('R', 5));
+  put(rgbRow, rgbField('G', 150));
+  put(rgbRow, rgbField('B', 105));
+
+  // кнопка применения (во всю ширину, как .cp__apply)
+  const apply = button('Выбрать', C, 'primary');
+  put(body, apply, { stretch: true });
+  safe(() => { apply.counterAxisAlignItems = 'CENTER'; });
+  return f;
+}
+
+// ------------------------------------------------------------
+// Экран 10: доска в полноэкранном режиме (dark)
+// F11: title bar скрыт, доска занимает весь экран; единственный
+// след — кнопка выхода в правом верхнем углу + тост-подсказка.
+// ------------------------------------------------------------
+function boardFullscreenScreen() {
+  const C = DARK;
+  const f = box('Board / Fullscreen — F11 (dark)', { w: SCREEN_W, h: SCREEN_H, fill: C.bg, clip: true });
+
+  // доска без шапки: тулбар + колонки с цветными маркерами
+  const inner = box('board page', { w: SCREEN_W - PAGE_PAD * 2, h: SCREEN_H, fill: null });
+  place(f, inner, PAGE_PAD, 20);
+  place(inner, toolbar(C, SCREEN_W - PAGE_PAD * 2), 0, 0);
+
+  const board = box('Board', { w: SCREEN_W - PAGE_PAD * 2, fill: null });
+  place(inner, board, 0, 108);
+  const colColors = { todo: C.col.slate, progress: C.col.amber, done: C.col.emerald };
+  place(board, column(C, 'todo', PROFILE_TASKS.todo.length, PROFILE_TASKS.todo, { colors: { dot: colColors.todo, strip: colColors.todo } }), 0, 0);
+  place(board, column(C, 'progress', PROFILE_TASKS.progress.length, PROFILE_TASKS.progress, { colors: { dot: colColors.progress, strip: colColors.progress } }), COL_W + COL_GAP, 0);
+  place(board, column(C, 'done', PROFILE_TASKS.done.length, PROFILE_TASKS.done, { colors: { dot: colColors.done, strip: colColors.done } }), (COL_W + COL_GAP) * 2, 0);
+
+  // FAB (создание задачи не зависит от режима окна)
+  place(f, fab(C), SCREEN_W - 24 - 52, SCREEN_H - 24 - 52);
+
+  // кнопка выхода из полноэкранного режима (fullscreen-exit)
+  const exit = box('fullscreen exit', { w: 34, h: 34, fill: C.panel, radius: 999, stroke: C.borderStrong, shadow: C.shadow, clip: true });
+  const icon = box('icon / exit fullscreen', { w: 16, h: 16, fill: null });
+  place(icon, rect(10, 10, null, { stroke: C.textMuted, strokeWeight: 1.6, name: 'square' }), 3, 3);
+  place(icon, rect(7, 1.8, C.textMuted, { rotation: 45, name: 'arrow' }), 8, 10);
+  place(exit, icon, 9, 9);
+  place(f, exit, SCREEN_W - 12 - 34, 10);
+
+  // тост-подсказка при входе (toast.fullscreenEnter)
+  const hint = 'Полноэкранный режим — F11 для выхода';
+  const toast = box('toast / fullscreen hint', {
+    layout: 'HORIZONTAL', pad: [10, 16, 10, 16], radius: 10,
+    fill: '#334155', shadowLg: C.shadowLg, center2: true,
+  });
+  put(toast, txt(hint, { size: 13, weight: 600, color: '#ffffff' }));
+  place(f, toast, (SCREEN_W - hint.length * 7.2) / 2, SCREEN_H - 70);
+  return f;
+}
+
+// ------------------------------------------------------------
+// Экран 11: онбординг (light)
 // ------------------------------------------------------------
 function onboardingScreen() {
   const C = LIGHT;
@@ -865,12 +1358,12 @@ function onboardingScreen() {
 }
 
 // ------------------------------------------------------------
-// Экран 7: UI-кит (light)
+// Экран 12: UI-кит (light)
 // ------------------------------------------------------------
 function uiKitScreen() {
   const C = LIGHT;
   const W = 1180;
-  const H = 820;
+  const H = 1100;
   const f = box('UI Kit / Компоненты (light)', { w: W, h: H, fill: C.bg, clip: true });
 
   let y = 28;
@@ -957,6 +1450,47 @@ function uiKitScreen() {
   statusSample('Done', C.accent);
   y += 52;
 
+  // Палитры цветовых профилей v1.6.0: по 4 свотча с hex-подписями
+  groupTitle('Цветовые профили (палитры)');
+  const profileRow = (key, label) => {
+    const r = box('profile palette / ' + label, { layout: 'HORIZONTAL', gap: 14, center2: true, fill: null });
+    place(f, r, 32, y);
+    put(r, txt(label, { size: 12.5, weight: 600, color: C.text }));
+    for (const c of PROFILE_SWATCHES[key]) {
+      const g = box('swatch / ' + c, { w: 64, fill: null, clip: true });
+      put(r, g);
+      place(g, rect(26, 26, c, { radius: 6, name: c }), 0, 0);
+      place(g, txt(c, { size: 10, color: C.textMuted }), 0, 30);
+    }
+    y += 46;
+  };
+  profileRow('graphite', 'Графит (светлый)');
+  profileRow('forest', 'Лес (тёмный)');
+  profileRow('ocean', 'Океан (тёмный)');
+  y += 6;
+
+  // Палитра тегов: 8 цветов (точка + подложка + текст)
+  groupTitle('Палитра тегов (8 цветов)');
+  const rowTags = box('tag palette', { layout: 'HORIZONTAL', gap: 10, center2: true, fill: null });
+  place(f, rowTags, 32, y);
+  for (const key of Object.keys(TAGS_LIGHT)) {
+    put(rowTags, tagChip(key, C, key, { size: 11 }));
+  }
+  y += 46;
+
+  // Палитра столбцов: 5 цветов (полоска + точка + имя)
+  groupTitle('Палитра столбцов (5 цветов)');
+  const rowCols = box('column palette', { layout: 'HORIZONTAL', gap: 24, center2: true, fill: null });
+  place(f, rowCols, 32, y);
+  for (const key of Object.keys(COL_LIGHT)) {
+    const r = box('col / ' + key, { layout: 'HORIZONTAL', gap: 8, center2: true, fill: null });
+    put(rowCols, r);
+    put(r, rect(22, 4, COL_LIGHT[key], { radius: 2, name: 'strip' }));
+    put(r, ellipse(9, 9, COL_LIGHT[key], { name: 'dot' }));
+    put(r, txt(key, { size: 12.5, weight: 600, color: C.text }));
+  }
+  y += 46;
+
   // Поля ввода
   groupTitle('Поля ввода');
   place(f, inputBox(360, 38, 'Обычное поле', C, { name: 'default' }), 32, y);
@@ -999,6 +1533,41 @@ const TASKS = {
   ],
 };
 
+// Демо-данные досок профилей и полноэкранного режима: как TASKS,
+// но с явными цветами тегов (task.tagColors: имя → ключ палитры)
+const PROFILE_TASKS = {
+  todo: [
+    {
+      title: 'Собрать отчёт по спринту',
+      desc: 'Сводка по закрытым задачам, метрики скорости, план на следующий спринт.',
+      prio: 'medium', deadline: '12 дек, 14:00', tags: ['работа'],
+      tagColors: { 'работа': 'amber' },
+    },
+    {
+      title: 'Обновить зависимости',
+      desc: 'Поднять версии React и Electron, прогнать тесты.',
+      prio: 'low', deadline: '15 дек, 18:00', tags: ['техдолг'],
+      tagColors: { 'техдолг': 'slate' },
+    },
+  ],
+  progress: [
+    {
+      title: 'Дизайн окна настроек',
+      desc: 'Секции тем, уведомлений и горячих клавиш.',
+      prio: 'high', deadline: '10 дек, 12:00', overdue: true, tags: ['дизайн', 'ui'],
+      tagColors: { 'дизайн': 'purple', 'ui': 'rose' },
+    },
+  ],
+  done: [
+    {
+      title: 'Настроить CI с упаковкой',
+      desc: null,
+      prio: 'medium', deadline: null, done: true, tags: ['ci'],
+      tagColors: { 'ci': 'teal' },
+    },
+  ],
+};
+
 // ------------------------------------------------------------
 // Точка входа
 // ------------------------------------------------------------
@@ -1023,9 +1592,14 @@ const TASKS = {
   const builders = [
     ['Board / Light — канбан', () => boardScreen(LIGHT, 'Board / Light — канбан', {})],
     ['Board / Dark — канбан', () => boardScreen(DARK, 'Board / Dark — канбан', {})],
+    ['Board / Graphite — профиль', () => profileBoardScreen(GRAPHITE, 'Graphite')],
+    ['Board / Forest — профиль', () => profileBoardScreen(FOREST, 'Forest')],
+    ['Board / Ocean — профиль', () => profileBoardScreen(OCEAN, 'Ocean')],
     ['Modal / Новая задача (light)', createTaskModalScreen],
     ['Modal / Детали задачи (dark)', detailModalScreen],
+    ['Modal / Color Picker (dark)', colorPickerScreen],
     ['Settings / Настройки (dark)', settingsScreen],
+    ['Board / Fullscreen — F11 (dark)', boardFullscreenScreen],
     ['Onboarding / Первый запуск (light)', onboardingScreen],
     ['UI Kit / Компоненты (light)', uiKitScreen],
   ];
@@ -1048,9 +1622,9 @@ const TASKS = {
     safe(() => { page.selection = frames.slice(0, 1); });
   }
   if (errors.length) {
-    figma.notify('Готово: ' + frames.length + '/7 экранов. Ошибки: ' + errors.join('; ').slice(0, 180), { timeout: 8000 });
+    figma.notify('Готово: ' + frames.length + '/12 экранов. Ошибки: ' + errors.join('; ').slice(0, 180), { timeout: 8000 });
   } else {
-    figma.notify('Готово: 7 экранов Task Manager на странице «Task Manager — UI Kit»', { timeout: 5000 });
+    figma.notify('Готово: 12 экранов Task Manager v1.6.0 (темы + профили + пикер + фуллскрин) на странице «Task Manager — UI Kit»', { timeout: 5000 });
   }
   figma.closePlugin();
 })().catch(function (e) {

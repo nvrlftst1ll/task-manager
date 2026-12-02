@@ -9,8 +9,16 @@
 // через moveColumn и сохранение через columns.reorder(orderedIds).
 // В конце доски — плитка «Добавить столбец» (вне сортировки);
 // меню «⋮» в заголовке столбца открывает переименование и удаление.
+//
+// Прокрутка столбцов КОЛЕСОМ МЫШИ: пока курсор над списком карточек
+// и список может промотаться по вертикали — колесо скроллит задачи
+// (нативное поведение); когда вертикака недоступна (список исчерпан
+// или курсор вне списка — заголовки, зазоры) — дельта колеса
+// перенаправляется в горизонтальную прокрутку доски. Слушатель —
+// нативный addEventListener с passive: false (React-синтетика
+// регистрирует wheel как passive и не даёт preventDefault).
 // ============================================================
-import { useCallback, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -33,6 +41,11 @@ import type { BoardColumn, Task } from '../types';
 import { useTranslation } from '../lib/i18n';
 import { isCustomColor } from '../lib/color';
 import { moveColumn, orderedIdsFrom } from '../lib/columns';
+import {
+  canScrollHorizontally,
+  canScrollVertically,
+  horizontalDeltaFrom,
+} from '../lib/boardScroll';
 import { useTasksStore } from '../store/tasksStore';
 import { useColumnsStore } from '../store/columnsStore';
 import { TaskColumn } from './TaskColumn';
@@ -62,6 +75,42 @@ export function KanbanBoard({ tasks }: { tasks: Task[] }) {
   const [activeColumnId, setActiveColumnId] = useState<string | null>(null);
   const [columnForm, setColumnForm] = useState<ColumnFormState>(null);
   const [deleteTarget, setDeleteTarget] = useState<BoardColumn | null>(null);
+  const boardRef = useRef<HTMLDivElement>(null);
+
+  // Перенаправление вертикального колеса в горизонтальную прокрутку
+  // столбцов. Слушатель живёт на .board (не на документе): события из
+  // модалок и дропдаунов вне доски сюда не попадают. Пересоздания не
+  // требует — читает состояние из DOM на каждом событии.
+  useEffect(() => {
+    const board = boardRef.current;
+    if (!board) return;
+
+    const onWheel = (event: WheelEvent) => {
+      if (event.defaultPrevented) return;
+      // Сугубо горизонтальный жест (тачпад, наклон колеса): браузер
+      // и так скроллит .board по deltaX — не вмешиваемся
+      if (event.deltaY === 0) return;
+
+      // Колесо над списком карточек: пока задачи могут промотаться
+      // по вертикали — отдаём дельту им (нативный скролл)
+      const target = event.target;
+      const list =
+        target instanceof Element ? target.closest('.board-col__list') : null;
+      if (list instanceof HTMLElement && canScrollVertically(list, event.deltaY)) {
+        return;
+      }
+
+      // Вертикаль исчерпана (или курсор вне списков): дельта колеса
+      // едет в горизонтальную прокрутку доски, если ей есть куда
+      const delta = horizontalDeltaFrom(event.deltaY, event.deltaX);
+      if (delta === 0 || !canScrollHorizontally(board, delta)) return;
+      event.preventDefault();
+      board.scrollLeft += delta;
+    };
+
+    board.addEventListener('wheel', onWheel, { passive: false });
+    return () => board.removeEventListener('wheel', onWheel);
+  }, []);
 
   // sortableKeyboardCoordinates: стрелки переносят перетаскиваемый
   // элемент к соседнему droppable (для столбцов — соседний столбец),
@@ -146,7 +195,7 @@ export function KanbanBoard({ tasks }: { tasks: Task[] }) {
         setActiveColumnId(null);
       }}
     >
-      <div className="board">
+      <div className="board" ref={boardRef}>
         {/* SortableContext: перетаскивание столбцов за грип; items —
             id столбцов в текущем порядке. Плитка «Добавить столбец»
             не участвует в сортировке (вне контекста и без useSortable) */}

@@ -263,3 +263,37 @@ errors.md +ERR-013/014; testlog +4 строки; devlog [1.4.0];
 readme/context актуализированы (tag_colors в ER, список каналов
 с reorder/set-color/tags); версия 1.4.0; ZIP пересобран; витрина
 обновлена.
+
+## 2026-12-02 — v1.5.0: fullscreen, RGB/HEX-пикер, цветовые профили
+
+Запрос пользователя: «Продолжи, затем поправь полноэкранный формат
+интерфейса и ещё сделай color picker с поддержкой форматов rgb, hex.
+И ещё добавь 3 цветовых профиля, прикрепил цвета» (3 палитры Color
+Hunt: #f7f7f7/#eeeeee/#393e46/#929aab, #181c14/#3c3d37/#697565/
+#ecdfcc, #27374d/#526d82/#9db2bf/#dde6ed).
+
+1. **Продолжение (завершение доставки 1.5.0)**: код фич был
+   закоммичен (fullscreen IPC + TitleBar, ColorPicker с HSV/HEX/RGB,
+   профили graphite/forest/ocean), но окружение не было
+   верифицировано (node_modules отсутствовал, devlog/testlog/readme
+   без записей 1.5.0, ZIP в public/ устарел — v1.4.0). Выполнено:
+   npm install (npm 11 блокирует install-скрипты — одобрены
+   better-sqlite3/esbuild/electron, allowScripts закреплён в
+   package.json), полный прогон, документация, пересборка ZIP,
+   обновление витрины.
+2. **Полноэкранный режим** — проверен и закрыт e2e (см. ERR-015).
+3. **Color picker HEX/RGB** — hex→rgb(…) ввод, SV-область, hue,
+   клавиатура; guards на границах API.
+4. **Цветовые профили** — палитры пользователя 1:1 в global.css,
+   resolveThemeMode/resolveProfileAttr, карточки в настройках.
+
+Прогоны: typecheck 0/0, ESLint 0/0, unit 377/377, integration 94/94,
+build OK (main.js 54.5 kB, js 480.43 kB / gzip 149.13, css 40.23 kB),
+e2e 13/13 за 13.6s после ERR-015 (синтетический F11 не доходит до
+акселераторов меню — тест переведён на контракт меню + setFullScreen
++ клик по .fullscreen-exit). errors.md +ERR-015; testlog +строка
+v1.5.0, итог актуализирован; devlog [1.5.0]; readme v1.5.0 (новые
+фичи, структура); версия 1.5.0; ZIP пересобран (lock синхронен —
+1.5.0 в корне и packages[""]); витрина v1.5.0 (25 фич, счётчики
+377/94/13), проверена agent-browser + VLM (десктоп и 390px, футер,
+интерактив, ZIP 200).

@@ -1,5 +1,5 @@
 {
-  "$description": "Task Manager — дизайн-токены, извлечённые 1:1 из src/styles/global.css. Наборы light и dark соответствуют темам приложения, core — общие размеры и типографика. Импорт: плагин Tokens Studio for Figma → вкладка Tokens → Settings (шестерёнка) → Import → выбрать этот файл.",
+  "$description": "Task Manager — дизайн-токены, извлечённые 1:1 из src/styles/global.css. Наборы light и dark соответствуют базовым темам приложения, graphite/forest/ocean — цветовым профилям v1.6.0 (блоки [data-profile] в global.css, производные color-mix пересчитаны в конкретные hex поверх фона профиля), core — общие размеры и типографика. Импорт: плагин Tokens Studio for Figma → вкладка Tokens → Settings (шестерёнка) → Import → выбрать этот файл.",
   "light": {
     "$description": "Светлая тема приложения (data-theme=light)",
     "$themes": [
@@ -91,6 +91,159 @@
           { "color": "rgba(0,0,0,0.4)", "type": "dropShadow", "x": 0, "y": 1, "blur": 3, "spread": 0 }
         ],
         "type": "boxShadow"
+      },
+      "modal": {
+        "value": [
+          { "color": "rgba(0,0,0,0.55)", "type": "dropShadow", "x": 0, "y": 10, "blur": 30, "spread": 0 }
+        ],
+        "type": "boxShadow"
+      }
+    }
+  },
+  "graphite": {
+    "$description": "Цветовой профиль «Графит» (data-profile=graphite, закрепляет светлый режим). Палитра Color Hunt #f7f7f7 / #eeeeee / #393e46 / #929aab; warn/danger/тени унаследованы от светлой темы, производные color-mix пересчитаны в hex поверх фона #f7f7f7",
+    "$themes": [
+      {
+        "label": "Graphite",
+        "selectedTokenSets": { "graphite": "source", "core": "source" }
+      }
+    ],
+    "color": {
+      "$description": "Палитра профиля graphite (светлый монохром)",
+      "bg": { "value": "#f7f7f7", "type": "color", "$description": "Фон окна (--g-bg)" },
+      "bgDeep": { "value": "#ececec", "type": "color", "$description": "Чуть темнее фона, чип низкого приоритета" },
+      "panel": { "value": "#fdfdfd", "type": "color", "$description": "Карточки чуть светлее фона" },
+      "panelAlt": { "value": "#eeeeee", "type": "color", "$description": "Вторичная поверхность (--g-surface), фон колонок" },
+      "border": { "value": "#dddfe3", "type": "color", "$description": "--g-muted 26% поверх фона (color-mix → hex)" },
+      "borderStrong": { "value": "#bfc4cd", "type": "color", "$description": "--g-muted 55% поверх фона (color-mix → hex)" },
+      "text": { "value": "#393e46", "type": "color", "$description": "Основной текст/акцент (--g-ink)" },
+      "textMuted": { "value": "#929aab", "type": "color", "$description": "Вторичный текст/границы (--g-muted)" },
+      "accent": { "value": "#393e46", "type": "color", "$description": "Монохром: акцент = цвет чернил (--g-ink)" },
+      "accentStrong": { "value": "#2e3239", "type": "color" },
+      "accentSoft": { "value": "#e1e3e6", "type": "color", "$description": "--g-muted 22% поверх фона (color-mix → hex)" },
+      "warn": { "value": "#d97706", "type": "color", "$description": "Унаследован от светлой темы" },
+      "warnSoft": { "value": "#fef3c7", "type": "color" },
+      "danger": { "value": "#dc2626", "type": "color", "$description": "Унаследован от светлой темы" },
+      "dangerStrong": { "value": "#b91c1c", "type": "color" },
+      "dangerSoft": { "value": "#fee2e2", "type": "color" },
+      "titlebar": { "value": "#fcfcfc", "type": "color", "$description": "Белый 60% + фон профиля (color-mix → hex)" },
+      "overlay": { "value": "rgba(57,62,70,0.45)", "type": "color", "$description": "Чернильное затемнение под модалками" },
+      "toastInfo": { "value": "#334155", "type": "color", "$description": "Унаследован от светлой темы" },
+      "status": {
+        "todo": { "value": "#64748b", "type": "color", "$description": "--col-slate светлой темы" },
+        "inProgress": { "value": "#d97706", "type": "color", "$description": "--col-amber = warn светлой темы" },
+        "done": { "value": "#393e46", "type": "color", "$description": "--col-emerald = var(--accent) = чернильный акцент профиля" }
+      }
+    },
+    "shadow": {
+      "card": {
+        "value": [
+          { "color": "rgba(15,23,42,0.08)", "type": "dropShadow", "x": 0, "y": 1, "blur": 3, "spread": 0 }
+        ],
+        "type": "boxShadow",
+        "$description": "Унаследован от светлой темы"
+      },
+      "modal": {
+        "value": [
+          { "color": "rgba(15,23,42,0.14)", "type": "dropShadow", "x": 0, "y": 10, "blur": 30, "spread": 0 }
+        ],
+        "type": "boxShadow"
+      }
+    }
+  },
+  "forest": {
+    "$description": "Цветовой профиль «Лес» (data-profile=forest, закрепляет тёмный режим). Палитра Color Hunt #181c14 / #3c3d37 / #697565 / #ecdfcc; warn/danger/тени унаследованы от тёмной темы, производные color-mix пересчитаны в hex поверх фона #181c14",
+    "$themes": [
+      {
+        "label": "Forest",
+        "selectedTokenSets": { "forest": "source", "core": "source" }
+      }
+    ],
+    "color": {
+      "$description": "Палитра профиля forest (тёмный оливковый)",
+      "bg": { "value": "#181c14", "type": "color", "$description": "Фон окна (--f-bg)" },
+      "bgDeep": { "value": "#131610", "type": "color", "$description": "Фон 80% + чёрный (color-mix → hex)" },
+      "panel": { "value": "#3c3d37", "type": "color", "$description": "Панели (--f-surface)" },
+      "panelAlt": { "value": "#2c2e27", "type": "color", "$description": "Панель 55% + фон (color-mix → hex), фон колонок" },
+      "border": { "value": "#36372e", "type": "color", "$description": "Крем 14% поверх фона (color-mix → hex)" },
+      "borderStrong": { "value": "#495145", "type": "color", "$description": "--f-muted 60% поверх фона (color-mix → hex)" },
+      "text": { "value": "#ecdfcc", "type": "color", "$description": "Основной текст/акцент — крем (--f-cream)" },
+      "textMuted": { "value": "#697565", "type": "color", "$description": "Вторичный текст (--f-muted)" },
+      "accent": { "value": "#ecdfcc", "type": "color", "$description": "Акцент = крем профиля (--f-cream)" },
+      "accentStrong": { "value": "#efe5d5", "type": "color", "$description": "Крем 82% + белый (color-mix → hex)" },
+      "accentSoft": { "value": "#3e3f35", "type": "color", "$description": "Крем 18% поверх фона (color-mix → hex)" },
+      "warn": { "value": "#f59e0b", "type": "color", "$description": "Унаследован от тёмной темы" },
+      "warnSoft": { "value": "#451a03", "type": "color" },
+      "danger": { "value": "#f87171", "type": "color", "$description": "Унаследован от тёмной темы" },
+      "dangerStrong": { "value": "#ef4444", "type": "color" },
+      "dangerSoft": { "value": "#450a0a", "type": "color" },
+      "titlebar": { "value": "#31332d", "type": "color", "$description": "Панель 70% + фон (color-mix → hex)" },
+      "overlay": { "value": "rgba(10,12,8,0.55)", "type": "color", "$description": "Тёмно-оливковое затемнение" },
+      "toastInfo": { "value": "#334155", "type": "color", "$description": "Унаследован от тёмной темы" },
+      "status": {
+        "todo": { "value": "#94a3b8", "type": "color", "$description": "--col-slate тёмной темы" },
+        "inProgress": { "value": "#f59e0b", "type": "color", "$description": "--col-amber = warn тёмной темы" },
+        "done": { "value": "#ecdfcc", "type": "color", "$description": "--col-emerald = var(--accent) = крем профиля" }
+      }
+    },
+    "shadow": {
+      "card": {
+        "value": [
+          { "color": "rgba(0,0,0,0.4)", "type": "dropShadow", "x": 0, "y": 1, "blur": 3, "spread": 0 }
+        ],
+        "type": "boxShadow",
+        "$description": "Унаследован от тёмной темы"
+      },
+      "modal": {
+        "value": [
+          { "color": "rgba(0,0,0,0.55)", "type": "dropShadow", "x": 0, "y": 10, "blur": 30, "spread": 0 }
+        ],
+        "type": "boxShadow"
+      }
+    }
+  },
+  "ocean": {
+    "$description": "Цветовой профиль «Океан» (data-profile=ocean, закрепляет тёмный режим; синий — явное исключение из базовой палитры по запросу пользователя). Палитра Color Hunt #27374d / #526d82 / #9db2bf / #dde6ed; warn/danger/тени унаследованы от тёмной темы, производные color-mix пересчитаны в hex поверх фона #27374d",
+    "$themes": [
+      {
+        "label": "Ocean",
+        "selectedTokenSets": { "ocean": "source", "core": "source" }
+      }
+    ],
+    "color": {
+      "$description": "Палитра профиля ocean (тёмный сине-стальной)",
+      "bg": { "value": "#27374d", "type": "color", "$description": "Фон окна (--o-bg)" },
+      "bgDeep": { "value": "#202d3f", "type": "color", "$description": "Фон 82% + чёрный (color-mix → hex)" },
+      "panel": { "value": "#526d82", "type": "color", "$description": "Панели (--o-surface)" },
+      "panelAlt": { "value": "#3f556a", "type": "color", "$description": "Панель 55% + фон (color-mix → hex), фон колонок" },
+      "border": { "value": "#445367", "type": "color", "$description": "Светлый 16% поверх фона (color-mix → hex)" },
+      "borderStrong": { "value": "#6e8191", "type": "color", "$description": "--o-muted 60% поверх фона (color-mix → hex)" },
+      "text": { "value": "#dde6ed", "type": "color", "$description": "Основной текст/акцент — светлый (--o-light)" },
+      "textMuted": { "value": "#9db2bf", "type": "color", "$description": "Вторичный текст (--o-muted)" },
+      "accent": { "value": "#dde6ed", "type": "color", "$description": "Акцент = светлый тон профиля (--o-light)" },
+      "accentStrong": { "value": "#e2eaf0", "type": "color", "$description": "Светлый 84% + белый (color-mix → hex)" },
+      "accentSoft": { "value": "#48576a", "type": "color", "$description": "Светлый 18% поверх фона (color-mix → hex)" },
+      "warn": { "value": "#f59e0b", "type": "color", "$description": "Унаследован от тёмной темы" },
+      "warnSoft": { "value": "#451a03", "type": "color" },
+      "danger": { "value": "#f87171", "type": "color", "$description": "Унаследован от тёмной темы" },
+      "dangerStrong": { "value": "#ef4444", "type": "color" },
+      "dangerSoft": { "value": "#450a0a", "type": "color" },
+      "titlebar": { "value": "#455d72", "type": "color", "$description": "Панель 70% + фон (color-mix → hex)" },
+      "overlay": { "value": "rgba(15,23,42,0.55)", "type": "color", "$description": "Сине-стальное затемнение" },
+      "toastInfo": { "value": "#334155", "type": "color", "$description": "Унаследован от тёмной темы" },
+      "status": {
+        "todo": { "value": "#94a3b8", "type": "color", "$description": "--col-slate тёмной темы" },
+        "inProgress": { "value": "#f59e0b", "type": "color", "$description": "--col-amber = warn тёмной темы" },
+        "done": { "value": "#dde6ed", "type": "color", "$description": "--col-emerald = var(--accent) = светлый тон профиля" }
+      }
+    },
+    "shadow": {
+      "card": {
+        "value": [
+          { "color": "rgba(0,0,0,0.4)", "type": "dropShadow", "x": 0, "y": 1, "blur": 3, "spread": 0 }
+        ],
+        "type": "boxShadow",
+        "$description": "Унаследован от тёмной темы"
       },
       "modal": {
         "value": [

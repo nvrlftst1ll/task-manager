@@ -380,6 +380,56 @@ renderer — до механизма акселераторов они не до
 --disable-gpu), включая переписанный тест (599ms). lint 0/0,
 typecheck 0/0, unit 377/377 после правки.
 
+## ERR-016 — 2026-12-02 — версия 1.5.1 (сборка dmg в CI)
+
+### Ошибка
+
+Прогон CI #10: job «Package (macos-latest — dmg)» упал без логов —
+статус «This job was cancelled». Аннотации GitHub: «Internal server
+error. Correlation ID: …», «The job was not acquired by Runner of type
+hosted even after multiple attempts», уведомление «Due to capacity
+constraints, jobs targeting macOS arm64 runners may experience longer
+queue times». Linux (AppImage) и Windows (NSIS) в том же прогоне
+зелёные.
+
+### Причина
+
+Инфраструктура GitHub Actions, не код: свободный macOS-раннер так и не
+был выделен (ёмкость arm64-пулов ограничена, `macos-latest` указывает
+на самый популярный образ с самой длинной очередью). Job был снят до
+первого шага. Дополнительный фактор: `concurrency.cancel-in-progress:
+true` на группе `ci-<ref>` мог отменить ожидающий очередь job при
+повторном push того же тега — дорогая упаковка сбрасывалась на этапе
+ожидания раннера. Попутно вскрылся продуктовый пробел: dmg собирался
+только под архитектуру раннера (arm64) — Intel-Маки установщиком не
+покрывались вовсе.
+
+### Решение (полное)
+
+1. Матрица packaging: `macos-latest` → пин `macos-15` — фиксированный
+   стабильный образ, очередь короче, чем у «latest» (который к тому же
+   молча мигрирует на новые версии).
+2. Concurrency: отмена устаревших прогонов работает только для веток —
+   `cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}`;
+   теги не отменяются.
+3. `build.mac.target` в package.json — dmg сразу под две архитектуры
+   (`arch: ["x64", "arm64"]`): одно задание → `*-x64.dmg` + `*-arm64.dmg`.
+   Electron 33 и better-sqlite3 имеют готовые артефакты для обеих
+   архитектур, кросс-сборка не исполняет чужой код (скачивание + lipo),
+   две очереди к дефицитным macOS-раннерам не нужны.
+4. Инструкция по ретраю зашита в комментарии workflow: при повторном
+   дефиците ёмкости — «Re-run failed jobs» перезапускает только упавшую
+   матрицу (fail-fast: false), успешные Linux/Windows не пересобираются.
+
+### Проверка
+
+actionlint 1.7.12 — 0 проблем (выражения concurrency, матрица, шаги).
+Локальная CI-симуляция после правок: typecheck 0/0 (renderer +
+electron), ESLint 0, unit 377/377 (12 файлов), integration 94/94
+(better-sqlite3 пересобран под Node), vite+esbuild build OK (480 kB js
+/ 149 kB gzip). Сам запуск macOS-упаковки возможен только на
+GitHub-раннере — ожидается в прогоне по следующему тегу (v1.5.1).
+
 ## Известные проблемы (открытые)
 
 - **Prettier-форматирование 14 старых файлов**: `npm run format`
