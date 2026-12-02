@@ -269,7 +269,7 @@ function setShadow(f, c) {
   safe(() => {
     f.effects = [{
       type: 'DROP_SHADOW', color: c, offset: { x: 0, y: 1 },
-      radius: 3, spread: 0, visible: true, blendMode: 'NORMAL',
+      radius: 4, spread: 0, visible: true, blendMode: 'NORMAL',
     }];
   });
 }
@@ -429,7 +429,7 @@ function button(label, C, variant, opts) {
   const ghost = variant === 'ghost';
   const pad = o.lg ? [11, 20, 11, 20] : [8, 14, 8, 14];
   const f = box('Button / ' + label, {
-    layout: 'HORIZONTAL', gap: 7, pad, radius: 9, center: true, center2: true,
+    layout: 'HORIZONTAL', gap: 7, pad, radius: 8, center: true, center2: true,
     fill: isPrimary ? C.accent : (isDanger ? C.danger : (ghost ? null : C.panel)),
     stroke: ghost ? C.borderStrong : (isPrimary ? C.accent : (isDanger ? C.danger : C.borderStrong)),
     dash: ghost ? [5, 4] : undefined,
@@ -513,10 +513,10 @@ function kbd(label, C) {
 function inputBox(w, h, value, C, opts) {
   const o = opts || {};
   const f = box('Input' + (o.name ? ' / ' + o.name : ''), {
-    w, h, fill: C.panel, radius: 9, stroke: o.error ? C.danger : C.borderStrong, clip: true,
+    w, h, fill: C.panel, radius: 8, stroke: o.error ? C.danger : C.borderStrong, clip: true,
   });
   place(f, txt(value, {
-    size: 13.5, color: o.muted ? C.textMuted : C.text, name: 'value',
+    size: 14, color: o.muted ? C.textMuted : C.text, name: 'value',
   }), 12, Math.max(2, Math.round((h - 18) / 2) - 1));
   return f;
 }
@@ -524,7 +524,7 @@ function inputBox(w, h, value, C, opts) {
 /** Селект тулбара («Статус: все»). */
 function selectBox(w, label, C) {
   const f = box('Select / ' + label, { w, h: 32, fill: C.panel, radius: 8, stroke: C.borderStrong, clip: true });
-  place(f, txt(label, { size: 12.5, color: C.text }), 10, 8);
+  place(f, txt(label, { size: 13, color: C.text }), 10, 8);
   // стрелка-шеврон
   const c1 = rect(7, 1.6, C.textMuted, { rotation: 45, name: 'chevron 1' });
   const c2 = rect(7, 1.6, C.textMuted, { rotation: -45, name: 'chevron 2' });
@@ -595,7 +595,7 @@ function titleBar(C, width, opts) {
     const avatar = box('avatar', { w: 28, h: 28, radius: 999, fill: pc.color, clip: true, name: 'avatar' });
     place(avatar, txt(pc.initials, { size: 11, weight: 700, color: '#ffffff', center: true }), 28 / 2 - pc.initials.length * 3.2, 8);
     put(prof, avatar);
-    put(prof, txt(pc.name, { size: 12.5, weight: 600 }));
+    put(prof, txt(pc.name, { size: 13, weight: 600 }));
     place(f, prof, width - 124 - 12 - chipW, 5);
   }
 
@@ -622,9 +622,9 @@ function toolbar(C, width) {
   // строка 1: поиск + счётчик + кнопка создания
   const search = box('Search', { w: 420, h: 38, fill: C.panel, radius: 10, stroke: C.borderStrong, clip: true });
   place(search, searchIcon(C), 12, 10);
-  place(search, txt('Поиск по названию, описанию, тегам…', { size: 13.5, color: C.textMuted }), 38, 10);
+  place(search, txt('Поиск по названию, описанию, тегам…', { size: 14, color: C.textMuted }), 38, 10);
   place(f, search, 0, 0);
-  place(f, txt('Всего: 4   ·   Просрочено: 1', { size: 12.5, color: C.textMuted }), 444, 11);
+  place(f, txt('Всего: 4   ·   Просрочено: 1', { size: 13, color: C.textMuted }), 444, 11);
   place(f, button('+  Новая задача', C, 'primary'), width - 158, 3);
 
   // строка 2: фильтры
@@ -659,12 +659,12 @@ function taskCard(C, task) {
     : task.prio === 'medium' ? [C.warnSoft, C.warn] : [C.chipLowBg, C.textMuted];
   place(f, chip(task.prio === 'high' ? 'Высокий' : task.prio === 'medium' ? 'Средний' : 'Низкий', C, chipColors[0], chipColors[1]), 15, 12);
   if (task.overdue) {
-    place(f, txt('Просрочено', { size: 10.5, weight: 700, color: C.danger, upper: true, ls: 0.4 }), CARD_W - 105, 14);
+    place(f, txt('Просрочено', { size: 11, weight: 700, color: C.danger, upper: true, ls: 0.4 }), CARD_W - 105, 14);
   } else if (task.done) {
-    place(f, txt('Готово', { size: 10.5, weight: 700, color: C.accent, upper: true, ls: 0.4 }), CARD_W - 72, 14);
+    place(f, txt('Готово', { size: 11, weight: 700, color: C.accent, upper: true, ls: 0.4 }), CARD_W - 72, 14);
   }
 
-  place(f, txt(task.title, { size: 13.5, weight: 700, lh: 18 }), 15, 34);
+  place(f, txt(task.title, { size: 14, weight: 700, lh: 18 }), 15, 34);
   if (hasDesc) {
     const d = txt(task.desc, { size: 12, color: C.textMuted, lh: 17, name: 'desc' });
     place(f, d, 15, 55);
@@ -676,7 +676,7 @@ function taskCard(C, task) {
   let mx = 15;
   if (task.deadline) {
     const dl = txt(task.deadline, {
-      size: 11.5, weight: 600, color: task.overdue ? C.danger : C.textMuted,
+      size: 12, weight: 600, color: task.overdue ? C.danger : C.textMuted,
     });
     place(f, dl, mx, metaY);
     mx += task.deadline.length * 6.6 + 12;
@@ -727,7 +727,7 @@ function column(C, status, count, tasks, opts) {
   }
   if (!tasks.length) {
     const empty = box('empty state', { h: 64, fill: null, radius: 10, stroke: C.borderStrong, dash: [6, 4], clip: true });
-    place(empty, txt('Перетащите задачу сюда', { size: 12.5, color: C.textMuted, center: true }), 0, 25);
+    place(empty, txt('Перетащите задачу сюда', { size: 13, color: C.textMuted, center: true }), 0, 25);
     safe(() => { empty.children[0].resize(COL_W - 20, 16); });
     put(list, empty, { stretch: true });
   }
@@ -802,7 +802,7 @@ function createTaskModalScreen() {
   // шапка
   const head = box('head', { h: 50, fill: null, clip: true });
   put(modal, head, { stretch: true });
-  place(head, txt('Новая задача', { size: 15, weight: 700 }), 18, 16);
+  place(head, txt('Новая задача', { size: 16, weight: 700 }), 18, 16);
   const closeBtn = box('close', { w: 30, h: 30, fill: null, radius: 8 });
   place(closeBtn, closeIcon(C), 9, 9);
   place(head, closeBtn, MODAL_W - 44, 10);
@@ -834,7 +834,7 @@ function createTaskModalScreen() {
       layout: 'HORIZONTAL', pad: [3, 10, 3, 10], radius: 6,
       fill: active ? C.panel : null, center2: true,
     });
-    put(it, txt(label, { size: 11.5, weight: 600, color: active ? C.text : C.textMuted }));
+    put(it, txt(label, { size: 12, weight: 600, color: active ? C.text : C.textMuted }));
     return it;
   };
   put(mdTabs, mdTab('Редактор', true));
@@ -855,10 +855,10 @@ function createTaskModalScreen() {
   put(f3, seg, { stretch: false });
   const segItem = (label, fg, active) => {
     const it = box('opt / ' + label, {
-      layout: 'HORIZONTAL', pad: [6, 12, 6, 12], radius: 7,
+      layout: 'HORIZONTAL', pad: [6, 12, 6, 12], radius: 6,
       fill: active ? C.panel : null, shadow: active ? C.shadow : undefined, center2: true,
     });
-    put(it, txt(label, { size: 12.5, weight: 600, color: active ? fg : C.textMuted }));
+    put(it, txt(label, { size: 13, weight: 600, color: active ? fg : C.textMuted }));
     return it;
   };
   put(seg, segItem('Низкий', '#475569', false));
@@ -875,14 +875,14 @@ function createTaskModalScreen() {
   put(body, f5, { stretch: true });
   put(f5, txt('Теги (до 10)', { size: 12, weight: 700, color: C.textMuted, upper: true, ls: 0.4 }), { stretch: true });
   const tags = box('tags editor', {
-    layout: 'HORIZONTAL', gap: 6, pad: [8, 8, 8, 8], fill: C.panel, radius: 9,
+    layout: 'HORIZONTAL', gap: 6, pad: [8, 8, 8, 8], fill: C.panel, radius: 8,
     stroke: C.borderStrong, wrap: true,
   });
   put(f5, tags, { stretch: true });
   // чипы тегов с цветами (TagChip.tsx: точка + подложка + текст) и × удаления
   put(tags, tagRemovable('работа', C, 'amber'));
   put(tags, tagRemovable('дизайн', C, 'purple'));
-  put(tags, txt('Добавить тег…', { size: 12.5, color: C.textMuted }));
+  put(tags, txt('Добавить тег…', { size: 13, color: C.textMuted }));
 
   // футер (auto-layout: элементы выравниваются вправо)
   const foot = box('foot', {
@@ -913,7 +913,7 @@ function detailModalScreen() {
 
   const head = box('head', { h: 50, fill: null, clip: true });
   put(modal, head, { stretch: true });
-  place(head, txt('Детали задачи', { size: 15, weight: 700 }), 18, 16);
+  place(head, txt('Детали задачи', { size: 16, weight: 700 }), 18, 16);
   const closeBtn = box('close', { w: 30, h: 30, fill: null, radius: 8 });
   place(closeBtn, closeIcon(C), 9, 9);
   place(head, closeBtn, MODAL_W - 44, 10);
@@ -921,7 +921,7 @@ function detailModalScreen() {
 
   const body = box('body', { layout: 'VERTICAL', gap: 14, pad: [16, 18, 16, 18], fill: null });
   put(modal, body, { stretch: true });
-  put(body, txt('Собрать отчёт по спринту', { size: 17, weight: 700, lh: 22 }), { stretch: true });
+  put(body, txt('Собрать отчёт по спринту', { size: 18, weight: 700, lh: 22 }), { stretch: true });
 
   // строка «Статус» с чипами-кнопками
   const rowStatus = box('row / Статус', { layout: 'HORIZONTAL', gap: 10, center2: true, fill: null });
@@ -929,10 +929,10 @@ function detailModalScreen() {
   place(rowStatus, txt('СТАТУС', { size: 12, weight: 700, color: C.textMuted, ls: 0.4 }), 0, 2);
   const stBtn = (label, active) => {
     const b = box('st / ' + label, {
-      layout: 'HORIZONTAL', pad: [5, 12, 5, 12], radius: 9, center2: true,
+      layout: 'HORIZONTAL', pad: [5, 12, 5, 12], radius: 8, center2: true,
       fill: active ? C.accentSoft : C.panel, stroke: active ? C.accent : C.borderStrong,
     });
-    put(b, txt(label, { size: 12.5, weight: 600, color: active ? C.accentStrong : C.textMuted }));
+    put(b, txt(label, { size: 13, weight: 600, color: active ? C.accentStrong : C.textMuted }));
     return b;
   };
   put(rowStatus, stBtn('To Do', false));
@@ -987,7 +987,7 @@ function settingsScreen() {
   // шапка: назад + заголовок
   const head = box('head', { h: 54, fill: null, clip: true });
   place(inner, head, 0, 16);
-  const back = box('btn / back', { w: 28, h: 28, fill: C.panel, radius: 7, stroke: C.borderStrong, clip: true });
+  const back = box('btn / back', { w: 28, h: 28, fill: C.panel, radius: 6, stroke: C.borderStrong, clip: true });
   const b1 = rect(8, 1.8, C.textMuted, { rotation: 45, name: 'chevron 1' });
   const b2 = rect(8, 1.8, C.textMuted, { rotation: -45, name: 'chevron 2' });
   place(back, b1, 8, 8);
@@ -1010,7 +1010,7 @@ function settingsScreen() {
   const row = (s, label, control) => {
     const r = box('row', { layout: 'HORIZONTAL', between: true, center2: true, fill: null });
     put(s, r, { stretch: true });
-    put(r, txt(label, { size: 13.5 }));
+    put(r, txt(label, { size: 14 }));
     put(r, control);
     return r;
   };
@@ -1022,17 +1022,17 @@ function settingsScreen() {
     });
     const opt = (label, active) => {
       const it = box('opt / ' + label, {
-        layout: 'HORIZONTAL', pad: [6, 14, 6, 14], radius: 7,
+        layout: 'HORIZONTAL', pad: [6, 14, 6, 14], radius: 6,
         fill: active ? C.panel : null, shadow: active ? C.shadow : undefined, center2: true,
       });
-      put(it, txt(label, { size: 12.5, weight: 600, color: active ? C.text : C.textMuted }));
+      put(it, txt(label, { size: 13, weight: 600, color: active ? C.text : C.textMuted }));
       return it;
     };
     put(seg, opt('Светлая', false));
     put(seg, opt('Тёмная', true));
     put(seg, opt('Системная', false));
     row(s, 'Тема оформления', seg);
-    put(s, txt('Системная тема следует за настройками ОС. Изменение применяется сразу и сохраняется в базе.', { size: 12.5, color: C.textMuted, lh: 19 }), { stretch: true });
+    put(s, txt('Системная тема следует за настройками ОС. Изменение применяется сразу и сохраняется в базе.', { size: 13, color: C.textMuted, lh: 19 }), { stretch: true });
 
     // --- Цветовой профиль: 3 карточки с 4 свотчами ---
     put(s, txt('Цветовой профиль', { size: 12, weight: 700, color: C.textMuted, upper: true, ls: 0.4 }), { stretch: true });
@@ -1050,14 +1050,14 @@ function settingsScreen() {
       for (const c of PROFILE_SWATCHES[key]) {
         put(sw, ellipse(12, 12, c, { name: c }));
       }
-      put(card, txt(label, { size: 12.5, weight: 600 }));
+      put(card, txt(label, { size: 13, weight: 600 }));
       if (active) put(card, checkIcon(C.accent));
       return card;
     };
     put(profileCards, profileCard('graphite', 'Графит', false));
     put(profileCards, profileCard('forest', 'Лес', true));
     put(profileCards, profileCard('ocean', 'Океан', false));
-    put(s, txt('Готовая палитра поверх базовой темы: «Графит» закрепляет светлый режим, «Лес» и «Океан» — тёмный.', { size: 12.5, color: C.textMuted, lh: 19 }), { stretch: true });
+    put(s, txt('Готовая палитра поверх базовой темы: «Графит» закрепляет светлый режим, «Лес» и «Океан» — тёмный.', { size: 13, color: C.textMuted, lh: 19 }), { stretch: true });
 
     // --- Язык интерфейса: Русский / English ---
     const langSeg = box('segmented / language', {
@@ -1072,7 +1072,7 @@ function settingsScreen() {
   section('Уведомления о дедлайнах', (s) => {
     row(s, 'Показывать системные уведомления', switchToggle(C, true));
     row(s, 'Напоминать заранее', selectBox(140, 'За 6 часов', C));
-    put(s, txt('Один раз на задачу: за N часов до дедлайна и в момент просрочки. Клик по уведомлению открывает окно приложения.', { size: 12.5, color: C.textMuted, lh: 19 }), { stretch: true });
+    put(s, txt('Один раз на задачу: за N часов до дедлайна и в момент просрочки. Клик по уведомлению открывает окно приложения.', { size: 13, color: C.textMuted, lh: 19 }), { stretch: true });
   });
 
   // Горячие клавиши
@@ -1123,7 +1123,7 @@ function colorPickerScreen() {
   // шапка
   const head = box('head', { h: 50, fill: null, clip: true });
   put(modal, head, { stretch: true });
-  place(head, txt('Цвет тега', { size: 15, weight: 700 }), 18, 16);
+  place(head, txt('Цвет тега', { size: 16, weight: 700 }), 18, 16);
   const closeBtn = box('close', { w: 30, h: 30, fill: null, radius: 8 });
   place(closeBtn, closeIcon(C), 9, 9);
   place(head, closeBtn, W - 44, 10);
@@ -1138,7 +1138,7 @@ function colorPickerScreen() {
   const ctx = box('context row', { layout: 'HORIZONTAL', gap: 10, center2: true, fill: null });
   put(body, ctx, { stretch: true });
   put(ctx, txt('ТЕГ', { size: 12, weight: 700, color: C.textMuted, ls: 0.4 }));
-  put(ctx, tagChip('дизайн', C, 'emerald', { size: 11.5, pad: [2, 10, 2, 10] }));
+  put(ctx, tagChip('дизайн', C, 'emerald', { size: 12, pad: [2, 10, 2, 10] }));
 
   // ряд пресетов: 8 свотчей цветов тегов + «Свой цвет» (конический)
   const presets = box('presets', { layout: 'HORIZONTAL', gap: 8, center2: true, fill: null });
@@ -1214,8 +1214,8 @@ function colorPickerScreen() {
     w: IN_W, h: 30, fill: C.panel, radius: 8, stroke: C.borderStrong, clip: true,
   });
   put(body, hexField, { stretch: true });
-  place(hexField, txt('#', { size: 12.5, weight: 700, color: C.textMuted, name: 'prefix' }), 10, 7);
-  place(hexField, txt('059669', { size: 12.5, weight: 600, name: 'value' }), 22, 7);
+  place(hexField, txt('#', { size: 13, weight: 700, color: C.textMuted, name: 'prefix' }), 10, 7);
+  place(hexField, txt('059669', { size: 13, weight: 600, name: 'value' }), 22, 7);
 
   const rgbRow = box('rgb fields', { layout: 'HORIZONTAL', gap: 6, fill: null });
   put(body, rgbRow, { stretch: true });
@@ -1224,7 +1224,7 @@ function colorPickerScreen() {
       w: (IN_W - 12) / 3, h: 30, fill: C.panel, radius: 8, stroke: C.borderStrong, clip: true,
     });
     place(fld, txt(label, { size: 11, weight: 700, color: C.textMuted, name: 'label' }), 8, 8);
-    place(fld, txt(String(value), { size: 12.5, weight: 600, name: 'value' }), 26, 7);
+    place(fld, txt(String(value), { size: 13, weight: 600, name: 'value' }), 26, 7);
     return fld;
   };
   put(rgbRow, rgbField('R', 5));
@@ -1298,7 +1298,7 @@ function onboardingScreen() {
   place(f, modal, (SCREEN_W - W) / 2, 120);
 
   put(modal, txt('Добро пожаловать в Task Manager', { size: 18, weight: 700 }), { stretch: true });
-  put(modal, txt('Канбан-доска с drag-and-drop, дедлайнами, тегами и системными уведомлениями. Все данные остаются на вашем компьютере.', { size: 13.5, color: C.textMuted, lh: 20 }), { stretch: true });
+  put(modal, txt('Канбан-доска с drag-and-drop, дедлайнами, тегами и системными уведомлениями. Все данные остаются на вашем компьютере.', { size: 14, color: C.textMuted, lh: 20 }), { stretch: true });
 
   // выбор темы: 3 карточки
   put(modal, txt('Тема', { size: 12, weight: 700, color: C.textMuted, upper: true, ls: 0.4 }), { stretch: true });
@@ -1316,7 +1316,7 @@ function onboardingScreen() {
     put(card, preview, { stretch: true });
     const labelRow = box('label', { layout: 'HORIZONTAL', gap: 6, center2: true, fill: null });
     put(card, labelRow, { stretch: true });
-    put(labelRow, txt(label, { size: 12.5, weight: 600 }));
+    put(labelRow, txt(label, { size: 13, weight: 600 }));
     if (active) put(labelRow, checkIcon(C.accent));
     return card;
   };
@@ -1455,7 +1455,7 @@ function uiKitScreen() {
   const profileRow = (key, label) => {
     const r = box('profile palette / ' + label, { layout: 'HORIZONTAL', gap: 14, center2: true, fill: null });
     place(f, r, 32, y);
-    put(r, txt(label, { size: 12.5, weight: 600, color: C.text }));
+    put(r, txt(label, { size: 13, weight: 600, color: C.text }));
     for (const c of PROFILE_SWATCHES[key]) {
       const g = box('swatch / ' + c, { w: 64, fill: null, clip: true });
       put(r, g);
@@ -1487,7 +1487,7 @@ function uiKitScreen() {
     put(rowCols, r);
     put(r, rect(22, 4, COL_LIGHT[key], { radius: 2, name: 'strip' }));
     put(r, ellipse(9, 9, COL_LIGHT[key], { name: 'dot' }));
-    put(r, txt(key, { size: 12.5, weight: 600, color: C.text }));
+    put(r, txt(key, { size: 13, weight: 600, color: C.text }));
   }
   y += 46;
 

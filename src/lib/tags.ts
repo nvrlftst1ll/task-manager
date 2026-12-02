@@ -35,6 +35,12 @@ export function pickDefaultTagColor(tag: string): TagColor {
  * Итоговый цвет тега для рендера чипа: явный override владельца
  * (карта из tagsStore/API — именованный пресет или кастомный hex),
  * иначе детерминированный дефолт.
+ *
+ * Чтение только через own-property: прямой доступ `overrides[tag]`
+ * для тегов с именами членов Object.prototype («toString»,
+ * «constructor», «valueOf», «__proto__») вытаскивает унаследованные
+ * функцию/объект вместо «нет override» — функция уезжала в рендер
+ * чипа как «цвет» (найдено фаззингом, ERR-017).
  * @param tag строка тега
  * @param overrides сохранённые владельцем цвета (Record тег → значение)
  * @returns цвет чипа тега (пресет или `#rrggbb`)
@@ -43,7 +49,9 @@ export function resolveTagColor(
   tag: string,
   overrides: Record<string, TagColorValue>,
 ): TagColorValue {
-  return overrides[tag] ?? pickDefaultTagColor(tag);
+  return Object.prototype.hasOwnProperty.call(overrides, tag)
+    ? overrides[tag]
+    : pickDefaultTagColor(tag);
 }
 // ============================================================
 // [END: Чистая логика цветов тегов]

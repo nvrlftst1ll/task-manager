@@ -1,14 +1,14 @@
 {
   "name": "task-manager",
   "productName": "Task Manager",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Кроссплатформенный менеджер задач: Electron + React 18 + TypeScript + Zustand + better-sqlite3 (IPC)",
   "private": true,
   "main": "dist-electron/main.js",
   "author": "Task Manager Team",
   "license": "MIT",
   "engines": {
-    "node": ">=18"
+    "node": ">=20.19"
   },
   "scripts": {
     "dev": "concurrently -k -n RENDERER,MAIN,ELECTRON -c cyan,magenta,green \"npm:dev:renderer\" \"npm:dev:main\" \"npm:dev:electron\"",
@@ -21,9 +21,13 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.electron.json",
     "lint": "cross-env ESLINT_USE_FLAT_CONFIG=false eslint . --ext .ts,.tsx --max-warnings 0",
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"electron/**/*.ts\" \"tests/**/*.ts\"",
-    "test": "vitest run tests/unit --reporter verbose",
+    "test": "vitest run tests/unit tests/regression --reporter verbose",
+    "test:coverage": "vitest run tests/unit tests/regression --coverage",
     "test:integration": "npm rebuild better-sqlite3 && vitest run tests/integration --reporter verbose",
     "test:e2e": "npm run build && playwright test",
+    "fuzz": "FUZZ_NUM_RUNS=1000 FUZZ_SEED=1337 vitest run --config vitest.fuzz.config.ts",
+    "fuzz:ci": "FUZZ_NUM_RUNS=100 FUZZ_SEED=42 vitest run --config vitest.fuzz.config.ts",
+    "audit": "npm audit --omit=dev --audit-level=high",
     "postinstall": "electron-builder install-app-deps",
     "dist": "npm run build && electron-builder"
   },
@@ -41,25 +45,27 @@
   "devDependencies": {
     "@playwright/test": "^1.49.1",
     "@types/better-sqlite3": "^7.6.12",
-    "@types/node": "^20.17.0",
+    "@types/node": "^24.19.4",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@typescript-eslint/eslint-plugin": "^7.18.0",
     "@typescript-eslint/parser": "^7.18.0",
-    "@vitejs/plugin-react": "^4.3.4",
+    "@vitejs/plugin-react": "^5.2.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "concurrently": "^9.1.0",
     "cross-env": "^7.0.3",
     "electron": "^33.2.0",
-    "electron-builder": "^25.1.8",
-    "esbuild": "^0.24.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
     "eslint": "^8.57.1",
     "eslint-config-prettier": "^9.1.0",
     "eslint-plugin-react-hooks": "^4.6.2",
+    "fast-check": "^3.23.2",
     "playwright": "^1.49.1",
     "prettier": "^3.4.2",
     "typescript": "~5.6.3",
-    "vite": "^5.4.11",
-    "vitest": "^2.1.8",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2",
     "wait-on": "^8.0.1"
   },
   "build": {
@@ -97,6 +103,7 @@
   },
   "allowScripts": {
     "better-sqlite3@11.10.0": true,
+    "esbuild@0.28.2": true,
     "esbuild@0.24.2": true,
     "esbuild@0.21.5": true,
     "electron@33.4.11": true

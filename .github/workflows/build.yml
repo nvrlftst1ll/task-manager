@@ -9,13 +9,20 @@
 #                                │     только по тегам v*.*.*) ──→ release
 #                                └────────────────────────────────┘
 #
-#   1. quality     — ESLint, typecheck (2 tsconfig), unit-тесты;
+#   1. quality     — ESLint, typecheck (2 tsconfig), аудит производственного
+#                    дерева зависимостей, unit-тесты + регрессия фаззинга,
+#                    фаззинг CI-режима (100 итераций, seed 42);
 #   2. integration — SQLite-репозитории поверх настоящего better-sqlite3;
 #   3. build       — сборка renderer (Vite) и main (esbuild) + артефакт;
 #   4. e2e         — Playwright запускает Electron в xvfb (headless CI);
 #   5. package     — electron-builder: AppImage / NSIS .exe / .dmg
 #                    по тегу vX.Y.Z на трёх ОС;
 #   6. release     — черновик GitHub Release с приложенными установщиками.
+#
+# Порядок шагов quality (методология Based v1.1.4):
+#   install → lint → audit → test → fuzz → (build — отдельная задача)
+# Все шаги вызывают единые make-таргеты из Makefile — человек и CI
+# используют одни и те же команды.
 #
 # Нюансы, учтённые в конфигурации:
 #   - package-lock.json закоммичен → `npm install` ставит точные версии;
@@ -110,15 +117,32 @@ jobs:
       - name: Установка зависимостей
         run: npm install --ignore-scripts --no-audit --no-fund
 
-      # Падение любого шага останавливает пайплайн
+      # Падение любого шага останавливает пайплайн. Шаги вызывают
+      # единые make-таргеты (Makefile — единая точка входа, v1.1.4)
       - name: Линтер (ESLint)
-        run: npm run lint
+        run: make lint
 
+      # Дополнительная проверка (вне базового порядка v1.1.4):
+      # строгие типы для renderer- и electron-конфигов
       - name: Проверка типов (renderer + electron)
         run: npm run typecheck
 
-      - name: Unit-тесты (Vitest)
-        run: npm test
+      # Аудит ПРОИЗВОДСТВЕННОГО дерева зависимостей (пакуется в asar):
+      # Critical/High останавливают сборку. Полный аудит dev-цепочек
+      # инструментов — в errors.md/ERR-018 и ADR-006: 3 известных
+      # high-находки в electron-runtime и цепочке его скачивания,
+      # производственный код приложения чист
+      - name: Аудит зависимостей (prod-дерево)
+        run: make audit
+
+      # Unit-тесты + регрессия фаззинга (контрпримеры ERR-017)
+      - name: Unit-тесты + регрессия (Vitest)
+        run: make test
+
+      # Фаззинг CI-режима: 100 итераций, фиксированный seed 42,
+      # time-box 30 с/таргет (квоты методологии Based, Этап 6)
+      - name: Фаззинг (property-based, CI-режим)
+        run: make fuzz-ci
 
   # ── 2/6. Integration: настоящий SQLite в памяти ──────────────────────
   integration:
@@ -182,9 +206,9 @@ jobs:
       - name: Установка зависимостей
         run: npm install --ignore-scripts --no-audit --no-fund
 
-      # package.json: build = compile:electron (esbuild) && vite build
+      # Makefile-таргет build = compile:electron (esbuild) + vite build
       - name: Сборка приложения
-        run: npm run build
+        run: make build
 
       # Артефакт переиспользует e2e-задача: не собираем одно и то же дважды
       - name: Загрузка артефакта app-dist

@@ -1,5 +1,101 @@
 # Devlog — Task Manager
 
+## [1.7.0] - 2026-12-02
+
+Комплаенс-проход по обновлённому скиллу based-master v1.1.4 (была
+v1.1.1) + новому файлу скилла ui-design.md: аудит проекта по всем
+гейтам, закрытие пробелов, фаззинг (Этап 6 — внедрён с нуля), аудит
+зависимостей с обновлением тулчейна, токенизация дизайн-системы.
+Все прогоны зелёные: typecheck 0/0, ESLint 0, unit+regression 393,
+fuzz 37 свойств (CI: 100 итераций/seed 42; глубокий: 1000/seed 1337),
+integration 94, build, e2e 14, покрытие ~89% при пороге 80%.
+
+### Аудит по v1.1.4 (найдено → закрыто)
+
+- Makefile отсутствовал → создан: CI-таргеты install/lint/audit/
+  test/fuzz-ci/build (порядок шагов CI) + локальные dev/fuzz/clean
+  + дополнительные typecheck/test-integration/test-e2e/test-coverage/
+  dist/format; npm-скрипты package.json продублированы (Windows).
+- Шаги `audit` и `fuzz` в CI отсутствовали → build.yml: quality
+  дополнен `make audit` (после typecheck) и `make fuzz-ci` (после
+  unit), build-джоба переведена на `make build`.
+- Этап 6 (фаззинг) отсутствовал полностью → tests/fuzz/ (7 файлов,
+  37 property-свойств: color round-trip HEX↔RGB↔HSV, boardScroll
+  предикаты, tags детерминизм, markdown no-throw/счётчики, validation
+  лимиты/дедуп, columns перестановки, format round-trip),
+  vitest.fuzz.config.ts (time-box 30 с/таргет), fast-check ^3.23;
+  квоты: CI 100 итераций seed 42 / глубокий 1000 seed 1337 (env
+  FUZZ_NUM_RUNS/FUZZ_SEED).
+- fuzz-nightly.yml не было → создан: cron 20 3 * * * + workflow_
+  dispatch, глубокий фаззинг + отчёт покрытия артефактом прогона.
+- Артефакты: CHANGELOG.md (Keep a Changelog, 1.0.0→1.6.0 + 1.7.0),
+  MANIFEST.md (40 путей, 10-секундная проверка), handoff.md,
+  architecture-decisions.md (ADR-001…009), LICENSE (MIT),
+  CONTRIBUTING.md, .nvmrc (Node 20), fixtures/ + tests/regression/.
+- errors.md: приведён к формату v1.1.4 — каждой записи добавлены
+  «Источник» (enum Unit/Integration/E2E/Fuzz/Schema/CI/Self-Review/
+  Env, фиксированный регистр для grep) и «Статус»; содержимое не
+  переписывалось (append-only, оговорено в шапке).
+- testlog.md: шапка фиксирует допустимые значения «Тип» по enum
+  v1.1.4 (легаси-значения сохранены как история).
+- Порог покрытия: задан в vitest.config.ts (80% statements/branches/
+  functions/lines, факт ~89%) — ADR-005.
+- Pre-commit hooks: git-репозитория в поставке нет → отложено до
+  git init, задокументировано в ADR-008 и handoff.md.
+
+### ERR-017 — продуктовый баг из фаззинга
+
+Глубокий прогон (seed 1337, итерация 313): тег «toString» без
+сохранённого override получал цвет `[Function toString]` —
+`overrides[tag] ?? …` не учитывал цепочку прототипов (унаследованные
+«constructor»/«valueOf»/«__proto__» — та же проблема). Фикс:
+чтение только own-property через `Object.prototype.hasOwnProperty.
+call`. Регрессия: tests/regression/tags-prototype-key.spec.ts (3
+теста). Полная запись — errors.md.
+
+### ERR-018 — аудит зависимостей
+
+Полный аудит: 32 уязвимости (5 critical — цепочка vitest 2/tinypool;
+14 high — electron-builder 25-цепочка, vite 5, electron 33).
+Производственное дерево (asар): 0 уязвимостей. Тулчейн обновлён и
+переверифицирован: vitest 5.1.2 + @vitest/coverage-v8 5.1.2 +
+@types/node ^24, vite 8.4.1 + @vitejs/plugin-react ^5, esbuild ^0.28,
+electron-builder 26.18.0 (AppImage собран, better-sqlite3 пересобран
+билдером автоматически), cross-spawn 7.1.2 (npm audit fix). Остаток:
+14 (3 high) — все в dev-цепочках, план миграции Electron 33→45 —
+в handoff.md/«Известные проблемы». `make audit` гейтит prod-дерево
+(--omit=dev, Critical/High = падение) — ADR-006.
+
+### Токенизация дизайн-системы (ui-design.md)
+
+- Инвентаризация global.css: 13 размеров шрифта (дробные 10.5/11.5/
+  12.5/13.5 — 34 вхождения), line-height 18px, радиусы 3/7/9 вне
+  шкалы, нечётные отступы 5/7/9/11.
+- Снятие к шкале: типографика {11,12,13,14,16,18,20} (7 ступеней),
+  радиусы {4,6,8,10,12,16,999,50%}, отступы — 2px-сетка (плотный
+  десктоп, ADR-007), line-height: 18px → 1.4.
+- Токены в :root (--text-*, --radius-*, --space-N (N×2px),
+  --shadow-focus/…): 355 замен + 4 миграции легаси-var; вычислительная
+  сверка resolved-значений до/после: 154 отличия — все из
+  авторизованного маппинга округлений, цвета и классы не тронуты
+  (Figma-синхронизация 62/62 сохранена).
+- docs/design-tokens.md: таблицы шкал, профили обводок, маппинг
+  «старое → новое», чеклист готовности ui-design.md.
+- figma/design-tokens.json + plugin/code.js синхронизированы со
+  снятой шкалой (дробные размеры и radius 9 убраны), README кита —
+  статус v1.7.0.
+
+### Проверено
+
+- make-цепочка: typecheck 0/0, ESLint 0, unit+regression 393/393
+  (14 файлов), fuzz-ci 37/37, build: js 479.32 kB (gzip 145.13),
+  css 43.85 kB (токены в бандле).
+- Глубокий фаззинг 1000/seed 1337: 37/37 (после ERR-017).
+- Покрытие: 89.24/88.41/84.95/89.74 (порог 80).
+- electron-builder 26: AppImage 114 МБ собран (main.js + vite-бандл).
+- Порядок шагов CI v1.1.4 (install → lint → audit → test → fuzz →
+  build) — все шаги через make, YAML валиден.
+
 ## [1.6.0] - 2026-12-02
 
 Пакет из трёх задач по запросу пользователя: обновление схемы

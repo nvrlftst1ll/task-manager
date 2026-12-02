@@ -1,0 +1,79 @@
+# MANIFEST — Task Manager (v1.7.0)
+
+> Назначение: таблица «файл / папка → назначение → этап» для проверки полноты
+> поставки за 10 секунд (методология Based v1.1.4, Этап 7). Столбец «Этап» —
+> этап методологии, на котором артефакт появляется. Существование каждого пути
+> проверено `ls` по факту (2026-12-02).
+
+| Файл / папка | Назначение | Этап |
+|---|---|---|
+| `.github/workflows/build.yml` | CI: 6 джоб (quality → integration → build → e2e → package → release); порядок шагов — install → lint → audit → test → fuzz-ci → build; триггеры: push/PR в main, теги `v*.*.*`, ручной запуск с чекбоксом «Собрать установщики» | 3 |
+| `.github/workflows/fuzz-nightly.yml` | Ночной глубокий фаззинг: 1000 итераций/свойство, cron 03:20 UTC + `workflow_dispatch` — **создан ✓** (условная строка v1.1.4) | 3, 6 |
+| `.nvmrc` | Версия рантайма: Node 20 (engines: >= 20.19) | 1 |
+| `package.json` | Манифест зависимостей и npm-скриптов (дубликат Makefile-команд для Windows); конфиг electron-builder | 1 |
+| `package-lock.json` | Lock-файл: точные версии, кэш и аудит в CI | 1 |
+| `Makefile` | Единая точка входа: CI-таргеты `install / lint / audit / test / fuzz-ci / build`, локальные `dev / fuzz / clean`, дополнительные `typecheck / test-integration / test-e2e / test-coverage / dist / format` | 1 |
+| `.env.example` | Переменные окружения (единственная — `VITE_DEV_SERVER_URL`, опциональна) | 1 |
+| `.gitignore` | Исключения: node_modules, dist, dist-electron, release, .env, логи, отчёты тестов | 1 |
+| `.eslintrc.cjs` | Конфиг ESLint (ts/tsx, предупреждения = ошибки) | 1 |
+| `.prettierrc` | Конфиг Prettier | 1 |
+| `vite.config.ts` | Сборка renderer (Vite) | 1 |
+| `vitest.config.ts` | Unit/integration/regression-прогоны Vitest; порог покрытия 80% (ADR-005) | 1, 5 |
+| `vitest.fuzz.config.ts` | Фаззинг-прогоны (fast-check; 100/1000 итераций, seed 42/1337) | 6 |
+| `playwright.config.ts` | E2E-конфиг Playwright (Electron) | 5 |
+| `tsconfig.json`, `tsconfig.electron.json` | TypeScript: renderer и electron-код | 1 |
+| `electron/` | Main-процесс: `main.ts`, `preload.ts` (contextBridge, sandbox), `ipc/` (database, settings, repositories, notifications, menu, windows) | 1–5 |
+| `src/` | Renderer (React 18): `components/`, `store/` (Zustand), `lib/` (чистая логика), `pages/`, `hooks/`, `styles/global.css`, `types/`, `App.tsx`, `main.tsx` | 1–5 |
+| `index.html` | Точка входа renderer для Vite | 1 |
+| `tests/unit/` | Unit-тесты: 13 файлов, 393 теста (последний прогон — ERR-018) | 5 |
+| `tests/integration/` | Integration-тесты SQLite-репозиториев: 94 теста (in-memory, ABI Node) | 5 |
+| `tests/e2e/` | E2E-сценарии Playwright: 14 тестов (Xvfb + CI=true) | 5 |
+| `tests/fuzz/` | Property-тесты fast-check: 37 свойств (format, color, validation, markdown, columns, tags, boardScroll) + `fuzz.setup.ts` | 6 |
+| `tests/regression/` | Контрпримеры фаззинга: `tags-prototype-key.spec.ts` (3 теста, ERR-017) | 6 |
+| `fixtures/` | Тестовые данные и seed (`.gitkeep`; наполняется по мере необходимости) | 1–6 |
+| `figma/` | Кит переноса дизайна: `design-tokens.json` (Tokens Studio, light/dark/core + 3 профиля), `plugin/` (manifest.json + code.js — генератор 12 экранов), `README.md` (инструкция переноса) | 4 |
+| `user-flow.html` | Блок-схема user flow, 10 сценариев (HTML + CSS, адаптив, accessibility-расшифровка) | 4 |
+| `user-flow.drawio` | Та же схема в формате draw.io / diagrams.net (250 mxCell) | 4 |
+| `devlog.md` | Журнал разработки: версии 0.1.0 → 1.6.0 с прогонами | 1–6 |
+| `context.md` | Архитектура: Mermaid (процессы, БД, CI), схема валидации, места доработок | 1, 4 |
+| `dialog.md` | Журнал диалога (append-only, аудит разработки) | 1–7 |
+| `errors.md` | Журнал ошибок ERR-001…ERR-018 + «Известные проблемы» | 1–6 |
+| `testlog.md` | Журнал прогонов: Unit / Integration / E2E / Fuzz + итоги | 1–6 |
+| `readme.md` | Описание, быстрый старт, команды, нюанс двойного ABI, CI/CD, структура | 4 |
+| `CHANGELOG.md` | История релизов 1.0.0 → 1.6.0 (Keep a Changelog 1.1.0) | 1, 4 |
+| `architecture-decisions.md` | ADR-001…ADR-009 (стек, IPC+ABI, хранение, Makefile, покрытие, аудит, дизайн, фаззинг, e2e) | 1, 3, 4 |
+| `handoff.md` | Передача проекта: сделано / не сделано / риски / первые шаги | 7 |
+| `MANIFEST.md` | Полнота поставки (этот файл) | 7 |
+| `LICENSE` | Лицензия MIT | 1 |
+| `CONTRIBUTING.md` | Правила контрибьюции | 1 |
+
+## Условные строки (не создаются)
+
+| Файл / папка | Статус |
+|---|---|
+| `api.md` | не создаётся: REST-бэкенда нет (IPC-мост `TaskApi` описан в `context.md`) |
+| `scripts/` | не создаётся: Windows-совместимость обеспечена npm-скриптами package.json (ADR-004) |
+| `.husky/` / pre-commit | не создаётся: поставка — ZIP без `.git`, hooks отложены до git init (ADR-008) |
+| `docs/design-tokens.md` | Дизайн-токены: типографика, сетка отступов 2px, радиусы, профили обводок, тени, маппинг «старое → новое» (создан при токенизации v1.7.0) | ui-design |
+
+## Проверка полноты (10 секунд)
+
+В корне проекта выполнить (пустой вывод = поставка полна):
+
+```bash
+for p in .github/workflows/build.yml .github/workflows/fuzz-nightly.yml \
+  .nvmrc package.json package-lock.json Makefile .env.example .gitignore \
+  .eslintrc.cjs .prettierrc vite.config.ts vitest.config.ts vitest.fuzz.config.ts \
+  playwright.config.ts tsconfig.json tsconfig.electron.json index.html \
+  electron src tests figma fixtures user-flow.html user-flow.drawio \
+  devlog.md context.md dialog.md errors.md testlog.md readme.md \
+  CHANGELOG.md architecture-decisions.md handoff.md MANIFEST.md LICENSE \
+  CONTRIBUTING.md; do [ -e "$p" ] || echo "ОТСУТСТВУЕТ: $p"; done
+```
+
+**Счётчик:** 40 путей в таблице существуют (проверено `ls`, 2026-12-02);
+4 условные строки не созданы (api.md, scripts/, .husky/, docs/design-tokens.md).
+Внутренности папок: `ls electron src tests figma` — файлы соответствуют колонке
+«Назначение» (electron: 8; src: 49; tests: 24; figma: 4; fixtures: `.gitkeep`).
+Генерируемые каталоги `node_modules/`, `dist/`, `dist-electron/`, `coverage/`
+(и `release/` после `make dist`) в поставку не входят — исключены `.gitignore`.

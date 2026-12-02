@@ -297,3 +297,65 @@ v1.5.0, итог актуализирован; devlog [1.5.0]; readme v1.5.0 (н
 1.5.0 в корне и packages[""]); витрина v1.5.0 (25 фич, счётчики
 377/94/13), проверена agent-browser + VLM (десктоп и 390px, футер,
 интерактив, ZIP 200).
+
+## 2026-12-02 — v1.7.0: комплаенс-проход по обновлённому скиллу based-master v1.1.4
+
+### Пользователь
+
+«Проверь проект по обновлённому скиллу» (приложен based-master.zip:
+based.md v1.1.4 + новый файл ui-design.md).
+
+### Агент
+
+1. Синхронизировал скилл: skills/based-master обновлён до v1.1.4,
+   добавлен ui-design.md (дизайн-токены, анти-AI-slop), SKILL.md —
+   ссылка на новый файл.
+2. Дифф v1.1.1 → v1.1.4: разделение Makefile-таргетов на CI/локальные,
+   шаг audit в CI, шаг fuzz вызывает make fuzz-ci, .nvmrc/.python-
+   version, .gitkeep для fixtures/tests/regression, фиксированный
+   регистр «Источник» errors.md (Unit/Integration/E2E/Fuzz/Schema/
+   CI/Self-Review/Env), MANIFEST/handoff расширены (lock-файлы,
+   условные строки, полный список команд), снижение порога покрытия
+   требует синхрона Makefile+build.yml.
+3. Аудит проекта: Makefile/audit/fuzz в CI, Этап 6, CHANGELOG/
+   MANIFEST/handoff/ADR/LICENSE/CONTRIBUTING, .nvmrc, docs/design-
+   tokens.md, формат errors.md, порог покрытия, pre-commit — всё
+   отсутствовало; npm audit — 32 уязвимости (5 critical в vitest-
+   цепочке, high в electron-builder/vite/electron; prod-дерево 0).
+4. Тулчейн обновлён с переверификацией: vitest 5.1.2 (+vite 8.4.1,
+   plugin-react 5, esbuild 0.28, @types/node 24, fast-check 3),
+   electron-builder 26.18 (AppImage собран); npm audit fix
+   (cross-spawn). Остаток 3 high (electron-runtime, локальный вектор)
+   — миграция 33→45 отложена в handoff (ADR-006), гейт make audit
+   на prod-дереве.
+5. Этап 6 с нуля: tests/fuzz (7 файлов, 37 свойств), отдельный
+   vitest.fuzz.config (time-box 30 с), квоты env (100/42 CI,
+   1000/1337 deep), fuzz-nightly.yml (cron + dispatch). Раунды:
+   CI-режим — 2 ошибки спецификации свойств (fc.nat без min;
+   минутная точность datetime-local) — исправлены; глубокий —
+   продуктовый баг ERR-017 (тег «toString» → [Function toString],
+   чтение прототипа в overrides) — фикс own-property + регрессия
+   tests/regression/tags-prototype-key.spec.ts (3 теста).
+6. Инфраструктура: Makefile (CI: install/lint/audit/test/fuzz-ci/
+   build; локальные: dev/fuzz/clean + 6 доп.), build.yml (make-шаги
+   audit/fuzz), .nvmrc «20», engines >=20.19, coverage-порог 80
+   (факт ~89%), coverage/ в .gitignore, package.json 1.7.0.
+7. Субагенты (Task 2-a CSS, Task 2-b документация): global.css
+   токенизирован (355 замен: шкалы --text/--radius/--space/--shadow,
+   дробные и нечётные сняты, line-height 18px→1.4; цвета/классы/
+   темы не тронуты, сверка resolved-значений) + docs/design-tokens.md;
+   CHANGELOG (1.0.0→1.7.0), architecture-decisions (ADR-001…009),
+   MANIFEST (40 путей, сверен ls), handoff, LICENSE, CONTRIBUTING.
+   figma-кит синхронизирован со снятой шкалой (json + plugin/code.js,
+   sed-ошибка radius 999→899 поймана и исправлена сразу).
+8. Журналы: errors.md → формат v1.1.4 (16 записей + Источник/Где/
+   Статус ретроспективно, оговорено в шапке; +ERR-017 Fuzz,
+   +ERR-018 CI), testlog (+12 строк 1.7.0, enum «Тип» в шапке),
+   devlog [1.7.0], CHANGELOG [1.7.0], dialog — эта запись.
+
+Прогоны: make typecheck 0/0, make lint 0, make test 393/393 (390
+unit + 3 regression), make fuzz-ci 37/37 (100/42), make fuzz 37/37
+(1000/1337, после ERR-017), покрытие 89.24/88.41/84.95/89.74
+(порог 80), make build (js 479.32 kB / gzip 145.13, css 43.85),
+make audit 0 уязвимостей (prod), electron-builder 26 AppImage
+114 МБ. ZIP пересобран, витрина v1.7.0, agent-browser проверка.

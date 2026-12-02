@@ -1,0 +1,82 @@
+# ============================================================
+# [START: Ночной глубокий фаззинг — Task Manager]
+# Расписание (методология Based, Этап 6): CI-прогон фаззинга
+# ограничен 100 итерациями и time-box 30 с/таргет — этого мало
+# для редких контрпримеров. Ночной workflow гоняет глубокий
+# режим: 1000 итераций на свойство, seed фиксируется в артефактах
+# прогона (логи) для воспроизведения находок.
+#
+# Находки ночного прогона НЕ роняют релизную ветку CI: этот
+# workflow независим от build.yml (упаковка не пересобирается).
+# При падении: контрпример уже минимизирован shrinking'ом
+# fast-check → запись ERR-XXX в errors.md (источник: Fuzz) →
+# минимальный воспроизводитель в tests/regression/ → строка Fuzz
+# в testlog.md → фикс кода → повторный запуск с тем же seed.
+# ============================================================
+
+name: "Fuzz Nightly (deep)"
+
+on:
+  schedule:
+    # 03:20 UTC — ночь для Европы (вне пиков CI), фиксированное
+    # время вместо «каждые N часов» — стабильные точки аудита
+    - cron: "20 3 * * *"
+  # Ручной запуск из вкладки Actions (проверка фаззинга по требованию)
+  workflow_dispatch:
+
+concurrency:
+  group: fuzz-nightly
+  # Ночной прогон догоняющий: не отменяем прошлый посреди прогона
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "20"
+
+jobs:
+  fuzz-deep:
+    name: "Fuzz (1000 итераций, seed 1337)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Получение исходного кода
+        uses: actions/checkout@v4
+
+      - name: Установка Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Кэширование node_modules
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            node-modules-${{ runner.os }}-
+
+      # Фаззинг — чистые функции без Electron: постустановка не нужна
+      - name: Установка зависимостей
+        run: npm install --ignore-scripts --no-audit --no-fund
+
+      # Глубокий режим: make fuzz = 1000 итераций, seed 1337
+      # (значения и seed фиксируются в Makefile → воспроизводимость)
+      - name: Глубокий фаззинг (1000 итераций, seed 1337)
+        run: make fuzz
+
+      # Отчёт о покрытии свойствами — артефакт для аудита ночного
+      # прогона (не влияет на порог unit-покрытия из build.yml)
+      - name: Отчёт о покрытии (unit + regression)
+        run: make test-coverage
+
+      - name: Загрузка отчёта о покрытии
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-nightly
+          retention-days: 7
+          path: coverage/
+# ============================================================
+# [END: Ночной глубокий фаззинг — Task Manager]
+# ============================================================

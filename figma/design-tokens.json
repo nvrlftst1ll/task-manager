@@ -5,46 +5,141 @@
     "$themes": [
       {
         "label": "Light",
-        "selectedTokenSets": { "light": "source", "core": "source" }
+        "selectedTokenSets": {
+          "light": "source",
+          "core": "source"
+        }
       }
     ],
     "color": {
       "$description": "Палитра светлой темы",
-      "bg": { "value": "#f1f5f9", "type": "color", "$description": "Фон приложения" },
-      "bgDeep": { "value": "#e2e8f0", "type": "color", "$description": "Глубокий фон (hover, чип низкого приоритета)" },
-      "panel": { "value": "#ffffff", "type": "color", "$description": "Панели, карточки, инпуты" },
-      "panelAlt": { "value": "#f8fafc", "type": "color", "$description": "Фон колонок канбана, сегменты" },
-      "border": { "value": "#e2e8f0", "type": "color" },
-      "borderStrong": { "value": "#cbd5e1", "type": "color", "$description": "Границы инпутов и кнопок" },
-      "text": { "value": "#0f172a", "type": "color" },
-      "textMuted": { "value": "#64748b", "type": "color" },
-      "accent": { "value": "#059669", "type": "color", "$description": "Основной изумрудный" },
-      "accentStrong": { "value": "#047857", "type": "color", "$description": "Hover основного, success-тост" },
-      "accentSoft": { "value": "#d1fae5", "type": "color", "$description": "Мягкая подложка акцента, теги" },
-      "warn": { "value": "#d97706", "type": "color", "$description": "Янтарный: средний приоритет, In Progress" },
-      "warnSoft": { "value": "#fef3c7", "type": "color" },
-      "danger": { "value": "#dc2626", "type": "color", "$description": "Красный: высокий приоритет, просрочки" },
-      "dangerStrong": { "value": "#b91c1c", "type": "color" },
-      "dangerSoft": { "value": "#fee2e2", "type": "color" },
-      "titlebar": { "value": "#ffffff", "type": "color", "$description": "Кастомный title bar" },
-      "overlay": { "value": "rgba(15,23,42,0.45)", "type": "color", "$description": "Затемнение под модалками" },
-      "toastInfo": { "value": "#334155", "type": "color" },
+      "bg": {
+        "value": "#f1f5f9",
+        "type": "color",
+        "$description": "Фон приложения"
+      },
+      "bgDeep": {
+        "value": "#e2e8f0",
+        "type": "color",
+        "$description": "Глубокий фон (hover, чип низкого приоритета)"
+      },
+      "panel": {
+        "value": "#ffffff",
+        "type": "color",
+        "$description": "Панели, карточки, инпуты"
+      },
+      "panelAlt": {
+        "value": "#f8fafc",
+        "type": "color",
+        "$description": "Фон колонок канбана, сегменты"
+      },
+      "border": {
+        "value": "#e2e8f0",
+        "type": "color"
+      },
+      "borderStrong": {
+        "value": "#cbd5e1",
+        "type": "color",
+        "$description": "Границы инпутов и кнопок"
+      },
+      "text": {
+        "value": "#0f172a",
+        "type": "color"
+      },
+      "textMuted": {
+        "value": "#64748b",
+        "type": "color"
+      },
+      "accent": {
+        "value": "#059669",
+        "type": "color",
+        "$description": "Основной изумрудный"
+      },
+      "accentStrong": {
+        "value": "#047857",
+        "type": "color",
+        "$description": "Hover основного, success-тост"
+      },
+      "accentSoft": {
+        "value": "#d1fae5",
+        "type": "color",
+        "$description": "Мягкая подложка акцента, теги"
+      },
+      "warn": {
+        "value": "#d97706",
+        "type": "color",
+        "$description": "Янтарный: средний приоритет, In Progress"
+      },
+      "warnSoft": {
+        "value": "#fef3c7",
+        "type": "color"
+      },
+      "danger": {
+        "value": "#dc2626",
+        "type": "color",
+        "$description": "Красный: высокий приоритет, просрочки"
+      },
+      "dangerStrong": {
+        "value": "#b91c1c",
+        "type": "color"
+      },
+      "dangerSoft": {
+        "value": "#fee2e2",
+        "type": "color"
+      },
+      "titlebar": {
+        "value": "#ffffff",
+        "type": "color",
+        "$description": "Кастомный title bar"
+      },
+      "overlay": {
+        "value": "rgba(15,23,42,0.45)",
+        "type": "color",
+        "$description": "Затемнение под модалками"
+      },
+      "toastInfo": {
+        "value": "#334155",
+        "type": "color"
+      },
       "status": {
-        "todo": { "value": "#64748b", "type": "color" },
-        "inProgress": { "value": "#d97706", "type": "color" },
-        "done": { "value": "#059669", "type": "color" }
+        "todo": {
+          "value": "#64748b",
+          "type": "color"
+        },
+        "inProgress": {
+          "value": "#d97706",
+          "type": "color"
+        },
+        "done": {
+          "value": "#059669",
+          "type": "color"
+        }
       }
     },
     "shadow": {
       "card": {
         "value": [
-          { "color": "rgba(15,23,42,0.08)", "type": "dropShadow", "x": 0, "y": 1, "blur": 3, "spread": 0 }
+          {
+            "color": "rgba(15,23,42,0.08)",
+            "type": "dropShadow",
+            "x": 0,
+            "y": 1,
+            "blur": 3,
+            "spread": 0
+          }
         ],
         "type": "boxShadow"
       },
       "modal": {
         "value": [
-          { "color": "rgba(15,23,42,0.14)", "type": "dropShadow", "x": 0, "y": 10, "blur": 30, "spread": 0 }
+          {
+            "color": "rgba(15,23,42,0.14)",
+            "type": "dropShadow",
+            "x": 0,
+            "y": 10,
+            "blur": 30,
+            "spread": 0
+          }
         ],
         "type": "boxShadow"
       }
@@ -55,46 +150,130 @@
     "$themes": [
       {
         "label": "Dark",
-        "selectedTokenSets": { "dark": "source", "core": "source" }
+        "selectedTokenSets": {
+          "dark": "source",
+          "core": "source"
+        }
       }
     ],
     "color": {
       "$description": "Палитра тёмной темы",
-      "bg": { "value": "#0f172a", "type": "color" },
-      "bgDeep": { "value": "#0b1220", "type": "color" },
-      "panel": { "value": "#1e293b", "type": "color" },
-      "panelAlt": { "value": "#16202f", "type": "color" },
-      "border": { "value": "#334155", "type": "color" },
-      "borderStrong": { "value": "#475569", "type": "color" },
-      "text": { "value": "#e2e8f0", "type": "color" },
-      "textMuted": { "value": "#94a3b8", "type": "color" },
-      "accent": { "value": "#10b981", "type": "color" },
-      "accentStrong": { "value": "#34d399", "type": "color", "$description": "В тёмной теме текст primary-кнопки — #052e21" },
-      "accentSoft": { "value": "#064e3b", "type": "color" },
-      "warn": { "value": "#f59e0b", "type": "color" },
-      "warnSoft": { "value": "#451a03", "type": "color" },
-      "danger": { "value": "#f87171", "type": "color" },
-      "dangerStrong": { "value": "#ef4444", "type": "color" },
-      "dangerSoft": { "value": "#450a0a", "type": "color" },
-      "titlebar": { "value": "#141d2e", "type": "color" },
-      "overlay": { "value": "rgba(2,6,23,0.65)", "type": "color" },
-      "toastInfo": { "value": "#334155", "type": "color" },
+      "bg": {
+        "value": "#0f172a",
+        "type": "color"
+      },
+      "bgDeep": {
+        "value": "#0b1220",
+        "type": "color"
+      },
+      "panel": {
+        "value": "#1e293b",
+        "type": "color"
+      },
+      "panelAlt": {
+        "value": "#16202f",
+        "type": "color"
+      },
+      "border": {
+        "value": "#334155",
+        "type": "color"
+      },
+      "borderStrong": {
+        "value": "#475569",
+        "type": "color"
+      },
+      "text": {
+        "value": "#e2e8f0",
+        "type": "color"
+      },
+      "textMuted": {
+        "value": "#94a3b8",
+        "type": "color"
+      },
+      "accent": {
+        "value": "#10b981",
+        "type": "color"
+      },
+      "accentStrong": {
+        "value": "#34d399",
+        "type": "color",
+        "$description": "В тёмной теме текст primary-кнопки — #052e21"
+      },
+      "accentSoft": {
+        "value": "#064e3b",
+        "type": "color"
+      },
+      "warn": {
+        "value": "#f59e0b",
+        "type": "color"
+      },
+      "warnSoft": {
+        "value": "#451a03",
+        "type": "color"
+      },
+      "danger": {
+        "value": "#f87171",
+        "type": "color"
+      },
+      "dangerStrong": {
+        "value": "#ef4444",
+        "type": "color"
+      },
+      "dangerSoft": {
+        "value": "#450a0a",
+        "type": "color"
+      },
+      "titlebar": {
+        "value": "#141d2e",
+        "type": "color"
+      },
+      "overlay": {
+        "value": "rgba(2,6,23,0.65)",
+        "type": "color"
+      },
+      "toastInfo": {
+        "value": "#334155",
+        "type": "color"
+      },
       "status": {
-        "todo": { "value": "#94a3b8", "type": "color" },
-        "inProgress": { "value": "#f59e0b", "type": "color" },
-        "done": { "value": "#10b981", "type": "color" }
+        "todo": {
+          "value": "#94a3b8",
+          "type": "color"
+        },
+        "inProgress": {
+          "value": "#f59e0b",
+          "type": "color"
+        },
+        "done": {
+          "value": "#10b981",
+          "type": "color"
+        }
       }
     },
     "shadow": {
       "card": {
         "value": [
-          { "color": "rgba(0,0,0,0.4)", "type": "dropShadow", "x": 0, "y": 1, "blur": 3, "spread": 0 }
+          {
+            "color": "rgba(0,0,0,0.4)",
+            "type": "dropShadow",
+            "x": 0,
+            "y": 1,
+            "blur": 3,
+            "spread": 0
+          }
         ],
         "type": "boxShadow"
       },
       "modal": {
         "value": [
-          { "color": "rgba(0,0,0,0.55)", "type": "dropShadow", "x": 0, "y": 10, "blur": 30, "spread": 0 }
+          {
+            "color": "rgba(0,0,0,0.55)",
+            "type": "dropShadow",
+            "x": 0,
+            "y": 10,
+            "blur": 30,
+            "spread": 0
+          }
         ],
         "type": "boxShadow"
       }
@@ -105,47 +284,148 @@
     "$themes": [
       {
         "label": "Graphite",
-        "selectedTokenSets": { "graphite": "source", "core": "source" }
+        "selectedTokenSets": {
+          "graphite": "source",
+          "core": "source"
+        }
       }
     ],
     "color": {
       "$description": "Палитра профиля graphite (светлый монохром)",
-      "bg": { "value": "#f7f7f7", "type": "color", "$description": "Фон окна (--g-bg)" },
-      "bgDeep": { "value": "#ececec", "type": "color", "$description": "Чуть темнее фона, чип низкого приоритета" },
-      "panel": { "value": "#fdfdfd", "type": "color", "$description": "Карточки чуть светлее фона" },
-      "panelAlt": { "value": "#eeeeee", "type": "color", "$description": "Вторичная поверхность (--g-surface), фон колонок" },
-      "border": { "value": "#dddfe3", "type": "color", "$description": "--g-muted 26% поверх фона (color-mix → hex)" },
-      "borderStrong": { "value": "#bfc4cd", "type": "color", "$description": "--g-muted 55% поверх фона (color-mix → hex)" },
-      "text": { "value": "#393e46", "type": "color", "$description": "Основной текст/акцент (--g-ink)" },
-      "textMuted": { "value": "#929aab", "type": "color", "$description": "Вторичный текст/границы (--g-muted)" },
-      "accent": { "value": "#393e46", "type": "color", "$description": "Монохром: акцент = цвет чернил (--g-ink)" },
-      "accentStrong": { "value": "#2e3239", "type": "color" },
-      "accentSoft": { "value": "#e1e3e6", "type": "color", "$description": "--g-muted 22% поверх фона (color-mix → hex)" },
-      "warn": { "value": "#d97706", "type": "color", "$description": "Унаследован от светлой темы" },
-      "warnSoft": { "value": "#fef3c7", "type": "color" },
-      "danger": { "value": "#dc2626", "type": "color", "$description": "Унаследован от светлой темы" },
-      "dangerStrong": { "value": "#b91c1c", "type": "color" },
-      "dangerSoft": { "value": "#fee2e2", "type": "color" },
-      "titlebar": { "value": "#fcfcfc", "type": "color", "$description": "Белый 60% + фон профиля (color-mix → hex)" },
-      "overlay": { "value": "rgba(57,62,70,0.45)", "type": "color", "$description": "Чернильное затемнение под модалками" },
-      "toastInfo": { "value": "#334155", "type": "color", "$description": "Унаследован от светлой темы" },
+      "bg": {
+        "value": "#f7f7f7",
+        "type": "color",
+        "$description": "Фон окна (--g-bg)"
+      },
+      "bgDeep": {
+        "value": "#ececec",
+        "type": "color",
+        "$description": "Чуть темнее фона, чип низкого приоритета"
+      },
+      "panel": {
+        "value": "#fdfdfd",
+        "type": "color",
+        "$description": "Карточки чуть светлее фона"
+      },
+      "panelAlt": {
+        "value": "#eeeeee",
+        "type": "color",
+        "$description": "Вторичная поверхность (--g-surface), фон колонок"
+      },
+      "border": {
+        "value": "#dddfe3",
+        "type": "color",
+        "$description": "--g-muted 26% поверх фона (color-mix → hex)"
+      },
+      "borderStrong": {
+        "value": "#bfc4cd",
+        "type": "color",
+        "$description": "--g-muted 55% поверх фона (color-mix → hex)"
+      },
+      "text": {
+        "value": "#393e46",
+        "type": "color",
+        "$description": "Основной текст/акцент (--g-ink)"
+      },
+      "textMuted": {
+        "value": "#929aab",
+        "type": "color",
+        "$description": "Вторичный текст/границы (--g-muted)"
+      },
+      "accent": {
+        "value": "#393e46",
+        "type": "color",
+        "$description": "Монохром: акцент = цвет чернил (--g-ink)"
+      },
+      "accentStrong": {
+        "value": "#2e3239",
+        "type": "color"
+      },
+      "accentSoft": {
+        "value": "#e1e3e6",
+        "type": "color",
+        "$description": "--g-muted 22% поверх фона (color-mix → hex)"
+      },
+      "warn": {
+        "value": "#d97706",
+        "type": "color",
+        "$description": "Унаследован от светлой темы"
+      },
+      "warnSoft": {
+        "value": "#fef3c7",
+        "type": "color"
+      },
+      "danger": {
+        "value": "#dc2626",
+        "type": "color",
+        "$description": "Унаследован от светлой темы"
+      },
+      "dangerStrong": {
+        "value": "#b91c1c",
+        "type": "color"
+      },
+      "dangerSoft": {
+        "value": "#fee2e2",
+        "type": "color"
+      },
+      "titlebar": {
+        "value": "#fcfcfc",
+        "type": "color",
+        "$description": "Белый 60% + фон профиля (color-mix → hex)"
+      },
+      "overlay": {
+        "value": "rgba(57,62,70,0.45)",
+        "type": "color",
+        "$description": "Чернильное затемнение под модалками"
+      },
+      "toastInfo": {
+        "value": "#334155",
+        "type": "color",
+        "$description": "Унаследован от светлой темы"
+      },
       "status": {
-        "todo": { "value": "#64748b", "type": "color", "$description": "--col-slate светлой темы" },
-        "inProgress": { "value": "#d97706", "type": "color", "$description": "--col-amber = warn светлой темы" },
-        "done": { "value": "#393e46", "type": "color", "$description": "--col-emerald = var(--accent) = чернильный акцент профиля" }
+        "todo": {
+          "value": "#64748b",
+          "type": "color",
+          "$description": "--col-slate светлой темы"
+        },
+        "inProgress": {
+          "value": "#d97706",
+          "type": "color",
+          "$description": "--col-amber = warn светлой темы"
+        },
+        "done": {
+          "value": "#393e46",
+          "type": "color",
+          "$description": "--col-emerald = var(--accent) = чернильный акцент профиля"
+        }
       }
     },
     "shadow": {
       "card": {
         "value": [
-          { "color": "rgba(15,23,42,0.08)", "type": "dropShadow", "x": 0, "y": 1, "blur": 3, "spread": 0 }
+          {
+            "color": "rgba(15,23,42,0.08)",
+            "type": "dropShadow",
+            "x": 0,
+            "y": 1,
+            "blur": 3,
+            "spread": 0
+          }
         ],
         "type": "boxShadow",
         "$description": "Унаследован от светлой темы"
       },
       "modal": {
         "value": [
-          { "color": "rgba(15,23,42,0.14)", "type": "dropShadow", "x": 0, "y": 10, "blur": 30, "spread": 0 }
+          {
+            "color": "rgba(15,23,42,0.14)",
+            "type": "dropShadow",
+            "x": 0,
+            "y": 10,
+            "blur": 30,
+            "spread": 0
+          }
         ],
         "type": "boxShadow"
       }
@@ -156,47 +436,149 @@
     "$themes": [
       {
         "label": "Forest",
-        "selectedTokenSets": { "forest": "source", "core": "source" }
+        "selectedTokenSets": {
+          "forest": "source",
+          "core": "source"
+        }
       }
     ],
     "color": {
       "$description": "Палитра профиля forest (тёмный оливковый)",
-      "bg": { "value": "#181c14", "type": "color", "$description": "Фон окна (--f-bg)" },
-      "bgDeep": { "value": "#131610", "type": "color", "$description": "Фон 80% + чёрный (color-mix → hex)" },
-      "panel": { "value": "#3c3d37", "type": "color", "$description": "Панели (--f-surface)" },
-      "panelAlt": { "value": "#2c2e27", "type": "color", "$description": "Панель 55% + фон (color-mix → hex), фон колонок" },
-      "border": { "value": "#36372e", "type": "color", "$description": "Крем 14% поверх фона (color-mix → hex)" },
-      "borderStrong": { "value": "#495145", "type": "color", "$description": "--f-muted 60% поверх фона (color-mix → hex)" },
-      "text": { "value": "#ecdfcc", "type": "color", "$description": "Основной текст/акцент — крем (--f-cream)" },
-      "textMuted": { "value": "#697565", "type": "color", "$description": "Вторичный текст (--f-muted)" },
-      "accent": { "value": "#ecdfcc", "type": "color", "$description": "Акцент = крем профиля (--f-cream)" },
-      "accentStrong": { "value": "#efe5d5", "type": "color", "$description": "Крем 82% + белый (color-mix → hex)" },
-      "accentSoft": { "value": "#3e3f35", "type": "color", "$description": "Крем 18% поверх фона (color-mix → hex)" },
-      "warn": { "value": "#f59e0b", "type": "color", "$description": "Унаследован от тёмной темы" },
-      "warnSoft": { "value": "#451a03", "type": "color" },
-      "danger": { "value": "#f87171", "type": "color", "$description": "Унаследован от тёмной темы" },
-      "dangerStrong": { "value": "#ef4444", "type": "color" },
-      "dangerSoft": { "value": "#450a0a", "type": "color" },
-      "titlebar": { "value": "#31332d", "type": "color", "$description": "Панель 70% + фон (color-mix → hex)" },
-      "overlay": { "value": "rgba(10,12,8,0.55)", "type": "color", "$description": "Тёмно-оливковое затемнение" },
-      "toastInfo": { "value": "#334155", "type": "color", "$description": "Унаследован от тёмной темы" },
+      "bg": {
+        "value": "#181c14",
+        "type": "color",
+        "$description": "Фон окна (--f-bg)"
+      },
+      "bgDeep": {
+        "value": "#131610",
+        "type": "color",
+        "$description": "Фон 80% + чёрный (color-mix → hex)"
+      },
+      "panel": {
+        "value": "#3c3d37",
+        "type": "color",
+        "$description": "Панели (--f-surface)"
+      },
+      "panelAlt": {
+        "value": "#2c2e27",
+        "type": "color",
+        "$description": "Панель 55% + фон (color-mix → hex), фон колонок"
+      },
+      "border": {
+        "value": "#36372e",
+        "type": "color",
+        "$description": "Крем 14% поверх фона (color-mix → hex)"
+      },
+      "borderStrong": {
+        "value": "#495145",
+        "type": "color",
+        "$description": "--f-muted 60% поверх фона (color-mix → hex)"
+      },
+      "text": {
+        "value": "#ecdfcc",
+        "type": "color",
+        "$description": "Основной текст/акцент — крем (--f-cream)"
+      },
+      "textMuted": {
+        "value": "#697565",
+        "type": "color",
+        "$description": "Вторичный текст (--f-muted)"
+      },
+      "accent": {
+        "value": "#ecdfcc",
+        "type": "color",
+        "$description": "Акцент = крем профиля (--f-cream)"
+      },
+      "accentStrong": {
+        "value": "#efe5d5",
+        "type": "color",
+        "$description": "Крем 82% + белый (color-mix → hex)"
+      },
+      "accentSoft": {
+        "value": "#3e3f35",
+        "type": "color",
+        "$description": "Крем 18% поверх фона (color-mix → hex)"
+      },
+      "warn": {
+        "value": "#f59e0b",
+        "type": "color",
+        "$description": "Унаследован от тёмной темы"
+      },
+      "warnSoft": {
+        "value": "#451a03",
+        "type": "color"
+      },
+      "danger": {
+        "value": "#f87171",
+        "type": "color",
+        "$description": "Унаследован от тёмной темы"
+      },
+      "dangerStrong": {
+        "value": "#ef4444",
+        "type": "color"
+      },
+      "dangerSoft": {
+        "value": "#450a0a",
+        "type": "color"
+      },
+      "titlebar": {
+        "value": "#31332d",
+        "type": "color",
+        "$description": "Панель 70% + фон (color-mix → hex)"
+      },
+      "overlay": {
+        "value": "rgba(10,12,8,0.55)",
+        "type": "color",
+        "$description": "Тёмно-оливковое затемнение"
+      },
+      "toastInfo": {
+        "value": "#334155",
+        "type": "color",
+        "$description": "Унаследован от тёмной темы"
+      },
       "status": {
-        "todo": { "value": "#94a3b8", "type": "color", "$description": "--col-slate тёмной темы" },
-        "inProgress": { "value": "#f59e0b", "type": "color", "$description": "--col-amber = warn тёмной темы" },
-        "done": { "value": "#ecdfcc", "type": "color", "$description": "--col-emerald = var(--accent) = крем профиля" }
+        "todo": {
+          "value": "#94a3b8",
+          "type": "color",
+          "$description": "--col-slate тёмной темы"
+        },
+        "inProgress": {
+          "value": "#f59e0b",
+          "type": "color",
+          "$description": "--col-amber = warn тёмной темы"
+        },
+        "done": {
+          "value": "#ecdfcc",
+          "type": "color",
+          "$description": "--col-emerald = var(--accent) = крем профиля"
+        }
       }
     },
     "shadow": {
       "card": {
         "value": [
-          { "color": "rgba(0,0,0,0.4)", "type": "dropShadow", "x": 0, "y": 1, "blur": 3, "spread": 0 }
+          {
+            "color": "rgba(0,0,0,0.4)",
+            "type": "dropShadow",
+            "x": 0,
+            "y": 1,
+            "blur": 3,
+            "spread": 0
+          }
         ],
         "type": "boxShadow",
         "$description": "Унаследован от тёмной темы"
       },
       "modal": {
         "value": [
-          { "color": "rgba(0,0,0,0.55)", "type": "dropShadow", "x": 0, "y": 10, "blur": 30, "spread": 0 }
+          {
+            "color": "rgba(0,0,0,0.55)",
+            "type": "dropShadow",
+            "x": 0,
+            "y": 10,
+            "blur": 30,
+            "spread": 0
+          }
         ],
         "type": "boxShadow"
       }
@@ -207,47 +589,149 @@
     "$themes": [
       {
         "label": "Ocean",
-        "selectedTokenSets": { "ocean": "source", "core": "source" }
+        "selectedTokenSets": {
+          "ocean": "source",
+          "core": "source"
+        }
       }
     ],
     "color": {
       "$description": "Палитра профиля ocean (тёмный сине-стальной)",
-      "bg": { "value": "#27374d", "type": "color", "$description": "Фон окна (--o-bg)" },
-      "bgDeep": { "value": "#202d3f", "type": "color", "$description": "Фон 82% + чёрный (color-mix → hex)" },
-      "panel": { "value": "#526d82", "type": "color", "$description": "Панели (--o-surface)" },
-      "panelAlt": { "value": "#3f556a", "type": "color", "$description": "Панель 55% + фон (color-mix → hex), фон колонок" },
-      "border": { "value": "#445367", "type": "color", "$description": "Светлый 16% поверх фона (color-mix → hex)" },
-      "borderStrong": { "value": "#6e8191", "type": "color", "$description": "--o-muted 60% поверх фона (color-mix → hex)" },
-      "text": { "value": "#dde6ed", "type": "color", "$description": "Основной текст/акцент — светлый (--o-light)" },
-      "textMuted": { "value": "#9db2bf", "type": "color", "$description": "Вторичный текст (--o-muted)" },
-      "accent": { "value": "#dde6ed", "type": "color", "$description": "Акцент = светлый тон профиля (--o-light)" },
-      "accentStrong": { "value": "#e2eaf0", "type": "color", "$description": "Светлый 84% + белый (color-mix → hex)" },
-      "accentSoft": { "value": "#48576a", "type": "color", "$description": "Светлый 18% поверх фона (color-mix → hex)" },
-      "warn": { "value": "#f59e0b", "type": "color", "$description": "Унаследован от тёмной темы" },
-      "warnSoft": { "value": "#451a03", "type": "color" },
-      "danger": { "value": "#f87171", "type": "color", "$description": "Унаследован от тёмной темы" },
-      "dangerStrong": { "value": "#ef4444", "type": "color" },
-      "dangerSoft": { "value": "#450a0a", "type": "color" },
-      "titlebar": { "value": "#455d72", "type": "color", "$description": "Панель 70% + фон (color-mix → hex)" },
-      "overlay": { "value": "rgba(15,23,42,0.55)", "type": "color", "$description": "Сине-стальное затемнение" },
-      "toastInfo": { "value": "#334155", "type": "color", "$description": "Унаследован от тёмной темы" },
+      "bg": {
+        "value": "#27374d",
+        "type": "color",
+        "$description": "Фон окна (--o-bg)"
+      },
+      "bgDeep": {
+        "value": "#202d3f",
+        "type": "color",
+        "$description": "Фон 82% + чёрный (color-mix → hex)"
+      },
+      "panel": {
+        "value": "#526d82",
+        "type": "color",
+        "$description": "Панели (--o-surface)"
+      },
+      "panelAlt": {
+        "value": "#3f556a",
+        "type": "color",
+        "$description": "Панель 55% + фон (color-mix → hex), фон колонок"
+      },
+      "border": {
+        "value": "#445367",
+        "type": "color",
+        "$description": "Светлый 16% поверх фона (color-mix → hex)"
+      },
+      "borderStrong": {
+        "value": "#6e8191",
+        "type": "color",
+        "$description": "--o-muted 60% поверх фона (color-mix → hex)"
+      },
+      "text": {
+        "value": "#dde6ed",
+        "type": "color",
+        "$description": "Основной текст/акцент — светлый (--o-light)"
+      },
+      "textMuted": {
+        "value": "#9db2bf",
+        "type": "color",
+        "$description": "Вторичный текст (--o-muted)"
+      },
+      "accent": {
+        "value": "#dde6ed",
+        "type": "color",
+        "$description": "Акцент = светлый тон профиля (--o-light)"
+      },
+      "accentStrong": {
+        "value": "#e2eaf0",
+        "type": "color",
+        "$description": "Светлый 84% + белый (color-mix → hex)"
+      },
+      "accentSoft": {
+        "value": "#48576a",
+        "type": "color",
+        "$description": "Светлый 18% поверх фона (color-mix → hex)"
+      },
+      "warn": {
+        "value": "#f59e0b",
+        "type": "color",
+        "$description": "Унаследован от тёмной темы"
+      },
+      "warnSoft": {
+        "value": "#451a03",
+        "type": "color"
+      },
+      "danger": {
+        "value": "#f87171",
+        "type": "color",
+        "$description": "Унаследован от тёмной темы"
+      },
+      "dangerStrong": {
+        "value": "#ef4444",
+        "type": "color"
+      },
+      "dangerSoft": {
+        "value": "#450a0a",
+        "type": "color"
+      },
+      "titlebar": {
+        "value": "#455d72",
+        "type": "color",
+        "$description": "Панель 70% + фон (color-mix → hex)"
+      },
+      "overlay": {
+        "value": "rgba(15,23,42,0.55)",
+        "type": "color",
+        "$description": "Сине-стальное затемнение"
+      },
+      "toastInfo": {
+        "value": "#334155",
+        "type": "color",
+        "$description": "Унаследован от тёмной темы"
+      },
       "status": {
-        "todo": { "value": "#94a3b8", "type": "color", "$description": "--col-slate тёмной темы" },
-        "inProgress": { "value": "#f59e0b", "type": "color", "$description": "--col-amber = warn тёмной темы" },
-        "done": { "value": "#dde6ed", "type": "color", "$description": "--col-emerald = var(--accent) = светлый тон профиля" }
+        "todo": {
+          "value": "#94a3b8",
+          "type": "color",
+          "$description": "--col-slate тёмной темы"
+        },
+        "inProgress": {
+          "value": "#f59e0b",
+          "type": "color",
+          "$description": "--col-amber = warn тёмной темы"
+        },
+        "done": {
+          "value": "#dde6ed",
+          "type": "color",
+          "$description": "--col-emerald = var(--accent) = светлый тон профиля"
+        }
       }
     },
     "shadow": {
       "card": {
         "value": [
-          { "color": "rgba(0,0,0,0.4)", "type": "dropShadow", "x": 0, "y": 1, "blur": 3, "spread": 0 }
+          {
+            "color": "rgba(0,0,0,0.4)",
+            "type": "dropShadow",
+            "x": 0,
+            "y": 1,
+            "blur": 3,
+            "spread": 0
+          }
         ],
         "type": "boxShadow",
         "$description": "Унаследован от тёмной темы"
       },
       "modal": {
         "value": [
-          { "color": "rgba(0,0,0,0.55)", "type": "dropShadow", "x": 0, "y": 10, "blur": 30, "spread": 0 }
+          {
+            "color": "rgba(0,0,0,0.55)",
+            "type": "dropShadow",
+            "x": 0,
+            "y": 10,
+            "blur": 30,
+            "spread": 0
+          }
         ],
         "type": "boxShadow"
       }
@@ -256,53 +740,172 @@
   "core": {
     "$description": "Общие токены: радиусы, отступы, типографика, размеры контролов",
     "borderRadius": {
-      "xs": { "value": 6, "type": "borderRadius" },
-      "sm": { "value": 8, "type": "borderRadius" },
-      "md": { "value": 10, "type": "borderRadius", "$description": "Карточки задач, поиск, модалки сообщений" },
-      "btn": { "value": 9, "type": "borderRadius" },
-      "lg": { "value": 12, "type": "borderRadius", "$description": "Колонки канбана, секции настроек" },
-      "xl": { "value": 16, "type": "borderRadius", "$description": "Модальные окна" },
-      "pill": { "value": 999, "type": "borderRadius", "$description": "Чипы, теги, счётчики" }
+      "xs": {
+        "value": 6,
+        "type": "borderRadius"
+      },
+      "sm": {
+        "value": 8,
+        "type": "borderRadius"
+      },
+      "md": {
+        "value": 10,
+        "type": "borderRadius",
+        "$description": "Карточки задач, поиск, модалки сообщений"
+      },
+      "btn": {
+        "value": 8,
+        "type": "borderRadius",
+        "$description": "Кнопки (снят с 9 до шкалы)"
+      },
+      "lg": {
+        "value": 12,
+        "type": "borderRadius",
+        "$description": "Колонки канбана, секции настроек"
+      },
+      "xl": {
+        "value": 16,
+        "type": "borderRadius",
+        "$description": "Модальные окна"
+      },
+      "pill": {
+        "value": 999,
+        "type": "borderRadius",
+        "$description": "Чипы, теги, счётчики"
+      }
     },
     "spacing": {
-      "xs": { "value": 4, "type": "spacing" },
-      "sm": { "value": 8, "type": "spacing" },
-      "md": { "value": 12, "type": "spacing" },
-      "lg": { "value": 16, "type": "spacing" },
-      "xl": { "value": 24, "type": "spacing" }
+      "xs": {
+        "value": 4,
+        "type": "spacing"
+      },
+      "sm": {
+        "value": 8,
+        "type": "spacing"
+      },
+      "md": {
+        "value": 12,
+        "type": "spacing"
+      },
+      "lg": {
+        "value": 16,
+        "type": "spacing"
+      },
+      "xl": {
+        "value": 24,
+        "type": "spacing"
+      }
     },
     "size": {
-      "titlebarH": { "value": 40, "type": "sizing" },
-      "inputH": { "value": 38, "type": "sizing" },
-      "selectH": { "value": 32, "type": "sizing" },
-      "btnPadX": { "value": 14, "type": "sizing" },
-      "btnPadY": { "value": 8, "type": "sizing" },
-      "switchW": { "value": 40, "type": "sizing" },
-      "switchH": { "value": 22, "type": "sizing" },
-      "screenW": { "value": 1440, "type": "sizing", "$description": "Ширина макетов (desktop)" },
-      "screenH": { "value": 900, "type": "sizing" }
+      "titlebarH": {
+        "value": 40,
+        "type": "sizing"
+      },
+      "inputH": {
+        "value": 38,
+        "type": "sizing"
+      },
+      "selectH": {
+        "value": 32,
+        "type": "sizing"
+      },
+      "btnPadX": {
+        "value": 14,
+        "type": "sizing"
+      },
+      "btnPadY": {
+        "value": 8,
+        "type": "sizing"
+      },
+      "switchW": {
+        "value": 40,
+        "type": "sizing"
+      },
+      "switchH": {
+        "value": 22,
+        "type": "sizing"
+      },
+      "screenW": {
+        "value": 1440,
+        "type": "sizing",
+        "$description": "Ширина макетов (desktop)"
+      },
+      "screenH": {
+        "value": 900,
+        "type": "sizing"
+      }
     },
     "fontFamilies": {
-      "ui": { "value": "Segoe UI", "type": "fontFamilies", "$description": "В Figma заменяется на Inter/Roboto" },
-      "mono": { "value": "Cascadia Code", "type": "fontFamilies", "$description": "kbd-плашки горячих клавиш" }
+      "ui": {
+        "value": "Segoe UI",
+        "type": "fontFamilies",
+        "$description": "В Figma заменяется на Inter/Roboto"
+      },
+      "mono": {
+        "value": "Cascadia Code",
+        "type": "fontFamilies",
+        "$description": "kbd-плашки горячих клавиш"
+      }
     },
     "fontSizes": {
-      "chip": { "value": 10.5, "type": "fontSizes" },
-      "tag": { "value": 11, "type": "fontSizes" },
-      "caption": { "value": 12, "type": "fontSizes" },
-      "body-sm": { "value": 12.5, "type": "fontSizes" },
-      "body": { "value": 13, "type": "fontSizes" },
-      "body-md": { "value": 13.5, "type": "fontSizes" },
-      "body-lg": { "value": 14, "type": "fontSizes" },
-      "heading-sm": { "value": 15, "type": "fontSizes" },
-      "heading-md": { "value": 17, "type": "fontSizes" },
-      "heading-lg": { "value": 18, "type": "fontSizes" }
+      "chip": {
+        "value": 11,
+        "type": "fontSizes"
+      },
+      "tag": {
+        "value": 11,
+        "type": "fontSizes"
+      },
+      "caption": {
+        "value": 12,
+        "type": "fontSizes"
+      },
+      "body-sm": {
+        "value": 13,
+        "type": "fontSizes"
+      },
+      "body": {
+        "value": 13,
+        "type": "fontSizes"
+      },
+      "body-md": {
+        "value": 14,
+        "type": "fontSizes"
+      },
+      "body-lg": {
+        "value": 14,
+        "type": "fontSizes"
+      },
+      "heading-sm": {
+        "value": 16,
+        "type": "fontSizes"
+      },
+      "heading-md": {
+        "value": 18,
+        "type": "fontSizes"
+      },
+      "heading-lg": {
+        "value": 18,
+        "type": "fontSizes"
+      }
     },
     "fontWeights": {
-      "regular": { "value": "400", "type": "fontWeights" },
-      "medium": { "value": "500", "type": "fontWeights" },
-      "semibold": { "value": "600", "type": "fontWeights" },
-      "bold": { "value": "700", "type": "fontWeights" }
+      "regular": {
+        "value": "400",
+        "type": "fontWeights"
+      },
+      "medium": {
+        "value": "500",
+        "type": "fontWeights"
+      },
+      "semibold": {
+        "value": "600",
+        "type": "fontWeights"
+      },
+      "bold": {
+        "value": "700",
+        "type": "fontWeights"
+      }
     },
     "typography": {
       "columnTitle": {

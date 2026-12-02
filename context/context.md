@@ -169,12 +169,17 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-    Q["quality<br/>lint + typecheck + unit"] --> B["build<br/>Vite + esbuild<br/>артефакт app-dist"]
+    Q["quality: lint → typecheck → audit → unit+regression → fuzz (make-таргеты)"] --> B["build<br/>Vite + esbuild<br/>артефакт app-dist"]
     I["integration<br/>better-sqlite3 под Node"] --> B
     B --> E["e2e<br/>Electron в xvfb<br/>(Playwright)"]
     E --> P["package — только теги v*.*.*<br/>matrix: Linux / Windows / macOS"]
     P --> R["release<br/>черновик GitHub Release<br/>со всеми установщиками"]
 ```
+
+Порядок шагов quality (Based v1.1.4, единые make-таргеты):
+`install → lint → audit → test → fuzz-ci → build`; ночной глубокий
+фаззинг — `.github/workflows/fuzz-nightly.yml` (1000 итераций, seed
+1337, cron 03:20 UTC + ручной запуск).
 
 Ключевые решения пайплайна:
 
@@ -187,6 +192,10 @@ flowchart LR
   `app.disableHardwareAcceleration()`, спека добавляет флаги
   `--no-sandbox --disable-gpu --disable-dev-shm-usage`; рендеринг —
   в виртуальном дисплее xvfb (1280x1024). Локальный запуск не меняется.
+- **Аудит и фаззинг в quality.** `make audit` гейтит производственное
+  дерево зависимостей (0 уязвимостей; полное обоснование — ADR-006,
+  ERR-018); `make fuzz-ci` — 100 итераций property-тестов (seed 42,
+  time-box 30 с/таргет), контрпримеры — tests/regression/ (ERR-017).
 - **Воспроизводимость и скорость.** `package-lock.json` закоммичен;
   node_modules / Electron / electron-builder кэшируются по его хэшу;
   concurrency-группа отменяет устаревшие прогоны; у каждого job — таймаут.

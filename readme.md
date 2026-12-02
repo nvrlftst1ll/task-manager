@@ -8,7 +8,8 @@ Markdown в описаниях, локальная авторизация по �
 пикер цветов с поддержкой HEX и RGB, горячие клавиши и кастомный title bar.
 
 **Стек:** Electron 33 · React 18 · TypeScript 5 · Zustand · better-sqlite3 (через IPC) ·
-Vite 5 · @dnd-kit · react-markdown · esbuild · ESLint + Prettier · Vitest + Playwright.
+Vite 8 · @dnd-kit · react-markdown · esbuild · ESLint + Prettier · Vitest 5 +
+Playwright + fast-check (фаззинг).
 
 Рядом с приложением лежит визуальная документация пользовательских сценариев
 в двух форматах: **`user-flow.html`** — блок-схема на чистом HTML + CSS (открывается
@@ -20,14 +21,18 @@ Vite 5 · @dnd-kit · react-markdown · esbuild · ESLint + Prettier · Vitest +
 
 ## Быстрый старт
 
-Требования: Node.js ≥ 18, npm. Сборка нативного модуля лучше-sqlite3 происходит
-автоматически при установке (postinstall → electron-builder install-app-deps);
-при проблемах см. раздел «Нативный модуль» ниже.
+Требования: Node.js ≥ 20.19 (см. `.nvmrc` — 20), npm. Сборка нативного модуля
+better-sqlite3 происходит автоматически при установке (postinstall →
+electron-builder install-app-deps); при проблемах см. раздел «Нативный модуль» ниже.
 
 ```bash
 npm install     # зависимости + пересборка better-sqlite3 под Electron
 npm run dev     # запуск в dev-режиме (Vite + esbuild watch + Electron)
 ```
+
+Все команды продублированы make-таргетами (единая точка входа,
+методология Based v1.1.4): `make install`, `make dev` и далее по таблице
+«Команды» ниже — npm-варианты дают Windows-совместимость.
 
 Dev-режим — это три параллельных процесса:
 
@@ -96,19 +101,47 @@ Dev-режим — это три параллельных процесса:
 - Поиск и фильтры (текст, столбец, приоритет, тег, дата), системные уведомления
   о дедлайнах, онбординг (персональный), тосты, горячие клавиши Ctrl+N/Ctrl+F/Ctrl+,
 
-## Остальные команды
+## Команды
 
-| Команда | Что делает |
-|---|---|
-| `npm run lint` | ESLint (ts/tsx, предупреждения = ошибки) |
-| `npm run format` | Prettier |
-| `npm run typecheck` | tsc для renderer и для electron-кода |
-| `npm test` | Unit-тесты (Vitest) |
-| `npm run test:integration` | Интеграционные тесты SQLite (см. ниже) |
-| `npm run test:e2e` | E2E Playwright: сборка + запуск приложения |
-| `npm run build` | Прод-сборка: esbuild (main/preload) + vite build |
-| `npm run start` | `build` + запуск собранного приложения |
-| `npm run dist` | Установщики (electron-builder → папка `release/`) |
+Единая точка входа — `Makefile` (методология Based v1.1.4). Порядок
+CI-таргетов совпадает с шагами пайплайна: `install → lint → audit →
+test → fuzz-ci → build`. npm-эквиваленты — для Windows.
+
+### CI-порядок (те же команды, что в `.github/workflows/build.yml`)
+
+| Make | npm | Что делает |
+|---|---|---|
+| `make install` | `npm install` | зависимости + пересборка better-sqlite3 под Electron |
+| `make lint` | `npm run lint` | ESLint (ts/tsx, предупреждения = ошибки) |
+| `make audit` | `npm run audit` | аудит производственного дерева зависимостей (Critical/High — падение) |
+| `make test` | `npm test` | unit-тесты + регрессия фаззинга (Vitest) |
+| `make fuzz-ci` | `npm run fuzz:ci` | фаззинг CI-режима: 100 итераций, seed 42, time-box 30 с/таргет |
+| `make build` | `npm run build` | прод-сборка: esbuild (main/preload) + Vite (renderer) |
+
+### Локальные таргеты
+
+| Make | npm | Что делает |
+|---|---|---|
+| `make dev` | `npm run dev` | разработка (Vite + esbuild watch + Electron) |
+| `make fuzz` | `npm run fuzz` | глубокий фаззинг: 1000 итераций, seed 1337 |
+| `make clean` | — | очистка dist/dist-electron/release/coverage/кэшей |
+
+### Дополнительные
+
+| Make | npm | Что делает |
+|---|---|---|
+| `make typecheck` | `npm run typecheck` | tsc для renderer и electron-кода |
+| `make test-coverage` | `npm run test:coverage` | unit + регрессия с отчётом покрытия (порог 80%) |
+| `make test-integration` | `npm run test:integration` | интеграционные тесты SQLite (пересборка под Node — см. ниже) |
+| `make test-e2e` | `npm run test:e2e` | E2E Playwright: сборка + запуск приложения |
+| `make dist` | `npm run dist` | установщики (electron-builder → `release/`) |
+| `make format` | `npm run format` | Prettier |
+
+Покрытие: фактические ~89% (statements 89.2 / branches 88.4 / functions
+85.0 / lines 89.7), порог в vitest.config.ts — 80% (ADR-005); падение
+ниже порога роняет `make test-coverage`. Фаззинг: 37 property-свойств
+на чистых функциях (fast-check), контрпримеры — в `tests/regression/`
+(находка ERR-017); ночной глубокий прогон — `fuzz-nightly.yml`.
 
 ### Нюанс: интеграционные тесты и нативный модуль
 
@@ -172,7 +205,7 @@ task-manager/
 
 | Задача | Что делает | Когда |
 |---|---|---|
-| `quality` | ESLint → typecheck (renderer + electron) → unit-тесты | каждый push/PR в `main` |
+| `quality` | ESLint (`make lint`) → typecheck (renderer + electron) → аудит prod-дерева (`make audit`) → unit + регрессия (`make test`) → фаззинг CI-режима (`make fuzz-ci`) | каждый push/PR в `main` |
 | `integration` | пересборка better-sqlite3 под Node → тесты репозиториев (in-memory SQLite) | каждый push/PR в `main` |
 | `build` | Vite (renderer) + esbuild (main), артефакт `app-dist` | после quality + integration |
 | `e2e` | Playwright запускает Electron в xvfb (CI-флаги `--no-sandbox --disable-gpu`) | после build |
@@ -208,15 +241,25 @@ Windows не пересобираются. Workflow закреплён за maco
 «latest») именно для сокращения очереди; теги от concurrency-группы
 не отменяются.
 
-## Файлы проекта (методология Based)
+## Файлы проекта (методология Based v1.1.4)
 
 - `devlog.md` — история версий и изменений;
 - `context.md` — архитектура, схема БД и модулей (Mermaid);
-- `testlog.md` — журнал прогонов тестов (что и где реально запускалось);
-- `errors.md` — журнал ошибок: суть, причина, полное решение (Based v1.1.1);
-- `dialog.md` — внутренний журнал диалога разработки (не нужен для работы
-  приложения, полезен для аудита);
-- `.env.example` — перечень переменных окружения.
+- `testlog.md` — журнал прогонов тестов (enum «Тип» по v1.1.4);
+- `errors.md` — журнал ошибок: источник, причина, полное решение
+  (ERR-001…018, включая находку фаззинга ERR-017);
+- `dialog.md` — внутренний журнал диалога разработки (не нужен для
+  работы приложения, полезен для аудита);
+- `CHANGELOG.md` — история релизов (Keep a Changelog);
+- `architecture-decisions.md` — ADR-001…009 (стек, IPC+двойной ABI,
+  Makefile, порог покрытия, гейт аудита, 2px-сетка, фаззинг);
+- `MANIFEST.md` — таблица полноты поставки (40 путей);
+- `handoff.md` — передача проекта: что сделано/не сделано, первые шаги;
+- `Makefile` — единая точка входа (CI + локальные таргеты);
+- `docs/design-tokens.md` — дизайн-токены и маппинг миграции (ui-design);
+- `.nvmrc` — версия Node (20); `fixtures/`, `tests/regression/`,
+  `tests/fuzz/` — фикстуры, регрессия и фаззинг;
+- `LICENSE` (MIT), `CONTRIBUTING.md`, `.env.example`.
 
 ## Данные
 

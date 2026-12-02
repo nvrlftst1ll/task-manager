@@ -6,6 +6,12 @@ E2E-тесты Playwright требуют дисплей и Electron-бинарн
 
 Формат: Дата | Тип | Компонент | Вводные данные | Ожидание | Факт | Статус
 
+Допустимые значения «Тип» (Based v1.1.4, с 2026-12-02 / v1.7.0):
+Unit, Integration, E2E, Fuzz, Schema, CI, Self-Review, Env. Ранние
+легаси-значения («Unit (раунд 1)», «CI-диагностика», «Build», …)
+сохранены как история и не переписывались (append-only); новые строки
+пишутся строго по enum.
+
 | Дата | Тип | Компонент | Вводные данные | Ожидание | Факт | Статус |
 |---|---|---|---|---|---|---|
 | 2026-11-22 | Unit (раунд 1) | тест-раннер vitest | `npx vitest run tests/unit` | тесты выполняются | падение раннера: подхватился родительский postcss.config.mjs (Invalid PostCSS Plugin) | FAIL |
@@ -63,6 +69,23 @@ E2E-тесты Playwright требуют дисплей и Electron-бинарн
 | 2026-12-02 | E2E (v1.6.0 — прокрутка колесом, раунд 2) | `tests/e2e/app.spec.ts` — колесо мыши | фикс теста: reset scrollLeft=0 evaluate-ом перед колесом; вторая ассерция — относительное сравнение (после −600 МЕНЬШЕ, чем до) вместо toBe(0) — clamp у правого края делает точное значение зависимым от числа столбцов | детерминированный тест прокрутки в обе стороны | 14/14 за 15.8s (новый тест 1.8s; Xvfb запускается в ОДНОЙ команде с тестами — фон-процессы песочницы убиваются при завершении команды, xvfb-run недоступен из-за отсутствия xauth) | PASS |
 | 2026-12-02 | Полный прогон v1.6.0 (wheel + user-flow + figma) | весь проект | `npm install --ignore-scripts` → typecheck → lint → unit → rebuild better-sqlite3 под Node → integration → build → скачивание Electron-бинарника (node install.js) → `electron-builder install-app-deps` (Electron-ABI) → e2e (Xvfb 1280x1024x24 + CI=true) | весь пакет v1.6.0: прокрутка столбцов колесом, обновлённые user-flow.html/drawio (10 сценариев, 250 mxCell), figma-кит 12 экранов + 3 набора токенов | typecheck 0/0, ESLint 0, unit 390/390 (13 файлов), integration 94/94, build: js 481.14 kB (gzip 149.36) / css 40.23 kB / main.js 54.5 kB, e2e 14/14; drawio: well-formed + 0 дублей/битых рёбер/перекрытий + VLM-проверка скриншотов; figma: node --check + мок 12 экранов/1422 узла/0 NaN + сверка 62/62 | PASS |
 
+| 2026-12-02 | Unit | тулчейн vitest 2.1.9 → 5.1.2 (+vite 8.4.1, esbuild 0.28.2, @types/node ^24) | 390 тестов на новом раннере | зелёные без правок тестов | 390/390 | PASS |
+| 2026-12-02 | Self-Review | аудит соответствия скиллу based-master v1.1.4 + ui-design.md | сверка артефактов/гейтов по чек-листам | пробелы: Makefile, audit/fuzz в CI, Этап 6, CHANGELOG/MANIFEST/handoff/ADR/LICENSE/CONTRIBUTING, .nvmrc, docs/design-tokens.md, формат errors.md | список закрыт в v1.7.0 | PASS |
+| 2026-12-02 | CI | npm audit (внедрение шага audit) | полный аудит зависимостей | 0 уязвимостей | 32 (13 moderate, 14 high, 5 critical) — все в dev-цепочках; prod-дерево: 0 | FAIL → PASS после ERR-018 |
+| 2026-12-02 | CI | npm audit --omit=dev (prod-дерево, make audit) | производственные зависимости | 0 уязвимостей | 0 уязвимостей | PASS |
+| 2026-12-02 | Unit | тулчейн electron-builder 25.1.8 → 26.18.0 + npm audit fix | сборка AppImage на новом билдере | установщик собирается | Task Manager-1.6.0.AppImage (114 МБ), better-sqlite3 пересобран билдером | PASS |
+| 2026-12-02 | Fuzz | tests/fuzz (CI-режим: 100 итераций, seed 42) | 37 property-свойств на чистых lib-функциях (color/boardScroll/tags/markdown/validation/columns/format) | все свойства держатся | раунд 1: 2 ошибки спецификации свойств (fc.nat без min; минутная точность datetime-local) — исправлены; раунд 2: 37/37 | FAIL → PASS |
+| 2026-12-02 | Fuzz | tests/fuzz (глубокий: 1000 итераций, seed 1337) | 37 property-свойств | все свойства держатся | раунд 1: контрпример «toString» → ERR-017 (унаследованное свойство вместо цвета); фикс resolveTagColor; раунд 2: 37/37 | FAIL → PASS |
+| 2026-12-02 | Unit | tests/regression/tags-prototype-key.spec.ts (ERR-017) | тег «toString»/«constructor»/«__proto__» без override | дефолтный цвет, не прототипная функция | 3/3 | PASS |
+| 2026-12-02 | Unit | tests/unit + tests/regression (make test) | полный набор после токенизации CSS | 393/393 | 393/393 (390 unit + 3 regression) | PASS |
+| 2026-12-02 | Unit | покрытие (make test-coverage, порог 80%) | statements/branches/functions/lines | ≥80% | 89.24 / 88.41 / 84.95 / 89.74 — порог пройден | PASS |
+| 2026-12-02 | Build | vite 8 + esbuild 0.28 (make build) | прод-сборка после обновления тулчейна | js ≤ 481 kB (базлайн 1.6.0) | js 479.32 kB (gzip 145.13), css 43.85 kB | PASS |
+| 2026-12-02 | CI | Makefile + build.yml (шаги lint/audit/test/fuzz-ci/build через make) | порядок v1.1.4: install → lint → audit → test → fuzz → build | все таргеты существуют и зелёные | make typecheck/lint/test/fuzz-ci/build — зелёные; YAML валиден (js-yaml) | PASS |
+| 2026-12-02 | Integration | tests/integration (ABI Node, npm rebuild) | 94 теста репозиториев SQLite | 94/94 | 94/94 за 408 мс | PASS |
+| 2026-12-02 | E2E | tests/e2e (Playwright Electron, Xvfb 1280x1024x24, CI=true) | 14 сценариев после токенизации CSS и обновления тулчейна | 14/14 | 14/14 за 16.6 с | PASS |
+| 2026-12-02 | Self-Review | VLM-проверка скриншотов (доска + модал задачи, v1.7.0) | вёрстка/типографика/скругления после миграции токенов | без дефектов | вёрстка цела; тост над FAB с зазором (первичный VLM-вердикт о перекрытии снят детальным кропом угла) | PASS |
+
+
 ## Итог
 
 - Unit: 390/390 (13 файлов: auth, fab, filters, archive, markdown,
@@ -88,3 +111,9 @@ E2E-тесты Playwright требуют дисплей и Electron-бинарн
   e2e (xvfb) и упаковка (матрица ОС, пин macos-15, dmg x64+arm64,
   теги вне concurrency-отмены — ERR-016) настроены на GitHub Actions
   (см. context.md, раздел CI/CD).
+- Аудит v1.7.0 (скилл based-master v1.1.4 + ui-design.md): фаззинг двух
+  режимов (CI 100/seed 42 и глубокий 1000/seed 1337) нашёл один
+  продуктовый баг (ERR-017, тег «toString») — закрыт фиксом и
+  регрессией; гейт аудита `make audit` держит производственное
+  дерево (0 уязвимостей), dev-цепочки — ERR-018; порог покрытия
+  80% при фактических ~89%; токенизация UI — docs/design-tokens.md.
