@@ -24,7 +24,7 @@ import { MarkdownView } from './Markdown';
 import { Modal } from './Modal';
 import { TagChip } from './TagChip';
 import { IconArchive, IconPencil, IconRotateCcw, IconTrash } from './icons';
-import type { TagColor } from '../types';
+import type { TagColorValue } from '../types';
 
 export function TaskDetailModal() {
   const detailTaskId = useUiStore((s) => s.detailTaskId);
@@ -47,7 +47,7 @@ export function TaskDetailModal() {
    * (тост и откат — внутри setColor при ошибке; reject гасим —
    * ошибка уже показана, попап закрыт).
    */
-  const pickTagColor = (tag: string, color: TagColor) => {
+  const pickTagColor = (tag: string, color: TagColorValue) => {
     if (!profile) return;
     setTagColor(profile.id, tag, color).catch(() => undefined);
   };

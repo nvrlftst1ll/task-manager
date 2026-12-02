@@ -2,15 +2,22 @@
 // [START: Модальное окно настроек]
 // Открывается кнопкой-шестерёнкой в title bar (uiStore.settingsOpen)
 // и закрывается по Esc/клику по оверлею/крестику. Секции: внешний
-// вид (тема radio-карточками + язык), уведомления (тумблер + порог),
-// данные (экспорт JSON) и опасная зона (удаление всех задач с
-// вложенным подтверждением). Все изменения применяются немедленно
-// (settingsStore.update, оптимистично с откатом); тосты — только
-// на экспорт и сброс данных.
+// вид (тема radio-карточками + цветовой профиль + язык), уведомления
+// (тумблер + порог), данные (экспорт JSON) и опасная зона (удаление
+// всех задач с вложенным подтверждением). Все изменения применяются
+// немедленно (settingsStore.update, оптимистично с откатом); тосты —
+// только на экспорт и сброс данных.
 // ============================================================
 import { useState } from 'react';
-import { DEADLINE_THRESHOLDS, LANGUAGES, type Language, type ThemeMode } from '../types';
-import { useTranslation } from '../lib/i18n';
+import {
+  COLOR_PROFILES,
+  DEADLINE_THRESHOLDS,
+  LANGUAGES,
+  type ColorProfile,
+  type Language,
+  type ThemeMode,
+} from '../types';
+import { useTranslation, type TranslationKey } from '../lib/i18n';
 import { useSettingsStore } from '../store/settingsStore';
 import { useSessionStore } from '../store/sessionStore';
 import { useTasksStore } from '../store/tasksStore';
@@ -28,6 +35,25 @@ import {
 
 /** Имя файла экспорта (имена файлов не локализуются). */
 const EXPORT_FILENAME = 'task-manager-tasks.json';
+
+/**
+ * Мини-превью палитр профилей для карточек настроек: те же 4 цвета,
+ * что в [data-profile='...'] в global.css ('default' без записи —
+ * его превью живое, из переменных базовой темы CSS-классом).
+ */
+const PROFILE_SWATCHES: Record<Exclude<ColorProfile, 'default'>, readonly string[]> = {
+  graphite: ['#f7f7f7', '#eeeeee', '#393e46', '#929aab'],
+  forest: ['#181c14', '#3c3d37', '#697565', '#ecdfcc'],
+  ocean: ['#27374d', '#526d82', '#9db2bf', '#dde6ed'],
+};
+
+/** Ключ перевода названия каждого профиля (словарь ru/en). */
+const PROFILE_LABELS: Record<ColorProfile, TranslationKey> = {
+  default: 'profile.default',
+  graphite: 'profile.graphite',
+  forest: 'profile.forest',
+  ocean: 'profile.ocean',
+};
 
 /**
  * Вложенный диалог подтверждения сброса данных (локальное состояние
@@ -129,6 +155,17 @@ export function SettingsModal() {
     { mode: 'system', label: t('theme.system'), icon: <IconMonitor size={18} /> },
   ];
 
+  /** Карточки профилей: null у 'default' — превью темы CSS-классом. */
+  const profileOptions: ReadonlyArray<{
+    profile: ColorProfile;
+    label: string;
+    swatches: readonly string[] | null;
+  }> = COLOR_PROFILES.map((profile) => ({
+    profile,
+    label: t(PROFILE_LABELS[profile]),
+    swatches: profile === 'default' ? null : PROFILE_SWATCHES[profile],
+  }));
+
   return (
     <>
       {/* Пока открыт вложенный диалог — основной модал не закрыть
@@ -167,6 +204,55 @@ export function SettingsModal() {
                   </button>
                 ))}
               </div>
+            </div>
+
+            {/* Профиль ≠ тема: готовая палитра поверх базовой темы.
+                Карточки темы остаются активными — настройка theme
+                сохраняется и вернётся в силу при выборе «Стандарт» */}
+            <div className="field">
+              <span className="field__label">{t('settings.colorProfile')}</span>
+              <div
+                className="theme-cards profile-cards"
+                role="radiogroup"
+                aria-label={t('settings.colorProfile')}
+              >
+                {profileOptions.map((option) => (
+                  <button
+                    key={option.profile}
+                    type="button"
+                    role="radio"
+                    aria-checked={settings.colorProfile === option.profile}
+                    aria-label={option.label}
+                    className={`theme-card profile-card${
+                      settings.colorProfile === option.profile ? ' theme-card--active' : ''
+                    }`}
+                    onClick={() => void update({ colorProfile: option.profile })}
+                  >
+                    {/* Превью: «Стандарт» — живые цвета базовой темы
+                        (CSS-классом), профили — их фиксированные палитры */}
+                    <span
+                      className={`profile-card__swatches${
+                        option.swatches === null ? ' profile-card__swatches--theme' : ''
+                      }`}
+                      aria-hidden="true"
+                    >
+                      {option.swatches === null
+                        ? [0, 1, 2, 3].map((index) => (
+                            <span key={index} className="profile-card__dot" />
+                          ))
+                        : option.swatches.map((color) => (
+                            <span
+                              key={color}
+                              className="profile-card__dot"
+                              style={{ background: color }}
+                            />
+                          ))}
+                    </span>
+                    <span>{option.label}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="settings__hint">{t('settings.colorProfileHint')}</p>
             </div>
 
             <div className="field">

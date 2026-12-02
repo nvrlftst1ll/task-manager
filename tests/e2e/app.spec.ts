@@ -8,7 +8,7 @@
 // Покрытие: запуск, авторизация, онбординг, создание задачи, FAB,
 // поиск, создание столбца, цвета (тег из палитры в деталях +
 // столбец из меню «⋮»), настройки (шестерёнка + смена темы),
-// выход из профиля. Drag & drop
+// полноэкранный режим (F11), выход из профиля. Drag & drop
 // проверяется вручную (см. readme, раздел «Тесты»). Локально этот
 // файл НЕ запускается — держим код логически корректным под
 // текущую структуру доски.
@@ -365,6 +365,15 @@ test('цвет тега из палитры в деталях и цвет сто
   await expect(dialog).toHaveCount(0, { timeout: 5000 });
   await card.first().click();
   await expect(dialog.locator('.tag-chip--amber')).toBeVisible();
+
+  // Кастомный hex: открываем пикер, вводим HEX и применяем «Выбрать»;
+  // чип перекрашивается классом tag-chip--custom с инлайн --chip-color
+  await dialog.getByRole('button', { name: `#${uniqueTag}` }).click();
+  await dialog.locator('.cp__hex-input').fill('#34c759');
+  await dialog.getByRole('button', { name: 'Выбрать' }).click();
+  const customChip = dialog.locator('.tag-chip--custom');
+  await expect(customChip).toBeVisible();
+  await expect(customChip).toHaveAttribute('style', /--chip-color:\s*#34c759/);
   await window.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0, { timeout: 5000 });
 
@@ -398,6 +407,54 @@ test('шестерёнка открывает модал настроек, см�
   await dialog.getByRole('radio', { name: 'Системная' }).click();
   await window.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0, { timeout: 5000 });
+
+  await app.close();
+});
+
+test('полноэкранный режим: F11 скрывает шапку, кнопка выхода возвращает', async () => {
+  const app = await launchApp();
+  const window = await app.firstWindow();
+  await window.waitForLoadState('domcontentloaded');
+  await signInAndOnboard(window);
+
+  // Контракт меню: пункт «Во весь экран» зарегистрирован с акселератором
+  // F11 — на реальном десктопе (и в frameless-окне) клавиша срабатывает
+  // именно через этот акселератор. Синтетические CDP-нажатия клавиш
+  // (window.keyboard.press) до акселераторов меню НЕ доходят — это
+  // ограничение автоматизации (ERR-015), поэтому вход в fullscreen
+  // выполняется тем же вызовом, что делает пункт меню: setFullScreen.
+  const menuContract = await app.evaluate(({ Menu }) => {
+    const view = Menu.getApplicationMenu()?.items.find((item) => item.label === 'Вид');
+    const fs = view?.submenu?.items.find((item) => item.label === 'Во весь экран');
+    return { found: Boolean(fs), accelerator: fs?.accelerator ?? null };
+  });
+  expect(menuContract.found).toBe(true);
+  expect(menuContract.accelerator).toBe('F11');
+
+  // Вход в полноэкранный режим (эквивалент F11/меню): main рассылает
+  // window:state → renderer прячет шапку и показывает кнопку выхода
+  await app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()[0].setFullScreen(true);
+  });
+  await expect
+    .poll(() =>
+      app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen()),
+    )
+    .toBe(true);
+
+  // Шапка скрыта — вместо неё компактная кнопка выхода в углу
+  await expect(window.locator('.titlebar')).toBeHidden();
+  await expect(window.locator('.fullscreen-exit')).toBeVisible();
+
+  // Кнопка выхода идёт по реальному пути renderer → IPC
+  // (window:toggle-fullscreen) → main.setFullScreen(false)
+  await window.locator('.fullscreen-exit').click();
+  await expect
+    .poll(() =>
+      app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen()),
+    )
+    .toBe(false);
+  await expect(window.locator('.titlebar')).toBeVisible();
 
   await app.close();
 });

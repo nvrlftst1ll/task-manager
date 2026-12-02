@@ -601,6 +601,7 @@ describe('LocalStorageApi — настройки', () => {
     const api = new LocalStorageApi(new MemoryStorage());
     const settings = await api.settings.getAll();
     expect(settings.theme).toBe('system');
+    expect(settings.colorProfile).toBe('default');
     expect(settings.language).toBe('ru');
     expect(settings.notificationsEnabled).toBe(true);
     expect(settings.deadlineThresholdHours).toBe(24);
@@ -648,6 +649,41 @@ describe('LocalStorageApi — настройки', () => {
     expect(settings.theme).toBe('dark');
     expect(settings.deadlineThresholdHours).toBe(6);
     expect(settings.language).toBe('ru');
+  });
+
+  it('сохраняет и читает цветовой профиль (в т.ч. пустое хранилище → default)', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    expect((await api.settings.getAll()).colorProfile).toBe('default');
+
+    const saved = await api.settings.set({ colorProfile: 'ocean' });
+    expect(saved.colorProfile).toBe('ocean');
+    expect((await api.settings.getAll()).colorProfile).toBe('ocean');
+
+    // обратное переключение на «Стандарт»
+    expect((await api.settings.set({ colorProfile: 'default' })).colorProfile).toBe('default');
+  });
+
+  it('отклоняет некорректный цветовой профиль', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await expect(api.settings.set({ colorProfile: 'неон' as never })).rejects.toThrow(
+      'Некорректный цветовой профиль',
+    );
+    // неверное значение не записалось — остаётся дефолт
+    expect((await api.settings.getAll()).colorProfile).toBe('default');
+  });
+
+  it('санитизирует невалидный профиль в сохранённых настройках (зеркало репозитория)', async () => {
+    const storage = new MemoryStorage();
+    storage.setItem(
+      'tm:settings',
+      JSON.stringify({ colorProfile: 'неон', theme: 'dark' }),
+    );
+
+    const api = new LocalStorageApi(storage);
+    const settings = await api.settings.getAll();
+    // theme читается как записана, профиль — заменён дефолтом
+    expect(settings.colorProfile).toBe('default');
+    expect(settings.theme).toBe('dark');
   });
 
   it.each([
@@ -821,6 +857,32 @@ describe('LocalStorageApi — цвет столбца (columns.setColor)', () =>
     expect((await api.columns.list()).find((c) => c.id === 'todo')?.color).toBe('slate');
   });
 
+  it('кастомный hex применяется и персистит между «перезапусками»', async () => {
+    const storage = new MemoryStorage();
+    const api = new LocalStorageApi(storage);
+    const updated = await api.columns.setColor('todo', '#34a853');
+    expect(updated.color).toBe('#34a853');
+    expect((await api.columns.list()).find((c) => c.id === 'todo')?.color).toBe('#34a853');
+
+    const reopened = new LocalStorageApi(storage);
+    expect((await reopened.columns.list()).find((c) => c.id === 'todo')?.color).toBe('#34a853');
+  });
+
+  it('кастомный hex нормализуется при записи (короткая форма и регистр)', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    expect((await api.columns.setColor('todo', '#AbC')).color).toBe('#aabbcc');
+    // запись без решётки — тоже валидный вход (нормализуется)
+    expect((await api.columns.setColor('todo', '34A853' as never)).color).toBe('#34a853');
+  });
+
+  it('некорректный кастомный hex — ошибка, как и невалидный именованный', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await expect(api.columns.setColor('todo', '#GGG' as never)).rejects.toThrow(
+      'Некорректный цвет столбца',
+    );
+    expect((await api.columns.list()).find((c) => c.id === 'todo')?.color).toBe('slate');
+  });
+
   it('несуществующий столбец — ошибка', async () => {
     const api = new LocalStorageApi(new MemoryStorage());
     await expect(api.columns.setColor('ghost', 'teal')).rejects.toThrow('Столбец не найден');
@@ -867,6 +929,35 @@ describe('LocalStorageApi — цвета тегов (tags)', () => {
     expect(await api.tags.colors('local')).toEqual({});
   });
 
+  it('кастомный hex сохраняется и читается, переживает «перезапуск»', async () => {
+    const storage = new MemoryStorage();
+    const api = new LocalStorageApi(storage);
+    await api.tags.setColor('local', 'работа', '#34a853');
+    expect(await api.tags.colors('local')).toEqual({ работа: '#34a853' });
+
+    const reopened = new LocalStorageApi(storage);
+    expect(await reopened.tags.colors('local')).toEqual({ работа: '#34a853' });
+  });
+
+  it('кастомный hex нормализуется при записи (короткая форма, регистр, без решётки)', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await api.tags.setColor('local', 'тег', '#AbC');
+    // запись без решётки — тоже валидный вход (нормализуется)
+    await api.tags.setColor('local', 'тег2', '34A853' as never);
+    expect(await api.tags.colors('local')).toEqual({ тег: '#aabbcc', тег2: '#34a853' });
+  });
+
+  it('некорректный кастомный hex отклоняется как невалидный именованный', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await expect(api.tags.setColor('local', 'тег', '#GGG' as never)).rejects.toThrow(
+      'Некорректный цвет тега',
+    );
+    await expect(api.tags.setColor('local', 'тег', 'rgb(1, 2, 3)' as never)).rejects.toThrow(
+      'Некорректный цвет тега',
+    );
+    expect(await api.tags.colors('local')).toEqual({});
+  });
+
   it('пустой/длинный тег и некорректный владелец — ошибка', async () => {
     const api = new LocalStorageApi(new MemoryStorage());
     await expect(api.tags.setColor('local', '   ', 'rose')).rejects.toThrow('Некорректный тег');
@@ -901,10 +992,21 @@ describe('LocalStorageApi — цвета тегов (tags)', () => {
     // руками «сломанные» записи: невалидный цвет и мусорная структура
     storage.setItem(
       'tm:tag-colors',
-      JSON.stringify({ local: { тег: 'indigo', ок: 'rose' }, 'мусор': 'не-объект' }),
+      JSON.stringify({ local: { тег: 'indigo', ок: 'rose' }, мусор: 'не-объект' }),
     );
     const api = new LocalStorageApi(storage);
     expect(await api.tags.colors('local')).toEqual({ ок: 'rose' });
+  });
+
+  it('санитизация чтения: невалидный hex пропускается, валидный нормализуется', async () => {
+    const storage = new MemoryStorage();
+    // руками записанные кастомные цвета: один битый, один в верхнем регистре
+    storage.setItem(
+      'tm:tag-colors',
+      JSON.stringify({ local: { битый: '#GGG', ок: '#ABCDEF', тоже: '34a853' } }),
+    );
+    const api = new LocalStorageApi(storage);
+    expect(await api.tags.colors('local')).toEqual({ ок: '#abcdef', тоже: '#34a853' });
   });
 });
 // ============================================================

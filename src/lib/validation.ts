@@ -8,10 +8,11 @@
 import {
   COLUMN_COLORS,
   PRIORITIES,
-  type ColumnColor,
+  type ColumnColorValue,
   type Priority,
   type TaskInput,
 } from '../types';
+import { normalizeHexColor } from './color';
 
 // ------------------------------------------------------------
 // Константы ограничений
@@ -148,15 +149,24 @@ export function validateColumnTitle(title: string): string | null {
 }
 
 /**
- * Нормализует цвет столбца: невалидное значение молча
- * превращается в 'slate' (как требует контракт репозитория).
+ * Нормализует цвет столбца: именованный пресет проходит как есть;
+ * валидный hex-текст (`#rgb`/`#rrggbb`, любой регистр, решётка
+ * опциональна) нормализуется в нижний регистр `#rrggbb`;
+ * прочее невалидное значение молча превращается в 'slate'
+ * (как требует контракт репозитория при создании).
  * @param color сырое значение цвета
- * @returns один из допустимых ColumnColor
+ * @returns именованный пресет либо канонический `#rrggbb`
  */
-export function normalizeColumnColor(color: unknown): ColumnColor {
-  return (COLUMN_COLORS as readonly string[]).includes(color as string)
-    ? (color as ColumnColor)
-    : 'slate';
+export function normalizeColumnColor(color: unknown): ColumnColorValue {
+  if (typeof color === 'string' && (COLUMN_COLORS as readonly string[]).includes(color)) {
+    // includes не сужает тип — пресет гарантирован проверкой
+    return color as ColumnColorValue;
+  }
+  if (typeof color === 'string') {
+    const hex = normalizeHexColor(color);
+    if (hex !== null) return hex;
+  }
+  return 'slate';
 }
 
 /**

@@ -1,21 +1,24 @@
 // ============================================================
 // [START: Модальная форма столбца (создание и переименование)]
-// Создание: поле «Название» + выбор цвета (5 кружков-свотчей,
-// имена цветов — ключи color.*). Переименование: только название
-// (цвет СУЩЕСТВУЮЩЕГО столбца меняется секцией «Цвет» в меню «⋮»).
-// Валидация — общие чистые функции validation.ts: ошибки
-// показываются инлайн у поля.
+// Создание: поле «Название» + выбор цвета (5 кружков-свотчей +
+// свотч «Свой цвет», разворачивающий ColorPicker c полями
+// HEX/RGB; имена цветов — ключи color.*). Переименование: только
+// название (цвет СУЩЕСТВУЮЩЕГО столбца меняется секцией «Цвет»
+// в меню «⋮»). Валидация — общие чистые функции validation.ts:
+// ошибки показываются инлайн у поля.
 // ============================================================
 import { useState, type FormEvent } from 'react';
-import { COLUMN_COLORS, type BoardColumn, type ColumnColor, type ColumnInput } from '../types';
+import { COLUMN_COLORS, type BoardColumn, type ColumnColorValue, type ColumnInput } from '../types';
 import {
   isColumnTitleUnique,
   validateColumnTitle,
   MAX_COLUMN_TITLE_LENGTH,
 } from '../lib/validation';
+import { isCustomColor } from '../lib/color';
 import { useTranslation } from '../lib/i18n';
 import { useColumnsStore } from '../store/columnsStore';
 import { useUiStore } from '../store/uiStore';
+import { ColorPicker } from './ColorPicker';
 import { Modal } from './Modal';
 
 /** Состояние модалки: создание либо переименование конкретного столбца. */
@@ -41,7 +44,10 @@ function ColumnForm({
   const { t } = useTranslation();
 
   const [title, setTitle] = useState(state.mode === 'rename' ? state.column.title : '');
-  const [color, setColor] = useState<ColumnColor>('slate');
+  // Цвет нового столбца: именованный пресет либо кастомный `#rrggbb`
+  const [color, setColor] = useState<ColumnColorValue>('slate');
+  // ColorPicker «Свой цвет» развёрнут под рядом свотчей (inline)
+  const [customColorOpen, setCustomColorOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -115,10 +121,34 @@ function ColumnForm({
                 aria-label={t('columnForm.swatchAria', { color: t(`color.${option}`) })}
                 title={t(`color.${option}`)}
                 className={`swatch swatch--${option}${color === option ? ' swatch--active' : ''}`}
-                onClick={() => setColor(option)}
+                onClick={() => {
+                  setColor(option);
+                  // выбор пресета сворачивает пикер — цвет уже определён
+                  setCustomColorOpen(false);
+                }}
               />
             ))}
+            {/* «Свой цвет»: разворачивает пикер c HEX/RGB под свотчами */}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={isCustomColor(color)}
+              aria-label={t('columnForm.swatchAria', { color: t('color.custom') })}
+              title={t('color.custom')}
+              className={`swatch swatch--custom${isCustomColor(color) ? ' swatch--active' : ''}`}
+              onClick={() => setCustomColorOpen((open) => !open)}
+            />
           </div>
+          {customColorOpen && (
+            <div className="column-form__color-picker">
+              <ColorPicker
+                value={color}
+                presets={COLUMN_COLORS}
+                onChange={(picked) => setColor(picked as ColumnColorValue)}
+                onDone={() => setCustomColorOpen(false)}
+              />
+            </div>
+          )}
         </div>
       )}
 

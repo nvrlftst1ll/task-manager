@@ -43,6 +43,9 @@ const ru = {
   'titlebar.close': 'Закрыть окно',
   'titlebar.closeShort': 'Закрыть',
   'titlebar.settings': 'Настройки',
+  'titlebar.exitFullscreen': 'Выйти из полноэкранного режима',
+  // Тост-подсказка при входе в полноэкранный режим (показывает TitleBar)
+  'toast.fullscreenEnter': 'Полноэкранный режим — F11 для выхода',
 
   // Чип профиля в шапке
   'profile.since': 'С нами с {date}',
@@ -89,10 +92,14 @@ const ru = {
   'onboarding.hotkeyDrag': 'перетаскивание карточки с клавиатуры',
   'onboarding.start': 'Начать работу',
 
-  // Темы оформления
+  // Темы оформления и цветовые профили
   'theme.light': 'Светлая',
   'theme.dark': 'Тёмная',
   'theme.system': 'Системная',
+  'profile.default': 'Стандарт',
+  'profile.graphite': 'Графит',
+  'profile.forest': 'Лес',
+  'profile.ocean': 'Океан',
 
   // Приоритеты
   'priority.low': 'Низкий',
@@ -161,6 +168,18 @@ const ru = {
   'color.orange': 'Оранжевый',
   'color.purple': 'Фиолетовый',
   'color.pink': 'Розовый',
+  'color.custom': 'Свой цвет',
+
+  // Пикер кастомного цвета (HEX/RGB) в чипах тегов и столбцах
+  'colorPicker.hexLabel': 'HEX',
+  'colorPicker.rgbLabel': 'RGB',
+  'colorPicker.hueAria': 'Оттенок',
+  'colorPicker.svAria': 'Насыщенность и яркость',
+  'colorPicker.apply': 'Выбрать',
+  'colorPicker.invalid': 'Некорректный цвет',
+  'colorPicker.red': 'Красный',
+  'colorPicker.green': 'Зеленый',
+  'colorPicker.blue': 'Синий',
 
   // Цвета тегов (чипы деталей задачи)
   'tags.pickColor': 'Выберите цвет тега',
@@ -250,6 +269,9 @@ const ru = {
   'settings.title': 'Настройки',
   'settings.appearance': 'Внешний вид',
   'settings.theme': 'Тема оформления',
+  'settings.colorProfile': 'Цветовой профиль',
+  'settings.colorProfileHint':
+    'Готовая палитра поверх базовой темы: «Стандарт» следует настройке темы, «Графит» закрепляет светлый режим, «Лес» и «Океан» — тёмный.',
   'settings.language': 'Язык',
   'settings.languageAria': 'Язык интерфейса',
   'settings.languageRu': 'Русский',
@@ -335,6 +357,9 @@ const en: Record<TranslationKey, string> = {
   'titlebar.close': 'Close window',
   'titlebar.closeShort': 'Close',
   'titlebar.settings': 'Settings',
+  'titlebar.exitFullscreen': 'Exit full screen',
+  // Toast hint when entering full screen mode (shown by TitleBar)
+  'toast.fullscreenEnter': 'Full screen mode — press F11 to exit',
 
   // Profile chip in the title bar
   'profile.since': 'Member since {date}',
@@ -381,10 +406,14 @@ const en: Record<TranslationKey, string> = {
   'onboarding.hotkeyDrag': 'drag a card with the keyboard',
   'onboarding.start': 'Get started',
 
-  // Themes
+  // Themes and color profiles
   'theme.light': 'Light',
   'theme.dark': 'Dark',
   'theme.system': 'System',
+  'profile.default': 'Default',
+  'profile.graphite': 'Graphite',
+  'profile.forest': 'Forest',
+  'profile.ocean': 'Ocean',
 
   // Priorities
   'priority.low': 'Low',
@@ -452,6 +481,18 @@ const en: Record<TranslationKey, string> = {
   'color.orange': 'Orange',
   'color.purple': 'Purple',
   'color.pink': 'Pink',
+  'color.custom': 'Custom color',
+
+  // Custom color picker (HEX/RGB) in tag chips and columns
+  'colorPicker.hexLabel': 'HEX',
+  'colorPicker.rgbLabel': 'RGB',
+  'colorPicker.hueAria': 'Hue',
+  'colorPicker.svAria': 'Saturation and brightness',
+  'colorPicker.apply': 'Apply',
+  'colorPicker.invalid': 'Invalid color',
+  'colorPicker.red': 'Red',
+  'colorPicker.green': 'Green',
+  'colorPicker.blue': 'Blue',
 
   // Tag colors (chips in task details)
   'tags.pickColor': 'Pick tag color',
@@ -541,6 +582,9 @@ const en: Record<TranslationKey, string> = {
   'settings.title': 'Settings',
   'settings.appearance': 'Appearance',
   'settings.theme': 'Theme',
+  'settings.colorProfile': 'Color profile',
+  'settings.colorProfileHint':
+    'A ready-made palette on top of the base theme: Default follows the theme setting; Graphite pins light mode; Forest and Ocean pin dark mode.',
   'settings.language': 'Language',
   'settings.languageAria': 'Interface language',
   'settings.languageRu': 'Русский',

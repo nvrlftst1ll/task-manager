@@ -210,6 +210,36 @@ describe('normalizeColumnColor (цвет столбца)', () => {
   ])('невалидный %s превращается в slate', (_, color) => {
     expect(normalizeColumnColor(color)).toBe('slate');
   });
+
+  it('короткий hex с невалидными символами превращается в slate', () => {
+    expect(normalizeColumnColor('#GGG')).toBe('slate');
+  });
+
+  it('#rgb разворачивается в #rrggbb', () => {
+    expect(normalizeColumnColor('#abc')).toBe('#aabbcc');
+  });
+
+  it('верхний регистр нормализуется в нижний', () => {
+    expect(normalizeColumnColor('#A1B2C3')).toBe('#a1b2c3');
+    expect(normalizeColumnColor('#ABC')).toBe('#aabbcc');
+  });
+
+  it('hex без решётки допустим', () => {
+    expect(normalizeColumnColor('34a853')).toBe('#34a853');
+  });
+
+  it('пробелы вокруг hex обрезаются', () => {
+    expect(normalizeColumnColor('  #34a853  ')).toBe('#34a853');
+  });
+
+  it('длина hex строго 3 или 6 символов, иначе slate', () => {
+    expect(normalizeColumnColor('#abcd')).toBe('slate');
+    expect(normalizeColumnColor('#aabbccdd')).toBe('slate');
+  });
+
+  it('rgb()-синтаксис не принимается (только hex)', () => {
+    expect(normalizeColumnColor('rgb(52, 168, 83)')).toBe('slate');
+  });
 });
 
 describe('isColumnTitleUnique (уникальность заголовков)', () => {

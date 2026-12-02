@@ -1,8 +1,12 @@
 /* ============================================================
    [START: Глобальные стили Task Manager]
-   Две темы на CSS-переменных: [data-theme="light"] (по умолчанию
-   на :root) и [data-theme="dark"] на <html>. Палитра акцентов —
-   изумрудный/янтарный/грифельный; без синего и индиго.
+   Темы на CSS-переменных: [data-theme="light"] (по умолчанию
+   на :root) и [data-theme="dark"] на <html>. Поверх базовой темы
+   может включаться цветовой профиль — [data-profile="graphite"|
+   "forest"|"ocean"] (готовые палитры; профиль ocean по явному
+   запросу пользователя содержит синий — исключение из базовой
+   палитры, описанной ниже). Акценты базовой темы —
+   изумрудный/янтарный/грифельный, без синего и индиго.
    ============================================================ */
 
 /* ---------- Переменные тем ---------- */
@@ -114,6 +118,88 @@
   --tag-pink-fg: #f9a8d4;
   --tag-pink-dot: #f472b6;
   color-scheme: dark;
+}
+
+/* ---------- Цветовые профили ----------
+   Готовые палитры поверх базовой темы. Хук useTheme ставит на <html>
+   data-profile и СОГЛАСОВАННЫЙ data-theme (graphite → light,
+   forest/ocean → dark), поэтому семантические переменные
+   (--warn, --danger, --shadow, --radius, --col- и --tag-группы)
+   наследуются от базовой темы и здесь не переопределяются. Профиль
+   задаёт только «поверхностные» переменные: палитра-примитивы
+   объявлены локальными переменными (--g-*, --f-*, --o-*), производные
+   поверхности и границы считаются через color-mix (Chromium 111+).
+   Блоки идут после [data-theme='dark'] (та же специфичность —
+   профиль побеждает порядком в файле). */
+
+/* Графит — светлый монохром (палитра Color Hunt):
+   #f7f7f7 → фон окна, #eeeeee → вторичная поверхность,
+   #393e46 → основной текст/акцент, #929aab → вторичный текст/границы */
+[data-profile='graphite'] {
+  --g-bg: #f7f7f7;
+  --g-surface: #eeeeee;
+  --g-ink: #393e46;
+  --g-muted: #929aab;
+  --bg: var(--g-bg);
+  --bg-deep: #ececec; /* чуть темнее фона (поверхность, затемнённая на шаг) */
+  --panel: #fdfdfd; /* карточки чуть светлее фона (белый 70% + фон) */
+  --panel-alt: var(--g-surface);
+  --border: color-mix(in srgb, var(--g-muted) 26%, transparent);
+  --border-strong: color-mix(in srgb, var(--g-muted) 55%, transparent);
+  --text: var(--g-ink);
+  --text-muted: var(--g-muted);
+  --accent: var(--g-ink); /* монохром: акцент = цвет чернил */
+  --accent-strong: #2e3239;
+  --accent-soft: color-mix(in srgb, var(--g-muted) 22%, transparent);
+  --titlebar-bg: color-mix(in srgb, #ffffff 60%, var(--g-bg));
+  --overlay: rgba(57, 62, 70, 0.45);
+}
+
+/* Лес — тёмный оливковый (палитра Color Hunt):
+   #181c14 → фон окна, #3c3d37 → панели, #697565 → вторичный
+   текст/границы, #ecdfcc → основной текст/акцент (крем) */
+[data-profile='forest'] {
+  --f-bg: #181c14;
+  --f-surface: #3c3d37;
+  --f-muted: #697565;
+  --f-cream: #ecdfcc;
+  --bg: var(--f-bg);
+  --bg-deep: color-mix(in srgb, var(--f-bg) 80%, #000); /* темнее фона */
+  --panel: var(--f-surface);
+  --panel-alt: color-mix(in srgb, var(--f-surface) 55%, var(--f-bg));
+  --border: color-mix(in srgb, var(--f-cream) 14%, transparent);
+  --border-strong: color-mix(in srgb, var(--f-muted) 60%, transparent);
+  --text: var(--f-cream);
+  --text-muted: var(--f-muted);
+  --accent: var(--f-cream);
+  --accent-strong: color-mix(in srgb, var(--f-cream) 82%, #fff);
+  --accent-soft: color-mix(in srgb, var(--f-cream) 18%, transparent);
+  --titlebar-bg: color-mix(in srgb, var(--f-surface) 70%, var(--f-bg));
+  --overlay: rgba(10, 12, 8, 0.55);
+}
+
+/* Океан — тёмный сине-стальной (палитра Color Hunt, синий —
+   явный запрос пользователя, исключение из базовой палитры):
+   #27374d → фон окна, #526d82 → панели, #9db2bf → вторичный
+   текст/границы, #dde6ed → основной текст/акцент (светлый) */
+[data-profile='ocean'] {
+  --o-bg: #27374d;
+  --o-surface: #526d82;
+  --o-muted: #9db2bf;
+  --o-light: #dde6ed;
+  --bg: var(--o-bg);
+  --bg-deep: color-mix(in srgb, var(--o-bg) 82%, #000); /* темнее фона */
+  --panel: var(--o-surface);
+  --panel-alt: color-mix(in srgb, var(--o-surface) 55%, var(--o-bg));
+  --border: color-mix(in srgb, var(--o-light) 16%, transparent);
+  --border-strong: color-mix(in srgb, var(--o-muted) 60%, transparent);
+  --text: var(--o-light);
+  --text-muted: var(--o-muted);
+  --accent: var(--o-light);
+  --accent-strong: color-mix(in srgb, var(--o-light) 84%, #fff);
+  --accent-soft: color-mix(in srgb, var(--o-light) 18%, transparent);
+  --titlebar-bg: color-mix(in srgb, var(--o-surface) 70%, var(--o-bg));
+  --overlay: rgba(15, 23, 42, 0.55);
 }
 
 /* ---------- База ---------- */
@@ -438,6 +524,44 @@ kbd {
   background: var(--danger-soft);
 }
 
+/* Кнопка выхода из полноэкранного режима (F11): единственный след
+   шапки, пока окно развёрнуто на весь экран. Полупрозрачная —
+   «проявляется» при наведении; z-index ниже дропдаунов, FAB и
+   модалок, чтобы их содержимое оставалось приоритетнее. Переходы
+   только opacity/border-color/color (не motion-критичные, subtle) */
+.fullscreen-exit {
+  position: fixed;
+  top: 10px;
+  right: 12px;
+  z-index: 30;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--panel);
+  color: var(--text-muted);
+  opacity: 0.55;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  transition:
+    opacity 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+
+.fullscreen-exit:hover {
+  opacity: 1;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.fullscreen-exit:focus-visible {
+  opacity: 1;
+}
+
 /* ---------- Панель поиска и фильтров ---------- */
 .board-page {
   flex: 1;
@@ -446,9 +570,11 @@ kbd {
   flex-direction: column;
   padding: 16px;
   gap: 14px;
-  max-width: 1400px;
+  /* Full-bleed-раскладка: тулбар и доска используют всю ширину
+     окна. Без max-width/центрирования: на развёрнутом окне контейнер
+     1400px был у́же окна, и суммарная ширина столбцов порождала
+     горизонтальный скролл с обрезкой последнего столбца */
   width: 100%;
-  margin: 0 auto;
 }
 
 .toolbar {
@@ -474,6 +600,9 @@ kbd {
   position: relative;
   flex: 1 1 320px;
   min-width: 220px;
+  /* В full-bleed-раскладке поиск не растягивается на весь экран:
+     потолок ширины, дальше свободное место уходит строке фильтров */
+  max-width: 620px;
 }
 
 .search__icon {
@@ -533,6 +662,20 @@ kbd {
   color: #052e21;
 }
 
+/* Профили forest/ocean: акцент — светлый, поэтому текст бейджа
+   подбирается из палитры профиля (тёмно-зелёный #052e21 из тёмной
+   темы спорит с оливковым/синим фоном акцента). Правила обязаны
+   идти ПОСЛЕ [data-theme='dark']-правила — специфичность одинаковая,
+   побеждает порядок в файле. Графиту подходит белый (#fff) поверх
+   тёмного акцента из базового правила. */
+[data-profile='forest'] .toolbar__archive-badge {
+  color: #181c14; /* тёмный оливковый из палитры forest */
+}
+
+[data-profile='ocean'] .toolbar__archive-badge {
+  color: #27374d; /* тёмно-синий из палитры ocean */
+}
+
 .select {
   padding: 7px 10px;
   border: 1px solid var(--border-strong);
@@ -563,11 +706,15 @@ kbd {
 }
 
 /* ---------- Канбан-доска ---------- */
-/* Горизонтальный «коридор»: столбцы не сжимаются (flex-shrink: 0),
-   при переполнении доска скроллится по X, при малом числе столбцов
-   они растягиваются на всю ширину (flex-grow: 1). По вертикали
-   доска не скроллится — высоту задаёт цепочка flex/min-height: 0
-   от app-shell до .board; скроллятся только .board-col__list.
+/* Горизонтальный «коридор»: при нехватке места столбцы СЖИМАЮТСЯ
+   до 250px (flex-shrink: 1) — развёрнутое/полноэкранное окно
+   используется целиком, без обрезки и скроллбара, пока суммарная
+   ширина столбцов помещается; горизонтальный скролл включается,
+   только когда даже минимум не влезает. При малом числе столбцов
+   они растягиваются на всю ширину (flex-grow: 1, максимум 420px).
+   По вертикали доска не скроллится — высоту задаёт цепочка
+   flex/min-height: 0 от app-shell до .board; скроллятся только
+   .board-col__list.
    scroll-behavior: smooth здесь намеренно НЕ включён: авто-скролл
    @dnd-kit работает через scrollBy/scrollTo, и smooth-анимация
    конфликтовала бы с перетаскиванием. */
@@ -580,16 +727,36 @@ kbd {
   overflow-x: auto;
   overflow-y: hidden;
   padding-bottom: 4px;
+  /* Тонкий скроллбар по образцу .archive__list: когда столбцов
+     реально много и появляется горизонтальный скролл, полоса не
+     выглядит грубым системным блоком */
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.board::-webkit-scrollbar {
+  height: 8px;
+}
+
+.board::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+.board::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .board-col {
-  /* Ширина: не уже 250px, в середине — 26vw, максимум 340px.
-     flex-shrink: 0 — столбец не сжимается никогда: при нехватке
-     ширины доска скроллится по горизонтали (это же правило
-     покрывает узкое окно); flex-grow: 1 растягивает столбцы,
-     когда их 1-3 и есть свободное место. */
-  flex: 1 0 clamp(250px, 26vw, 340px);
+  /* Ширина: база 340px; при свободном месте растёт максимум до
+     420px, при нехватке СЖИМАЕТСЯ до 250px (flex-shrink: 1).
+     Раньше столбцы не сжимались вовсе (clamp + flex-shrink: 0) и
+     при нехватке ширины доска мгновенно скроллилась по горизонтали;
+     теперь окно во весь экран используется целиком — без обрезки
+     и скроллбара, пока суммарная ширина столбцов помещается */
+  flex: 1 1 340px;
   min-width: 250px;
+  max-width: 420px;
   display: flex;
   flex-direction: column;
   min-height: 160px;
@@ -705,6 +872,11 @@ kbd {
   background: var(--col-slate);
 }
 
+/* Кастомный hex столбца: цвет приходит инлайном (--custom-color) */
+.board-col__strip--custom {
+  background: var(--custom-color, var(--col-slate));
+}
+
 .board-col__head {
   flex: none;
   display: flex;
@@ -738,6 +910,11 @@ kbd {
 
 .board-col__dot--slate {
   background: var(--col-slate);
+}
+
+/* Кастомный hex: точка (в т.ч. «призрак» при drag) красится инлайном */
+.board-col__dot--custom {
+  background: var(--custom-color, var(--col-slate));
 }
 
 .board-col__title {
@@ -837,6 +1014,17 @@ kbd {
   overflow-y: auto;
 }
 
+/* Раскрытый ColorPicker «Свой цвет»: меню выше, чтобы пикер
+   (≈350px) и пункты не прятались в узкий скролл */
+.board-col__dropdown--color {
+  max-height: 70vh;
+}
+
+/* Обёртка пикера внутри дропдауна: выравнивает по ряду свотчей */
+.board-col__color-picker {
+  padding: 2px 10px 6px;
+}
+
 /* Разделитель секции массовой архивации в меню столбца */
 .board-col__dropdown-separator {
   border-top: 1px solid var(--border);
@@ -886,10 +1074,12 @@ kbd {
 
 /* Плитка «Добавить столбец» в конце доски */
 .board-add {
-  /* Компактная плитка в потоке: ширина совпадает со столбцом
-     (тот же clamp), высота фиксирована и не растягивается на
-     высоту доски (align-self: flex-start) */
-  flex: 0 0 clamp(250px, 26vw, 340px);
+  /* Компактная плитка в потоке: ширина живёт по правилам столбца
+     (база 340px, сжатие до 250px, рост до 420px), высота фиксирована
+     и не растягивается на высоту доски (align-self: flex-start) */
+  flex: 1 1 340px;
+  min-width: 250px;
+  max-width: 420px;
   height: 110px;
   align-self: flex-start;
   display: flex;
@@ -1102,6 +1292,17 @@ kbd {
 
 [data-theme='dark'] .btn--primary {
   color: #052e21;
+}
+
+/* Профили forest/ocean: светлый акцент — текст кнопки берём тёмный
+   из палитры профиля вместо тёмно-зелёного #052e21 тёмной темы
+   (зелёный тон на оливковом/синем фоне акцента выбивается). */
+[data-profile='forest'] .btn--primary {
+  color: #181c14; /* тёмный оливковый из палитры forest */
+}
+
+[data-profile='ocean'] .btn--primary {
+  color: #27374d; /* тёмно-синий из палитры ocean */
 }
 
 .btn--danger {
@@ -1470,6 +1671,17 @@ kbd {
   background: var(--col-slate);
 }
 
+/* Свотч «Свой цвет» в форме создания: коническое «колесо» из
+   палитры проекта; active — стандартное кольцо .swatch--active */
+.swatch--custom {
+  background: conic-gradient(from 0deg, #e11d48, #d97706, #059669, #0d9488, #64748b, #e11d48);
+}
+
+/* Обёртка пикера под рядом свотчей в форме столбца */
+.column-form__color-picker {
+  margin-top: 10px;
+}
+
 .swatch:hover {
   transform: scale(1.08);
 }
@@ -1519,6 +1731,13 @@ kbd {
 
 .board-col__swatch--slate {
   --swatch: var(--col-slate);
+}
+
+/* Свотч «Свой цвет» в меню «⋮»: коническое «колесо»; --swatch
+   задаёт цвет кольца active (нейтральный грифель) */
+.board-col__swatch--custom {
+  --swatch: var(--col-slate);
+  background: conic-gradient(from 0deg, #e11d48, #d97706, #059669, #0d9488, #64748b, #e11d48);
 }
 
 .board-col__swatch:hover {
@@ -1649,6 +1868,20 @@ button.tag-chip:hover {
   --tag-dot: var(--tag-pink-dot);
 }
 
+/* Кастомный hex-цвет тега (tag-chip--custom + --chip-color): тройка
+   тинт/текст/точка через color-mix — читается в обеих темах без
+   ветвления (Chromium 111+); --tag-dot даёт точке и hover-кольцу
+   чистый цвет, а 1px-рамка компенсирована паддингом, чтобы
+   кастомный чип не был крупнее именованных */
+.tag-chip--custom {
+  --cc: var(--chip-color, #64748b);
+  --tag-dot: var(--cc);
+  color: color-mix(in srgb, var(--cc) 70%, var(--text));
+  background: color-mix(in srgb, var(--cc) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cc) 32%, transparent);
+  padding: 1px 8px;
+}
+
 .tag-chip__x {
   display: grid;
   place-items: center;
@@ -1670,75 +1903,233 @@ button.tag-chip:hover {
   background: rgba(226, 232, 240, 0.14);
 }
 
-/* Палитра цветов тега под чипом (попап в деталях задачи) */
-.tag-chip__swatches {
+/* Панель пикера цвета под чипом (попап в деталях задачи):
+   позиционирование и z-index; рамку/фон/тень рисует сам .cp */
+.tag-chip__palette {
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
   z-index: 45;
+}
+
+/* ---------- Color picker (кастомный HEX/RGB) ---------- */
+/* Компактная панель ~216px: ряд пресетов, область насыщенность/
+   яркость, ползунок оттенка, поля HEX/RGB и кнопка применения.
+   Хром — только на CSS-переменных (обе темы); градиенты области
+   и радуга оттенка — абсолютные цвета. */
+.cp {
+  width: 216px;
   display: flex;
-  gap: 6px;
-  padding: 6px 8px;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
   background: var(--panel);
   border: 1px solid var(--border-strong);
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   box-shadow: var(--shadow-lg);
 }
 
-.tag-chip__swatch {
-  width: 20px;
-  height: 20px;
+/* Ряд пресетов над областью выбора + индикатор «Свой цвет» */
+.cp__presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Свотч пресета: цвет приходит инлайном через --cp-color
+   (единственный источник и для заливки, и для кольца active) */
+.cp-preset {
+  width: 18px;
+  height: 18px;
   padding: 0;
   border: none;
   border-radius: 999px;
   cursor: pointer;
-  background: var(--swatch, var(--text-muted));
+  background: var(--cp-color, var(--text-muted));
   transition:
     transform 0.12s,
     box-shadow 0.12s;
 }
 
-.tag-chip__swatch--emerald {
-  --swatch: var(--tag-emerald-dot);
-}
-
-.tag-chip__swatch--amber {
-  --swatch: var(--tag-amber-dot);
-}
-
-.tag-chip__swatch--rose {
-  --swatch: var(--tag-rose-dot);
-}
-
-.tag-chip__swatch--teal {
-  --swatch: var(--tag-teal-dot);
-}
-
-.tag-chip__swatch--slate {
-  --swatch: var(--tag-slate-dot);
-}
-
-.tag-chip__swatch--orange {
-  --swatch: var(--tag-orange-dot);
-}
-
-.tag-chip__swatch--purple {
-  --swatch: var(--tag-purple-dot);
-}
-
-.tag-chip__swatch--pink {
-  --swatch: var(--tag-pink-dot);
-}
-
-.tag-chip__swatch:hover {
+.cp-preset:hover {
   transform: scale(1.12);
 }
 
-/* Текущий цвет: двойное кольцо — подложка попапа + цвет свотча */
-.tag-chip__swatch--active {
+/* Текущий пресет: двойное кольцо — подложка пикера + цвет свотча */
+.cp-preset--active {
   box-shadow:
     0 0 0 2px var(--panel),
-    0 0 0 4px var(--swatch);
+    0 0 0 4px var(--cp-color, var(--text-muted));
+}
+
+/* Индикатор «Свой цвет»: коническое «колесо» из палитры проекта;
+   активен, когда текущее значение — кастомный hex */
+.cp-preset--custom {
+  background: conic-gradient(from 0deg, #e11d48, #d97706, #059669, #0d9488, #64748b, #e11d48);
+}
+
+/* Область насыщенность/яркость (~192×140): фон инлайном — два
+   наложения (чернота к низу, белизна слева) поверх hsl(H 100% 50%);
+   touch-action: none — drag не должен скроллить страницу */
+.cp__sv {
+  position: relative;
+  height: 140px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.cp__sv:focus-visible,
+.cp__hue:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Курсор области: кружок 12px с белой обводкой и мягкой тенью;
+   margin -6 центрирует его на точке (left/top в процентах) */
+.cp__sv-cursor {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 999px;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.35);
+  pointer-events: none;
+}
+
+/* Дорожка оттенка: радуга; курсор-«палец» с белой обводкой */
+.cp__hue {
+  position: relative;
+  height: 12px;
+  border-radius: 999px;
+  background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.cp__hue-cursor {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 18px;
+  margin: -9px 0 0 -5px;
+  border-radius: 4px;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.35);
+  pointer-events: none;
+}
+
+/* Поля ввода: HEX с префиксом «#» и три канала R/G/B */
+.cp__fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cp__hex {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+
+.cp__hex:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* Неверный текст HEX-поля: красная рамка, значение не применяется */
+.cp__hex--invalid {
+  border-color: var(--danger);
+}
+
+.cp__hex--invalid:focus-within {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px var(--danger-soft);
+}
+
+.cp__hex-prefix {
+  display: grid;
+  place-items: center;
+  padding-left: 8px;
+  color: var(--text-muted);
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.cp__hex-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.cp__error {
+  font-size: 11px;
+  color: var(--danger);
+}
+
+.cp__rgb {
+  display: flex;
+  gap: 6px;
+}
+
+/* Поле канала: подпись R/G/B внутри, ввод ~44px */
+.cp__rgb-field {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+
+.cp__rgb-field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.cp__rgb-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.cp__rgb-input {
+  width: 44px;
+  min-width: 0;
+  padding: 5px 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  outline: none;
+}
+
+/* Кнопка применения: компактный вариант btn--primary */
+.cp__apply {
+  padding: 6px 12px;
+  font-size: 12.5px;
+  border-radius: 7px;
 }
 
 /* ---------- Детали задачи ---------- */
@@ -2204,6 +2595,58 @@ button.tag-chip:hover {
   color: var(--accent);
 }
 
+/* ---------- Карточки цветовых профилей (настройки) ----------
+   Переиспользуют рамки/состояния theme-card; модификатор
+   .profile-cards кладёт 4 карточки в две колонки (в узком окне
+   медиа-запрос .theme-cards { 1fr } ниже по файлу сильнее —
+   карточки складываются в столбец). Внутри — мини-превью
+   палитры: 4 кружка 12px. */
+.profile-cards {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+/* Горизонтальная компоновка: превью палитры + название */
+.profile-card {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 12px 12px;
+}
+
+.profile-card__swatches {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.profile-card__dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  /* Лёгкий нейтральный контур — кружок виден и на светлом фоне */
+  box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.3);
+}
+
+/* «Стандарт»: живое превью текущей базовой темы — цвета берутся
+   из её переменных классом, без инлайн-стилей (превью меняется
+   вместе с темой light/dark/system) */
+.profile-card__swatches--theme .profile-card__dot:nth-child(1) {
+  background: var(--accent);
+}
+
+.profile-card__swatches--theme .profile-card__dot:nth-child(2) {
+  background: var(--warn);
+}
+
+.profile-card__swatches--theme .profile-card__dot:nth-child(3) {
+  background: var(--panel);
+}
+
+.profile-card__swatches--theme .profile-card__dot:nth-child(4) {
+  background: var(--text-muted);
+}
+
 .onboarding__hotkeys {
   margin: 0;
   padding: 0;
@@ -2521,12 +2964,13 @@ button.tag-chip:hover {
 /* ---------- Адаптив ---------- */
 @media (max-width: 860px) {
   /* Доска в узком окне остаётся горизонтальным коридором:
-     столбцы держат clamp(250px, 26vw, 340px) с flex-shrink: 0,
-     при нехватке ширины работает overflow-x: auto. Раньше здесь
-     доска сворачивалась в вертикальную колонку (flex-direction:
-     column, overflow: visible, max-height списка) — эти правила
-     удалены как конфликтующие с раскладкой. Ниже — адаптив,
-     не связанный с доской. */
+     столбцы сжимаются до 250px (flex-shrink: 1), горизонтальный
+     скролл (overflow-x: auto) включается, только когда даже
+     минимум не влезает. Раньше здесь доска сворачивалась в
+     вертикальную колонку (flex-direction: column, overflow:
+     visible, max-height списка) — эти правила удалены как
+     конфликтующие с раскладкой. Ниже — адаптив, не связанный
+     с доской. */
 
   .form__row {
     grid-template-columns: 1fr;

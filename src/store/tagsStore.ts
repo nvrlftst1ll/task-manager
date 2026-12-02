@@ -1,21 +1,22 @@
 // ============================================================
 // [START: Стор цветов тегов (Zustand) + персистентность через IPC]
 // Карта ЯВНЫХ override'ов цветов тегов текущего владельца
-// (Record тег → TagColor). Отсутствие записи — детерминированный
-// дефолт pickDefaultTagColor (чистая логика src/lib/tags.ts), его
-// стор не хранит. Загрузка — один раз при активации профиля
+// (Record тег → TagColorValue — именованный пресет или кастомный
+// hex). Отсутствие записи — детерминированный дефолт
+// pickDefaultTagColor (чистая логика src/lib/tags.ts), его стор
+// не хранит. Загрузка — один раз при активации профиля
 // (эффект в App), setColor — оптимистично с откатом и тостом
 // при ошибке (паттерн reorder в columnsStore / moveTask).
 // ============================================================
 import { create } from 'zustand';
-import type { TagColor } from '../types';
+import type { TagColorValue } from '../types';
 import { getTaskApi } from '../lib/api';
 import { getCurrentLanguage, t } from '../lib/i18n';
 import { useUiStore } from './uiStore';
 
 interface TagsState {
   /** Сохранённые владельцем цвета тегов (текущий профиль). */
-  tagColors: Record<string, TagColor>;
+  tagColors: Record<string, TagColorValue>;
   /** Загружает цвета тегов владельца (при активации профиля). */
   load: (ownerId: string) => Promise<void>;
   /**
@@ -23,7 +24,7 @@ interface TagsState {
    * подтверждение ответом API; при ошибке — тост и откат к прежней
    * карте (ошибка пробрасывается вызывающему).
    */
-  setColor: (ownerId: string, tag: string, color: TagColor) => Promise<void>;
+  setColor: (ownerId: string, tag: string, color: TagColorValue) => Promise<void>;
   /** Сброс при выходе из профиля (следующий вход загрузит свои). */
   reset: () => void;
 }

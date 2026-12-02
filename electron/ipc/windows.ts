@@ -123,13 +123,19 @@ export function createMainWindow(): BrowserWindow {
   secureExternalLinks(mainWindow.webContents);
 
   // Рассылаем состояние окна для иконки «развернуть/восстановить»
+  // и скрытия шапки в полноэкранном режиме (F11)
   const sendState = () => {
     mainWindow?.webContents.send('window:state', {
       maximized: mainWindow?.isMaximized() ?? false,
+      fullscreen: mainWindow?.isFullScreen() ?? false,
     });
   };
   mainWindow.on('maximize', sendState);
   mainWindow.on('unmaximize', sendState);
+  // F11: окно входит в полноэкранный режим и выходит из него —
+  // renderer прячет шапку и показывает кнопку выхода
+  mainWindow.on('enter-full-screen', sendState);
+  mainWindow.on('leave-full-screen', sendState);
 
   mainWindow.on('closed', () => {
     mainWindow = null;
@@ -145,6 +151,11 @@ export function registerWindowIpc(): void {
     if (!mainWindow) return;
     if (mainWindow.isMaximized()) mainWindow.unmaximize();
     else mainWindow.maximize();
+  });
+  // Полноэкранный режим: кнопка .fullscreen-exit в renderer
+  ipcMain.on('window:toggle-fullscreen', () => {
+    if (!mainWindow) return;
+    mainWindow.setFullScreen(!mainWindow.isFullScreen());
   });
   ipcMain.on('window:close', () => mainWindow?.close());
 }

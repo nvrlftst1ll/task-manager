@@ -6,23 +6,25 @@
 // (порядок сохраняется через columns.reorder). Порог клика
 // 6px у PointerSensor отделяет клики по кнопкам меню от drag.
 // В заголовке — единое меню «⋮»: переименовать / удалить,
-// секция «Цвет» (5 свотчей COLUMN_COLORS — смена цвета
-// СУЩЕСТВУЮЩЕГО столбца через columns.setColor) и секция
+// секция «Цвет» (5 свотчей COLUMN_COLORS + свотч «Свой цвет»,
+// разворачивающий ColorPicker прямо в дропдауне) и секция
 // «Архивировать выполненные» (у КАЖДОГО столбца): у isDone-столбца
 // — «все выполненные» и по тегу, у остальных — отключённый пункт
 // с подсказкой. Меню закрывается по клику вне и Esc.
 // ============================================================
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { COLUMN_COLORS, type BoardColumn, type ColumnColor, type Task } from '../types';
+import { COLUMN_COLORS, type BoardColumn, type ColumnColorValue, type Task } from '../types';
 import { collectTagCounts, pluralizeTasks } from '../lib/archive';
+import { isCustomColor } from '../lib/color';
 import { sortTasks } from '../lib/filters';
 import { useTranslation } from '../lib/i18n';
 import { resolveTagColor } from '../lib/tags';
 import { useColumnsStore } from '../store/columnsStore';
 import { useTagsStore } from '../store/tagsStore';
 import { useTasksStore } from '../store/tasksStore';
+import { ColorPicker } from './ColorPicker';
 import { TaskCard } from './TaskCard';
 import { TagChip } from './TagChip';
 import { IconGrip, IconMoreVertical } from './icons';
@@ -63,6 +65,8 @@ export function TaskColumn({ column, tasks, onRename, onDelete }: TaskColumnProp
   const { t, language } = useTranslation();
   const sorted = useMemo(() => sortTasks(tasks), [tasks]);
   const [menuOpen, setMenuOpen] = useState(false);
+  // ColorPicker «Свой цвет» развёрнут внутри дропдауна (меню не закрывается)
+  const [customColorOpen, setCustomColorOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   // Клик вне меню или Esc закрывают дропдаун (только пока он открыт)
@@ -82,6 +86,12 @@ export function TaskColumn({ column, tasks, onRename, onDelete }: TaskColumnProp
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
+  }, [menuOpen]);
+
+  // Закрытие меню сворачивает и встроенный пикер (следующее
+  // открытие меню начинает с чистого состояния секции «Цвет»)
+  useEffect(() => {
+    if (!menuOpen) setCustomColorOpen(false);
   }, [menuOpen]);
 
   // Ограничения удаления: Done защищён семантикой, последний столбец — инвариантом доски
@@ -107,15 +117,21 @@ export function TaskColumn({ column, tasks, onRename, onDelete }: TaskColumnProp
   };
 
   /**
-   * Выбор цвета из секции «Цвет»: меню закрывается (как у других
-   * действий), ошибка показывается тостом в самом setColor
-   * (reject гасим — unhandled rejection не нужен).
+   * Выбор цвета из секции «Цвет» (пресет или кастомный hex):
+   * меню закрывается (как у других действий), ошибка показывается
+   * тостом в самом setColor (reject гасим — unhandled rejection
+   * не нужен).
    */
-  const runColorAction = (color: ColumnColor) => {
+  const runColorAction = (color: ColumnColorValue) => {
     runMenuAction(() => {
       setColor(column.id, color).catch(() => undefined);
     });
   };
+
+  // Кастомный hex: классы *--custom + инлайновая переменная цвета
+  const customColor = isCustomColor(column.color);
+  const colorMod = customColor ? 'custom' : column.color;
+  const colorVars = customColor ? ({ '--custom-color': column.color } as CSSProperties) : undefined;
 
   // Теги задач этого столбца — для пунктов секции архивации
   // (все задачи столбца с isDone считаются выполненными)
@@ -125,7 +141,7 @@ export function TaskColumn({ column, tasks, onRename, onDelete }: TaskColumnProp
     <section
       ref={setNodeRef}
       data-column-id={column.id}
-      className={`board-col board-col--${column.color}${isOver ? ' board-col--over' : ''}${isDragging ? ' board-col--dragging' : ''}`}
+      className={`board-col board-col--${colorMod}${isOver ? ' board-col--over' : ''}${isDragging ? ' board-col--dragging' : ''}`}
       style={{
         // Сдвиг смещаемых столбцов во время сортировки (translateX)
         transform: CSS.Translate.toString(transform),
@@ -133,7 +149,11 @@ export function TaskColumn({ column, tasks, onRename, onDelete }: TaskColumnProp
       }}
       aria-label={t('column.aria', { title: column.title })}
     >
-      <div className={`board-col__strip board-col__strip--${column.color}`} aria-hidden="true" />
+      <div
+        className={`board-col__strip board-col__strip--${colorMod}`}
+        style={colorVars}
+        aria-hidden="true"
+      />
 
       <header className="board-col__head">
         <button
@@ -147,7 +167,11 @@ export function TaskColumn({ column, tasks, onRename, onDelete }: TaskColumnProp
         >
           <IconGrip size={14} />
         </button>
-        <span className={`board-col__dot board-col__dot--${column.color}`} aria-hidden="true" />
+        <span
+          className={`board-col__dot board-col__dot--${colorMod}`}
+          style={colorVars}
+          aria-hidden="true"
+        />
         <h2 className="board-col__title">{column.title}</h2>
         <span className="board-col__count">{sorted.length}</span>
 
@@ -164,7 +188,12 @@ export function TaskColumn({ column, tasks, onRename, onDelete }: TaskColumnProp
           </button>
 
           {menuOpen && (
-            <div className="board-col__dropdown board-col__dropdown--archive" role="menu">
+            <div
+              className={`board-col__dropdown board-col__dropdown--archive${
+                customColorOpen ? ' board-col__dropdown--color' : ''
+              }`}
+              role="menu"
+            >
               <button
                 type="button"
                 role="menuitem"
@@ -187,7 +216,8 @@ export function TaskColumn({ column, tasks, onRename, onDelete }: TaskColumnProp
               </button>
 
               {/* Секция смены цвета СУЩЕСТВУЮЩЕГО столбца: один из
-                  свотчей всегда отмечен — «отсутствия» цвета не бывает */}
+                  свотчей всегда отмечен — «отсутствия» цвета не бывает;
+                  свотч «Свой цвет» разворачивает пикер прямо в меню */}
               <div className="board-col__dropdown-separator" aria-hidden="true" />
               <span className="board-col__dropdown-head">{t('column.colorSection')}</span>
               <div
@@ -209,7 +239,32 @@ export function TaskColumn({ column, tasks, onRename, onDelete }: TaskColumnProp
                     onClick={() => runColorAction(option)}
                   />
                 ))}
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={customColor}
+                  aria-label={t('color.custom')}
+                  title={t('color.custom')}
+                  className={`board-col__swatch board-col__swatch--custom${
+                    customColor ? ' board-col__swatch--active' : ''
+                  }`}
+                  onClick={() => setCustomColorOpen((open) => !open)}
+                />
               </div>
+
+              {/* Кастомный цвет: пикер разворачивается под свотчами,
+                  меню остаётся открытым — «Выбрать» закрывает его
+                  вместе с применением цвета */}
+              {customColorOpen && (
+                <div className="board-col__color-picker">
+                  <ColorPicker
+                    value={column.color}
+                    presets={COLUMN_COLORS}
+                    onChange={(picked) => runColorAction(picked as ColumnColorValue)}
+                    onDone={() => setMenuOpen(false)}
+                  />
+                </div>
+              )}
 
               {/* Секция массовой архивации есть в меню каждого столбца */}
               <div className="board-col__dropdown-separator" aria-hidden="true" />

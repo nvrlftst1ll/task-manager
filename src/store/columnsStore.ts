@@ -10,7 +10,7 @@
 // откатывается перечитыванием load().
 // ============================================================
 import { create } from 'zustand';
-import type { BoardColumn, ColumnColor, ColumnInput } from '../types';
+import type { BoardColumn, ColumnColorValue, ColumnInput } from '../types';
 import { getTaskApi } from '../lib/api';
 import { getCurrentLanguage, t } from '../lib/i18n';
 import { useTasksStore } from './tasksStore';
@@ -24,11 +24,12 @@ interface ColumnsState {
   createColumn: (input: ColumnInput) => Promise<BoardColumn>;
   renameColumn: (id: string, title: string) => Promise<BoardColumn>;
   /**
-   * Меняет цвет столбца (секция «Цвет» меню «⋮»). Как rename:
-   * состояние обновляется только после успешного ответа API;
-   * при ошибке — тост, откат через load() и проброс ошибки.
+   * Меняет цвет столбца (пресет или кастомный `#rrggbb`, секция
+   * «Цвет» меню «⋮»). Как rename: состояние обновляется только после
+   * успешного ответа API; при ошибке — тост, откат через load()
+   * и проброс ошибки.
    */
-  setColor: (id: string, color: ColumnColor) => Promise<BoardColumn>;
+  setColor: (id: string, color: ColumnColorValue) => Promise<BoardColumn>;
   /**
    * Пересортировывает столбцы: orderedIds — полный список id в
    * новом порядке. Порядок применяется оптимистично, затем

@@ -3,6 +3,9 @@
 // Вся полоса — drag-область (-webkit-app-region: drag), кнопки
 // управления окном и чип профиля — no-drag. В браузерном режиме
 // кнопки заблокированы (управление окном доступно только в Electron).
+// В полноэкранном режиме (F11) шапка не рендерится вовсе: доска
+// получает весь экран, а в правом верхнем углу остаётся компактная
+// кнопка выхода (.fullscreen-exit); при входе показывается тост-хинт.
 // Чип профиля (аватар + имя) появляется только при активной сессии:
 // клик открывает дропдаун с данными профиля и кнопкой «Выйти»
 // (паттерн меню столбца: закрытие по клику вне и Esc).
@@ -33,6 +36,7 @@ function getInitials(name: string): string {
 
 export function TitleBar() {
   const [maximized, setMaximized] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   const profile = useSessionStore((s) => s.profile);
   const signOut = useSessionStore((s) => s.signOut);
   const openSettings = useUiStore((s) => s.openSettings);
@@ -42,11 +46,24 @@ export function TitleBar() {
 
   useEffect(() => {
     // В браузерном фолбэке window-контроллера нет — onStateChange отсутствует
-    const unsubscribe = getTaskApi().window?.onStateChange((state) =>
-      setMaximized(state.maximized),
-    );
+    const unsubscribe = getTaskApi().window?.onStateChange((state) => {
+      setMaximized(state.maximized);
+      setFullscreen(state.fullscreen);
+    });
     return () => unsubscribe?.();
   }, []);
+
+  // Единственная подсказка при входе в полноэкранный режим: тост
+  // напоминает, как выйти (F11). Срабатывает только на реальном
+  // переходе false → true; в браузерном фолбэке fullscreen недостижим
+  // (window-контроллера нет), поэтому тост не показывается
+  const prevFullscreenRef = useRef(false);
+  useEffect(() => {
+    if (fullscreen && !prevFullscreenRef.current) {
+      useUiStore.getState().showToast(t('toast.fullscreenEnter'));
+    }
+    prevFullscreenRef.current = fullscreen;
+  }, [fullscreen, t]);
 
   // Клик вне дропдауна профиля или Esc закрывают его (как меню столбца)
   useEffect(() => {
@@ -69,6 +86,25 @@ export function TitleBar() {
 
   const controls = getTaskApi().window;
   const inDesktop = Boolean(controls);
+
+  // Полноэкранный режим (F11): шапка не рендерится — доска получает
+  // весь экран. Единственный след интерфейса — компактная кнопка
+  // выхода в правом верхнем углу (в браузерном фолбэке fullscreen
+  // недостижим, кнопка не нужна). Тост-подсказку показывает
+  // ToastStack (эффект выше), а не сама шапка
+  if (fullscreen) {
+    return inDesktop ? (
+      <button
+        type="button"
+        className="fullscreen-exit"
+        onClick={() => controls?.toggleFullscreen()}
+        aria-label={t('titlebar.exitFullscreen')}
+        title={t('titlebar.exitFullscreen')}
+      >
+        <IconRestore size={16} />
+      </button>
+    ) : null;
+  }
 
   return (
     <header className="titlebar" onDoubleClick={() => controls?.toggleMaximize()}>

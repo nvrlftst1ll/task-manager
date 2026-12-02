@@ -15,11 +15,29 @@ export type ColumnColor = 'emerald' | 'amber' | 'rose' | 'teal' | 'slate';
  */
 export type TagColor = ColumnColor | 'orange' | 'purple' | 'pink';
 
+/** Кастомный hex-цвет столбца/тега: `#rrggbb` (нормализуется при записи). */
+export type HexColor = `#${string}`;
+
+/** Значение цвета столбца: именованный пресет или кастомный hex. */
+export type ColumnColorValue = ColumnColor | HexColor;
+
+/** Значение цвета тега: именованный пресет или кастомный hex. */
+export type TagColorValue = TagColor | HexColor;
+
 /** Приоритет задачи. */
 export type Priority = 'low' | 'medium' | 'high';
 
 /** Режим темы оформления. */
 export type ThemeMode = 'light' | 'dark' | 'system';
+
+/**
+ * Цветовой профиль: готовая палитра поверх базовой темы.
+ * Профиль ≠ тема: 'default' следует настройке theme (light/dark/
+ * system), 'graphite' закрепляет светлый режим (data-theme='light'),
+ * 'forest'/'ocean' — тёмный (data-theme='dark'); переопределение
+ * палитры переменных — селектором [data-profile='...'] в global.css.
+ */
+export type ColorProfile = 'default' | 'graphite' | 'forest' | 'ocean';
 
 /** Язык интерфейса (перевод строк словарём src/lib/i18n.ts). */
 export type Language = 'ru' | 'en';
@@ -34,7 +52,8 @@ export interface BoardColumn {
   title: string;
   /** Порядковый номер на доске (сортировка по возрастанию). */
   position: number;
-  color: ColumnColor;
+  /** Цвет столбца: именованный пресет либо кастомный `#rrggbb`. */
+  color: ColumnColorValue;
   /**
    * Семантика «выполнено». True только у дефолтного столбца Done —
    * задачи в нём не участвуют в уведомлениях о дедлайнах.
@@ -89,12 +108,21 @@ export type TaskInput = Omit<
 /** Данные для создания пользовательского столбца. */
 export interface ColumnInput {
   title: string;
-  color: ColumnColor;
+  /** Цвет нового столбца: именованный пресет либо кастомный hex. */
+  color: ColumnColorValue;
 }
 
 /** Настройки приложения (персистятся в SQLite, таблица settings). */
 export interface Settings {
   theme: ThemeMode;
+  /**
+   * Цветовой профиль: готовая палитра поверх базовой темы.
+   * 'default' — прежнее поведение (следует theme), 'graphite' —
+   * светлый монохром, 'forest'/'ocean' — тёмные палитры.
+   * Выбор профиля закрепляет базовый режим (data-theme), настройка
+   * theme сохраняется и вернётся в силу при выборе 'default'.
+   */
+  colorProfile: ColorProfile;
   /** Язык интерфейса: словарь ru/en в src/lib/i18n.ts. */
   language: Language;
   notificationsEnabled: boolean;
@@ -107,6 +135,8 @@ export interface Settings {
 /** Состояние окна, рассылаемое main-процессом в renderer. */
 export interface WindowState {
   maximized: boolean;
+  /** Окно в полноэкранном режиме (F11): шапка скрыта, доска занимает весь экран. */
+  fullscreen: boolean;
 }
 
 /** Действия меню приложения, приходящие в renderer по IPC. */
@@ -168,6 +198,27 @@ export const PRIORITIES: readonly Priority[] = ['low', 'medium', 'high'] as cons
 
 export const LANGUAGES: readonly Language[] = ['ru', 'en'] as const;
 
+/** Справочник цветовых профилей (порядок = порядок карточек в настройках). */
+export const COLOR_PROFILES: readonly ColorProfile[] = [
+  'default',
+  'graphite',
+  'forest',
+  'ocean',
+] as const;
+
+/**
+ * Базовый режим (data-theme на <html>), закрепляемый профилем:
+ * graphite — светлый, forest/ocean — тёмные. Записи для 'default'
+ * нет: он следует настройке theme (см. resolveThemeMode в
+ * src/lib/theme.ts). Живёт в types, чтобы использовать без React
+ * (репозитории, тесты, main-процесс).
+ */
+export const PROFILE_BASE_THEME: Record<Exclude<ColorProfile, 'default'>, 'light' | 'dark'> = {
+  graphite: 'light',
+  forest: 'dark',
+  ocean: 'dark',
+};
+
 /** Язык интерфейса по умолчанию (до загрузки настроек и для новых баз). */
 export const DEFAULT_LANGUAGE: Language = 'ru';
 
@@ -178,6 +229,7 @@ export const DEADLINE_THRESHOLDS: readonly Settings['deadlineThresholdHours'][] 
 /** Значение настроек по умолчанию (используется и main-процессом). */
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
+  colorProfile: 'default',
   language: DEFAULT_LANGUAGE,
   notificationsEnabled: true,
   deadlineThresholdHours: 24,
@@ -250,11 +302,12 @@ export interface TaskApi {
     create(input: ColumnInput): Promise<BoardColumn>;
     rename(id: string, title: string): Promise<BoardColumn>;
     /**
-     * Меняет цвет СУЩЕСТВУЮЩЕГО столбца (палитра COLUMN_COLORS,
-     * секция «Цвет» в меню «⋮» столбца). Возвращает обновлённый
-     * столбец; неверный цвет/несуществующий столбец — ошибка.
+     * Меняет цвет СУЩЕСТВУЮЩЕГО столбца (палитра COLUMN_COLORS или
+     * кастомный `#rrggbb`, секция «Цвет» в меню «⋮» столбца).
+     * Возвращает обновлённый столбец; неверный цвет/несуществующий
+     * столбец — ошибка.
      */
-    setColor(id: string, color: ColumnColor): Promise<BoardColumn>;
+    setColor(id: string, color: ColumnColorValue): Promise<BoardColumn>;
     /**
      * Пересчитывает position всех столбцов по порядку orderedIds
      * (0..n-1) в одной транзакции. Набор id обязан точно совпадать
@@ -271,17 +324,18 @@ export interface TaskApi {
   tags: {
     /**
      * Сохранённые цвета тегов владельца: только ЯВНЫЕ override'ы
-     * (Record тег → TagColor). Отсутствие записи = детерминированный
-     * дефолт pickDefaultTagColor (см. src/lib/tags.ts).
+     * (Record тег → TagColorValue — именованный пресет или hex).
+     * Отсутствие записи = детерминированный дефолт
+     * pickDefaultTagColor (см. src/lib/tags.ts).
      */
-    colors(ownerId: string): Promise<Record<string, TagColor>>;
+    colors(ownerId: string): Promise<Record<string, TagColorValue>>;
     /**
      * Устанавливает явный override цвета тега владельца (палитра
-     * TAG_COLORS). РЕШЕНИЕ: строка хранится всегда, отдельной
-     * операции «сбросить цвет» в UI v1 нет — модель простая и
-     * предсказуемая на обоих бэкендах.
+     * TAG_COLORS либо кастомный `#rrggbb`). РЕШЕНИЕ: строка
+     * хранится всегда, отдельной операции «сбросить цвет» в UI v1
+     * нет — модель простая и предсказуемая на обоих бэкендах.
      */
-    setColor(ownerId: string, tag: string, color: TagColor): Promise<void>;
+    setColor(ownerId: string, tag: string, color: TagColorValue): Promise<void>;
   };
   settings: {
     getAll(): Promise<Settings>;
@@ -290,6 +344,8 @@ export interface TaskApi {
   window?: {
     minimize(): void;
     toggleMaximize(): void;
+    /** Переключает полноэкранный режим окна (F11, кнопка .fullscreen-exit). */
+    toggleFullscreen(): void;
     close(): void;
     onStateChange(cb: (state: WindowState) => void): () => void;
   };

@@ -373,7 +373,8 @@ export function registerDatabaseIpc(
   );
 
   // Смена цвета существующего столбца (секция «Цвет» меню «⋮»):
-  // цвет проверяет репозиторий на границе (палитра COLUMN_COLORS)
+  // цвет проверяет репозиторий на границе (палитра COLUMN_COLORS
+  // либо кастомный нормализуемый hex `#rrggbb`)
   ipcMain.handle(
     'columns:set-color',
     logErrors((_event: IpcMainInvokeEvent, payload: unknown) => {
@@ -383,7 +384,7 @@ export function registerDatabaseIpc(
   );
 
   // Цвета тегов: чтение карты override'ов владельца и установка цвета
-  // (валидация палитры и тега — в репозитории)
+  // (валидация пресета/hex и тега — в репозитории)
   ipcMain.handle(
     'tags:colors',
     logErrors((_event: IpcMainInvokeEvent, ownerId: unknown) =>

@@ -9,17 +9,18 @@
 // (ensureSeed) генерируются отдельно для каждого владельца.
 // ============================================================
 import {
-  COLUMN_COLORS,
+  COLOR_PROFILES,
   DEFAULT_COLUMNS,
   DEFAULT_SETTINGS,
   LANGUAGES,
   TAG_COLORS,
   type BoardColumn,
-  type ColumnColor,
+  type ColorProfile,
+  type ColumnColorValue,
   type ColumnInput,
   type Language,
   type Settings,
-  type TagColor,
+  type TagColorValue,
   type Task,
   type TaskApi,
   type TaskInput,
@@ -33,6 +34,7 @@ import {
   normalizeColumnColor,
   validateColumnTitle,
 } from './validation';
+import { isValidColumnColorValue, isValidTagColorValue, normalizeHexColor } from './color';
 import { assertReorderIds } from './columns';
 
 export type { TaskApi };
@@ -44,8 +46,9 @@ const TASKS_KEY = 'tm:tasks';
 const COLUMNS_KEY = 'tm:columns';
 const SETTINGS_KEY = 'tm:settings';
 /**
- * Цвета тегов: Record<ownerId, Record<тег, TagColor>> — изоляция
- * по владельцу, как у задач. Хранятся только явные override'ы.
+ * Цвета тегов: Record<ownerId, Record<тег, TagColorValue>> — изоляция
+ * по владельцу, как у задач. Хранятся только явные override'ы
+ * (именованные пресеты и кастомные `#rrggbb`).
  */
 const TAG_COLORS_KEY = 'tm:tag-colors';
 /** Старый флаг сида (до профилей) — валиден только для владельца 'local'. */
@@ -54,6 +57,7 @@ const SEED_FLAG_KEY = 'tm:seeded';
 const SEED_OWNER_PREFIX = 'tm:seeded:';
 
 const THEME_MODES: readonly ThemeMode[] = ['light', 'dark', 'system'];
+const COLOR_PROFILE_VALUES: readonly ColorProfile[] = COLOR_PROFILES;
 const THRESHOLDS: readonly number[] = [1, 6, 12, 24];
 
 /**
@@ -180,20 +184,24 @@ export class LocalStorageApi implements TaskApi {
    * Читает цвета тегов всех владельцев (Record ownerId → тег → цвет).
    * Повреждённая запись/невалидный цвет тихо пропускаются — такой
    * тег остаётся с детерминированным дефолтным цветом (зеркалит
-   * санитизацию read() репозитория настроек).
+   * санитизацию read() репозитория тегов). Валидный hex
+   * нормализуется (нижний регистр `#rrggbb`).
    */
-  private readTagColors(): Record<string, Record<string, TagColor>> {
+  private readTagColors(): Record<string, Record<string, TagColorValue>> {
     try {
       const raw = this.storage.getItem(TAG_COLORS_KEY);
       const parsed: unknown = raw ? JSON.parse(raw) : null;
       if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
-      const result: Record<string, Record<string, TagColor>> = {};
+      const result: Record<string, Record<string, TagColorValue>> = {};
       for (const [ownerId, colors] of Object.entries(parsed as Record<string, unknown>)) {
         if (typeof colors !== 'object' || colors === null || Array.isArray(colors)) continue;
-        const sanitized: Record<string, TagColor> = {};
+        const sanitized: Record<string, TagColorValue> = {};
         for (const [tag, color] of Object.entries(colors)) {
           if ((TAG_COLORS as readonly string[]).includes(color as string)) {
-            sanitized[tag] = color as TagColor;
+            sanitized[tag] = color as TagColorValue;
+          } else {
+            const hex = normalizeHexColor(color as string);
+            if (hex !== null) sanitized[tag] = hex;
           }
         }
         result[ownerId] = sanitized;
@@ -206,7 +214,7 @@ export class LocalStorageApi implements TaskApi {
   }
 
   /** Записывает карту цветов тегов всех владельцев целиком. */
-  private writeTagColors(all: Record<string, Record<string, TagColor>>): void {
+  private writeTagColors(all: Record<string, Record<string, TagColorValue>>): void {
     this.storage.setItem(TAG_COLORS_KEY, JSON.stringify(all));
   }
 
@@ -214,13 +222,19 @@ export class LocalStorageApi implements TaskApi {
     try {
       const raw = this.storage.getItem(SETTINGS_KEY);
       const parsed = raw ? (JSON.parse(raw) as Partial<Settings>) : {};
-      // Санитизация языка зеркалит read() репозитория: невалидное
-      // сохранённое значение тихо заменяется дефолтом
+      // Санитизация языка и профиля зеркалит read() репозитория:
+      // невалидное сохранённое значение тихо заменяется дефолтом
       const storedLanguage = typeof parsed.language === 'string' ? parsed.language : '';
       const language: Language = (LANGUAGES as readonly string[]).includes(storedLanguage)
         ? (storedLanguage as Language)
         : DEFAULT_SETTINGS.language;
-      return { ...DEFAULT_SETTINGS, ...parsed, language };
+      const storedProfile = typeof parsed.colorProfile === 'string' ? parsed.colorProfile : '';
+      const colorProfile: ColorProfile = (
+        COLOR_PROFILE_VALUES as readonly string[]
+      ).includes(storedProfile)
+        ? (storedProfile as ColorProfile)
+        : DEFAULT_SETTINGS.colorProfile;
+      return { ...DEFAULT_SETTINGS, ...parsed, language, colorProfile };
     } catch (error) {
       console.error('[localStorage-api] не удалось прочитать настройки:', error);
       return { ...DEFAULT_SETTINGS };
@@ -517,13 +531,13 @@ export class LocalStorageApi implements TaskApi {
 
   /** Цвета тегов: явные override'ы по владельцам (зеркалит tag_colors в SQLite). */
   readonly tags = {
-    colors: async (ownerId: string): Promise<Record<string, TagColor>> => {
+    colors: async (ownerId: string): Promise<Record<string, TagColorValue>> => {
       const owner = assertOwnerId(ownerId);
       // Копия: потребитель не сможет мутировать внутреннее состояние адаптера
       return { ...(this.readTagColors()[owner] ?? {}) };
     },
 
-    setColor: async (ownerId: string, tag: string, color: TagColor): Promise<void> => {
+    setColor: async (ownerId: string, tag: string, color: TagColorValue): Promise<void> => {
       const owner = assertOwnerId(ownerId);
       if (typeof tag !== 'string' || tag.trim() === '') {
         throw new Error('Некорректный тег');
@@ -531,14 +545,16 @@ export class LocalStorageApi implements TaskApi {
       if (tag.trim().length > MAX_TAG_LENGTH) {
         throw new Error(`Тег: не больше ${MAX_TAG_LENGTH} символов`);
       }
-      if (!(TAG_COLORS as readonly string[]).includes(color)) {
+      // Именованный пресет либо нормализуемый hex (запись — канонический
+      // `#rrggbb` в нижнем регистре); зеркалит валидацию SQLite-репозитория
+      if (!isValidTagColorValue(color)) {
         throw new Error('Некорректный цвет тега');
       }
       // РЕШЕНИЕ: строка хранится всегда (явный override), операции
       // «сбросить цвет» в UI v1 нет — модель совпадает с SQLite-бэкендом
       const all = this.readTagColors();
       const ownerColors = { ...(all[owner] ?? {}) };
-      ownerColors[tag.trim()] = color;
+      ownerColors[tag.trim()] = normalizeHexColor(color) ?? color;
       all[owner] = ownerColors;
       this.writeTagColors(all);
     },
@@ -546,7 +562,11 @@ export class LocalStorageApi implements TaskApi {
 
   readonly columns = {
     list: async (): Promise<BoardColumn[]> =>
-      [...this.readColumns()].sort((a, b) => a.position - b.position),
+      [...this.readColumns()]
+        // цвета нормализуются при чтении — защита от «руками»
+        // правленого хранилища (зеркалит rowToColumn репозитория)
+        .map((column) => ({ ...column, color: normalizeColumnColor(column.color) }))
+        .sort((a, b) => a.position - b.position),
 
     create: async (input: ColumnInput): Promise<BoardColumn> => {
       if (typeof input !== 'object' || input === null || Array.isArray(input)) {
@@ -580,17 +600,21 @@ export class LocalStorageApi implements TaskApi {
       return updated;
     },
 
-    /** Меняет цвет существующего столбца (валидация зеркалит main-процесс). */
-    setColor: async (id: string, color: ColumnColor): Promise<BoardColumn> => {
+    /**
+     * Меняет цвет существующего столбца: именованный пресет либо
+     * нормализуемый hex (запись — канонический `#rrggbb`, в нижнем
+     * регистре). Валидация зеркалит main-процесс.
+     */
+    setColor: async (id: string, color: ColumnColorValue): Promise<BoardColumn> => {
       // Строгая проверка (не тихая нормализация): смена цвета —
       // адресная операция с готовым значением из UI
-      if (!(COLUMN_COLORS as readonly string[]).includes(color)) {
+      if (!isValidColumnColorValue(color)) {
         throw new Error('Некорректный цвет столбца');
       }
       const columns = this.readColumns();
       const index = columns.findIndex((c) => c.id === id);
       if (index === -1) throw new Error('Столбец не найден');
-      const updated: BoardColumn = { ...columns[index], color };
+      const updated: BoardColumn = { ...columns[index], color: normalizeColumnColor(color) };
       const next = [...columns];
       next[index] = updated;
       this.writeColumns(next);
@@ -662,6 +686,12 @@ export class LocalStorageApi implements TaskApi {
           !(THEME_MODES as readonly string[]).includes(patch.theme)
         ) {
           throw new Error('Некорректная тема оформления');
+        }
+        if (
+          patch.colorProfile !== undefined &&
+          !(COLOR_PROFILE_VALUES as readonly string[]).includes(patch.colorProfile)
+        ) {
+          throw new Error('Некорректный цветовой профиль');
         }
         if (
           patch.language !== undefined &&

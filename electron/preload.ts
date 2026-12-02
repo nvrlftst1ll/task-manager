@@ -7,11 +7,11 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import type {
   BoardColumn,
-  ColumnColor,
+  ColumnColorValue,
   ColumnInput,
   MenuAction,
   Settings,
-  TagColor,
+  TagColorValue,
   Task,
   TaskInput,
   WindowState,
@@ -79,8 +79,9 @@ const api = {
       ipcRenderer.invoke('columns:create', input),
     rename: (id: string, title: string): Promise<BoardColumn> =>
       ipcRenderer.invoke('columns:rename', { id, title }),
-    // смена цвета существующего столбца (меню «⋮» → секция «Цвет»)
-    setColor: (id: string, color: ColumnColor): Promise<BoardColumn> =>
+    // смена цвета существующего столбца (меню «⋮» → секция «Цвет»):
+    // именованный пресет либо кастомный `#rrggbb`
+    setColor: (id: string, color: ColumnColorValue): Promise<BoardColumn> =>
       ipcRenderer.invoke('columns:set-color', { id, color }),
     // порядок id = новый порядок столбцов (position 0..n-1)
     reorder: (orderedIds: string[]): Promise<BoardColumn[]> =>
@@ -89,11 +90,12 @@ const api = {
       ipcRenderer.invoke('columns:delete', { id, moveToColumnId }),
   },
 
-  // цвета тегов: только явные override'ы владельца (см. TaskApi.tags)
+  // цвета тегов: только явные override'ы владельца (см. TaskApi.tags) —
+  // именованные пресеты и кастомные hex-значения
   tags: {
-    colors: (ownerId: string): Promise<Record<string, TagColor>> =>
+    colors: (ownerId: string): Promise<Record<string, TagColorValue>> =>
       ipcRenderer.invoke('tags:colors', ownerId),
-    setColor: (ownerId: string, tag: string, color: TagColor): Promise<void> =>
+    setColor: (ownerId: string, tag: string, color: TagColorValue): Promise<void> =>
       ipcRenderer.invoke('tags:set-color', { ownerId, tag, color }),
   },
 
@@ -105,6 +107,8 @@ const api = {
   window: {
     minimize: () => ipcRenderer.send('window:minimize'),
     toggleMaximize: () => ipcRenderer.send('window:toggle-maximize'),
+    // выход из полноэкранного режима (кнопка .fullscreen-exit)
+    toggleFullscreen: () => ipcRenderer.send('window:toggle-fullscreen'),
     close: () => ipcRenderer.send('window:close'),
     onStateChange: (cb: (state: WindowState) => void) => subscribe('window:state', cb),
   },

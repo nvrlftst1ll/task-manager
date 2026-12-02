@@ -5,10 +5,10 @@
 // одному и тому же тегу один и тот же цвет в любой сессии, окне
 // и у любого владельца — до явного override (tags.setColor).
 // ============================================================
-import { TAG_COLORS, type TagColor } from '../types';
+import { TAG_COLORS, type TagColor, type TagColorValue } from '../types';
 
 export { TAG_COLORS };
-export type { TagColor };
+export type { TagColor, TagColorValue };
 
 /**
  * Детерминированный дефолтный цвет тега.
@@ -33,12 +33,16 @@ export function pickDefaultTagColor(tag: string): TagColor {
 
 /**
  * Итоговый цвет тега для рендера чипа: явный override владельца
- * (карта из tagsStore/API), иначе детерминированный дефолт.
+ * (карта из tagsStore/API — именованный пресет или кастомный hex),
+ * иначе детерминированный дефолт.
  * @param tag строка тега
- * @param overrides сохранённые владельцем цвета (Record тег → цвет)
- * @returns цвет чипа тега
+ * @param overrides сохранённые владельцем цвета (Record тег → значение)
+ * @returns цвет чипа тега (пресет или `#rrggbb`)
  */
-export function resolveTagColor(tag: string, overrides: Record<string, TagColor>): TagColor {
+export function resolveTagColor(
+  tag: string,
+  overrides: Record<string, TagColorValue>,
+): TagColorValue {
   return overrides[tag] ?? pickDefaultTagColor(tag);
 }
 // ============================================================

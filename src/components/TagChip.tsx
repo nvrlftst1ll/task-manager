@@ -1,30 +1,34 @@
 // ============================================================
 // [START: Чип тега с цветом]
 // Единый рендер тега во всех местах доски: цветная точка +
-// тонированная подложка + цветной текст (класс tag-chip--{color}).
-// Цвет передаёт вызывающая сторона (resolveTagColor: override
-// владельца либо детерминированный дефолт).
+// тонированная подложка + цветной текст. Цвет передаёт вызывающая
+// сторона (resolveTagColor: override владельца — именованный пресет
+// ИЛИ кастомный hex — либо детерминированный дефолт).
 // Режимы:
 //  - статичный чип (span): карточка, архив, пункты меню столбца;
 //  - чип с крестиком удаления: редактор тегов в форме задачи;
 //  - интерактивный чип (кнопка + попап-палитра): детали задачи —
-//    клик открывает ряд свотчей TAG_COLORS, выбор вызывает
-//    onPickColor. Попап закрывается по клику вне, Esc (без
-//    закрытия самого модала — stopPropagation) и после выбора.
+//    клик открывает ColorPicker (пресеты TAG_COLORS + свой цвет),
+//    выбор вызывает onPickColor. Попап закрывается по клику вне,
+//    Esc (без закрытия самого модала — stopPropagation) и после
+//    выбора. Кастомный hex рендерится классом tag-chip--custom
+//    с инлайновой переменной --chip-color (color-mix в CSS).
 // ============================================================
-import { useEffect, useRef, useState } from 'react';
-import type { TagColor } from '../types';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import type { TagColorValue } from '../types';
 import { TAG_COLORS } from '../lib/tags';
+import { isCustomColor } from '../lib/color';
 import { useTranslation } from '../lib/i18n';
+import { ColorPicker } from './ColorPicker';
 import { IconX } from './icons';
 
 interface TagChipProps {
   /** Текст тега (без решётки — она добавляется при рендере). */
   tag: string;
-  /** Итоговый цвет чипа (результат resolveTagColor вызывающей стороны). */
-  color: TagColor;
-  /** Клик по чипу открывает палитру выбора цвета (детали задачи). */
-  onPickColor?: (color: TagColor) => void;
+  /** Итоговый цвет чипа: именованный пресет либо кастомный `#rrggbb`. */
+  color: TagColorValue;
+  /** Клик по чипу открывает пикер цвета (детали задачи). */
+  onPickColor?: (color: TagColorValue) => void;
   /** Крестик удаления чипа (редактор тегов в форме задачи). */
   onRemove?: () => void;
   /** Доступное имя крестика удаления (локализованное). */
@@ -65,6 +69,12 @@ export function TagChip({ tag, color, onPickColor, onRemove, removeLabel }: TagC
   // Интерактивен только чип с палитрой (onPickColor передан)
   const interactive = onPickColor !== undefined;
 
+  // Кастомный hex — свой класс и инлайновая переменная цвета;
+  // именованный пресет — прежний модификатор tag-chip--{color}
+  const isCustom = isCustomColor(color);
+  const chipClassName = isCustom ? 'tag-chip tag-chip--custom' : `tag-chip tag-chip--${color}`;
+  const chipStyle = isCustom ? ({ '--chip-color': color } as CSSProperties) : undefined;
+
   /** Точка + текст тега — общее содержимое всех режимов. */
   const label = (
     <>
@@ -78,7 +88,8 @@ export function TagChip({ tag, color, onPickColor, onRemove, removeLabel }: TagC
       {interactive ? (
         <button
           type="button"
-          className={`tag-chip tag-chip--${color}`}
+          className={chipClassName}
+          style={chipStyle}
           onClick={() => setPickerOpen((open) => !open)}
           title={t('tags.pickColor')}
           aria-haspopup="true"
@@ -87,7 +98,7 @@ export function TagChip({ tag, color, onPickColor, onRemove, removeLabel }: TagC
           {label}
         </button>
       ) : (
-        <span className={`tag-chip tag-chip--${color}`}>
+        <span className={chipClassName} style={chipStyle}>
           {label}
           {/* Крестик удаления живёт внутри чипа редактора тегов формы */}
           {onRemove && (
@@ -103,26 +114,16 @@ export function TagChip({ tag, color, onPickColor, onRemove, removeLabel }: TagC
         </span>
       )}
 
-      {/* Палитра цветов тега: ряд свотчей под чипом (детали задачи) */}
+      {/* Пикер цвета тега под чипом (детали задачи): пресеты + свой hex.
+          Панель .cp сама рисует рамку/фон — обёртка только позиционирует */}
       {interactive && pickerOpen && (
-        <div className="tag-chip__swatches" role="group" aria-label={t('tags.pickColor')}>
-          {TAG_COLORS.map((option) => (
-            <button
-              key={option}
-              type="button"
-              className={`tag-chip__swatch tag-chip__swatch--${option}${
-                option === color ? ' tag-chip__swatch--active' : ''
-              }`}
-              aria-pressed={option === color}
-              aria-label={t(`color.${option}`)}
-              title={t(`color.${option}`)}
-              onClick={() => {
-                // Выбор закрывает палитру — как пункты меню столбца
-                setPickerOpen(false);
-                onPickColor?.(option);
-              }}
-            />
-          ))}
+        <div className="tag-chip__palette" role="group" aria-label={t('tags.pickColor')}>
+          <ColorPicker
+            value={color}
+            presets={TAG_COLORS}
+            onChange={(picked) => onPickColor?.(picked as TagColorValue)}
+            onDone={() => setPickerOpen(false)}
+          />
         </div>
       )}
     </span>

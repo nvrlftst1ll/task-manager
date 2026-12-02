@@ -10,7 +10,7 @@
 // В конце доски — плитка «Добавить столбец» (вне сортировки);
 // меню «⋮» в заголовке столбца открывает переименование и удаление.
 // ============================================================
-import { useCallback, useState } from 'react';
+import { useCallback, useState, type CSSProperties } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -31,6 +31,7 @@ import {
 } from '@dnd-kit/sortable';
 import type { BoardColumn, Task } from '../types';
 import { useTranslation } from '../lib/i18n';
+import { isCustomColor } from '../lib/color';
 import { moveColumn, orderedIdsFrom } from '../lib/columns';
 import { useTasksStore } from '../store/tasksStore';
 import { useColumnsStore } from '../store/columnsStore';
@@ -181,8 +182,16 @@ export function KanbanBoard({ tasks }: { tasks: Task[] }) {
           <TaskCardView task={activeTask} overlay isDone={activeTaskIsDone} />
         ) : activeColumn ? (
           <div className="board-col__ghost">
+            {/* Кастомный hex — класс *--custom + инлайн-переменная цвета */}
             <span
-              className={`board-col__dot board-col__dot--${activeColumn.color}`}
+              className={`board-col__dot board-col__dot--${
+                isCustomColor(activeColumn.color) ? 'custom' : activeColumn.color
+              }`}
+              style={
+                isCustomColor(activeColumn.color)
+                  ? ({ '--custom-color': activeColumn.color } as CSSProperties)
+                  : undefined
+              }
               aria-hidden="true"
             />
             <span className="board-col__ghost-title">{activeColumn.title}</span>

@@ -504,6 +504,22 @@ describe('ColumnRepository', () => {
     expect(created.color).toBe('slate');
   });
 
+  it('create с кастомным hex: нормализация при записи, чтение возвращает hex', () => {
+    const created = columns.create({ title: 'Ревью', color: '#ABC' });
+    expect(created.color).toBe('#aabbcc');
+    // записанное в БД значение читается обратно как hex
+    expect(columns.list().find((c) => c.id === created.id)?.color).toBe('#aabbcc');
+
+    const second = columns.create({ title: 'Тестирование', color: '#34A853' });
+    expect(second.color).toBe('#34a853');
+    expect(columns.list().find((c) => c.id === second.id)?.color).toBe('#34a853');
+  });
+
+  it('create с битым hex молча нормализуется в slate (как прочий мусор)', () => {
+    const created = columns.create({ title: 'Ревью', color: '#GGG' as never });
+    expect(created.color).toBe('slate');
+  });
+
   it('create отклоняет дубликат названия без учёта регистра', () => {
     expect(() => columns.create({ title: 'to do', color: 'teal' })).toThrow(
       'Столбец «to do» уже существует',
@@ -651,6 +667,30 @@ describe('ColumnRepository — цвет столбца (setColor)', () => {
     expect(columns.setColor(created.id, 'emerald').color).toBe('emerald');
   });
 
+  it('кастомный hex меняется и возвращается, запись нормализуется', () => {
+    const updated = columns.setColor('todo', '#ABC');
+    expect(updated.color).toBe('#aabbcc');
+    expect(updated.title).toBe('To Do');
+    expect(columns.list().find((c) => c.id === 'todo')?.color).toBe('#aabbcc');
+
+    // короткая форма/регистр без решётки — тоже валидный вход
+    expect(columns.setColor('todo', '34A853').color).toBe('#34a853');
+    expect(columns.list().find((c) => c.id === 'todo')?.color).toBe('#34a853');
+  });
+
+  it('кастомный hex столбца персистит (чтение после «перезапуска» репозитория)', () => {
+    columns.setColor('in_progress', '#34a853');
+    const reopened = createColumnRepository(db);
+    expect(reopened.list().find((c) => c.id === 'in_progress')?.color).toBe('#34a853');
+  });
+
+  it('битый hex — ошибка, как невалидный именованный цвет', () => {
+    expect(() => columns.setColor('todo', '#GGG')).toThrow('Некорректный цвет столбца');
+    // rgb()-строка не входит в допустимые формы
+    expect(() => columns.setColor('todo', 'rgb(1, 2, 3)')).toThrow('Некорректный цвет столбца');
+    expect(columns.list().find((c) => c.id === 'todo')?.color).toBe('slate');
+  });
+
   it('невалидный цвет — ошибка, цвет столбца не меняется', () => {
     expect(() => columns.setColor('todo', 'indigo')).toThrow('Некорректный цвет столбца');
     expect(columns.list().find((c) => c.id === 'todo')?.color).toBe('slate');
@@ -692,6 +732,26 @@ describe('TagRepository — цвета тегов (tag_colors)', () => {
     expect(tags.colors('local')).toEqual({});
   });
 
+  it('кастомный hex пишется и читается; повтор — перезапись', () => {
+    tags.setColor('local', 'работа', '#34a853');
+    expect(tags.colors('local')).toEqual({ работа: '#34a853' });
+
+    tags.setColor('local', 'работа', '#ABCDEF');
+    expect(tags.colors('local')).toEqual({ работа: '#abcdef' });
+  });
+
+  it('кастомный hex нормализуется при записи (короткая форма, регистр, без решётки)', () => {
+    tags.setColor('local', 'тег', '#AbC');
+    tags.setColor('local', 'тег2', '34A853');
+    expect(tags.colors('local')).toEqual({ тег: '#aabbcc', тег2: '#34a853' });
+  });
+
+  it('битый hex и rgb()-строка — ошибка, строка не пишется', () => {
+    expect(() => tags.setColor('local', 'тег', '#GGG')).toThrow('Некорректный цвет тега');
+    expect(() => tags.setColor('local', 'тег', 'rgb(1, 2, 3)')).toThrow('Некорректный цвет тега');
+    expect(tags.colors('local')).toEqual({});
+  });
+
   it('пустой/длинный тег и некорректный владелец — ошибка', () => {
     expect(() => tags.setColor('local', '   ', 'rose')).toThrow('Некорректный тег');
     expect(() => tags.setColor('local', 'x'.repeat(25), 'rose')).toThrow('не больше');
@@ -711,8 +771,18 @@ describe('TagRepository — цвета тегов (tag_colors)', () => {
 
   it('повреждённый цвет в БД тихо пропускается при чтении', () => {
     tags.setColor('local', 'ок', 'rose');
-    db.prepare("INSERT INTO tag_colors (owner_id, tag, color) VALUES ('local', 'битый', 'indigo')").run();
+    db.prepare(
+      "INSERT INTO tag_colors (owner_id, tag, color) VALUES ('local', 'битый', 'indigo')",
+    ).run();
     expect(tags.colors('local')).toEqual({ ок: 'rose' });
+  });
+
+  it('hex в БД читается нормализованным, битый hex пропускается', () => {
+    db.prepare(
+      "INSERT INTO tag_colors (owner_id, tag, color) VALUES ('local', 'верхний', '#ABCDEF')," +
+        " ('local', 'битый', '#GGG')",
+    ).run();
+    expect(tags.colors('local')).toEqual({ верхний: '#abcdef' });
   });
 });
 
@@ -880,6 +950,7 @@ describe('SettingsRepository', () => {
 
     expect(settings.read()).toEqual({
       theme: 'dark',
+      colorProfile: 'default', // не меняли — осталось дефолтным
       language: 'en',
       notificationsEnabled: true, // не меняли — осталось дефолтным
       deadlineThresholdHours: 6,
@@ -890,11 +961,36 @@ describe('SettingsRepository', () => {
   it('read возвращает дефолты на пустой базе', () => {
     expect(createSettingsRepository(db).read()).toEqual({
       theme: 'system',
+      colorProfile: 'default',
       language: 'ru',
       notificationsEnabled: true,
       deadlineThresholdHours: 24,
       onboarded: false,
     });
+  });
+
+  it('цветовой профиль пишется и читается (в т.ч. старая база без ключа)', () => {
+    // старая БД до профилей: ключа colorProfile нет — 'default'
+    expect(createSettingsRepository(db).read().colorProfile).toBe('default');
+
+    const settings = createSettingsRepository(db);
+    expect(settings.write({ colorProfile: 'ocean' }).colorProfile).toBe('ocean');
+    expect(settings.read().colorProfile).toBe('ocean');
+
+    // профиль хранится строкой в key/value-таблице
+    const stored = db.prepare("SELECT value FROM settings WHERE key = 'colorProfile'").get() as {
+      value: string;
+    };
+    expect(stored.value).toBe('ocean');
+  });
+
+  it('read заменяет невалидный сохранённый профиль дефолтом', () => {
+    const settings = createSettingsRepository(db);
+    settings.write({ colorProfile: 'forest' });
+    // порча значения напрямую в БД (мимо валидации write)
+    db.exec("UPDATE settings SET value = 'neon' WHERE key = 'colorProfile'");
+
+    expect(settings.read().colorProfile).toBe('default');
   });
 
   it('язык интерфейса пишется и читается (ru → en → ru)', () => {
@@ -930,6 +1026,7 @@ describe('SettingsRepository', () => {
 
   it.each([
     ['неверная тема', { theme: 'неон' as never }],
+    ['неверный профиль', { colorProfile: 'неон' as never }],
     ['неверный язык', { language: 'de' as never }],
     ['неверный порог', { deadlineThresholdHours: 7 as never }],
     ['не-булев флаг', { onboarded: 'да' as never }],

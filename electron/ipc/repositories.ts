@@ -7,16 +7,17 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import {
-  COLUMN_COLORS,
+  COLOR_PROFILES,
   DEADLINE_THRESHOLDS,
   DEFAULT_COLUMNS,
   DEFAULT_SETTINGS,
   LANGUAGES,
   TAG_COLORS,
   type BoardColumn,
+  type ColorProfile,
   type Language,
   type Settings,
-  type TagColor,
+  type TagColorValue,
   type Task,
   type TaskInput,
   type ThemeMode,
@@ -29,6 +30,11 @@ import {
   normalizeColumnColor,
   validateColumnTitle,
 } from '../../src/lib/validation';
+import {
+  isValidColumnColorValue,
+  isValidTagColorValue,
+  normalizeHexColor,
+} from '../../src/lib/color';
 import { assertReorderIds } from '../../src/lib/columns';
 
 /** Сырая строка таблицы tasks. */
@@ -539,7 +545,7 @@ export interface ColumnRepository {
   list(): BoardColumn[];
   create(input: unknown): BoardColumn;
   rename(id: string, title: string): BoardColumn;
-  /** Меняет цвет существующего столбца (палитра COLUMN_COLORS). */
+  /** Меняет цвет существующего столбца: пресет COLUMN_COLORS или hex. */
   setColor(id: string, color: string): BoardColumn;
   /** Переписывает position по порядку orderedIds (0..n-1), транзакционно. */
   reorder(orderedIds: string[]): BoardColumn[];
@@ -639,11 +645,13 @@ export function createColumnRepository(db: Database.Database): ColumnRepository 
       if (!row) throw new Error('Столбец не найден');
       // Строгая валидация (в отличие от молчаливой нормализации при
       // создании): смена цвета — адресная операция, неверное значение
-      // на границе API обязано быть ошибкой, а не тихим 'slate'
-      if (!(COLUMN_COLORS as readonly string[]).includes(color)) {
+      // на границе API обязано быть ошибкой, а не тихим 'slate'.
+      // Допустимы именованные пресеты COLUMN_COLORS и нормализуемый
+      // hex (`#rgb`/`#rrggbb`; пишется канонический нижний регистр)
+      if (!isValidColumnColorValue(color)) {
         throw new Error('Некорректный цвет столбца');
       }
-      updateColor.run(color, id);
+      updateColor.run(normalizeColumnColor(color), id);
       const updated = selectById.get(id) as ColumnRow;
       return rowToColumn(updated);
     },
@@ -706,8 +714,8 @@ export function createColumnRepository(db: Database.Database): ColumnRepository 
  */
 export interface TagRepository {
   /** Сохранённые цвета тегов владельца (только валидные записи). */
-  colors(ownerId: string): Record<string, TagColor>;
-  /** Устанавливает цвет тега владельца (палитра TAG_COLORS). */
+  colors(ownerId: string): Record<string, TagColorValue>;
+  /** Устанавливает цвет тега владельца (пресет TAG_COLORS или hex). */
   setColor(ownerId: string, tag: string, color: string): void;
 }
 
@@ -742,14 +750,18 @@ export function createTagRepository(db: Database.Database): TagRepository {
   }
 
   return {
-    colors(ownerId: string): Record<string, TagColor> {
+    colors(ownerId: string): Record<string, TagColorValue> {
       const owner = assertOwnerId(ownerId);
-      const result: Record<string, TagColor> = {};
+      const result: Record<string, TagColorValue> = {};
       // Повреждённое значение (руками в БД) тихо пропускается —
-      // тег останется с детерминированным дефолтным цветом
+      // тег останется с детерминированным дефолтным цветом.
+      // Валидный hex нормализуется (нижний регистр `#rrggbb`)
       for (const row of selectByOwner.all(owner) as TagColorRow[]) {
         if ((TAG_COLORS as readonly string[]).includes(row.color)) {
-          result[row.tag] = row.color as TagColor;
+          result[row.tag] = row.color as TagColorValue;
+        } else {
+          const hex = normalizeHexColor(row.color);
+          if (hex !== null) result[row.tag] = hex;
         }
       }
       return result;
@@ -758,10 +770,12 @@ export function createTagRepository(db: Database.Database): TagRepository {
     setColor(ownerId: string, tag: string, color: string): void {
       const owner = assertOwnerId(ownerId);
       const normalizedTag = assertTag(tag);
-      if (!(TAG_COLORS as readonly string[]).includes(color)) {
+      // Именованный пресет либо нормализуемый hex (записывается
+      // канонический `#rrggbb` в нижнем регистре) — иначе ошибка
+      if (!isValidTagColorValue(color)) {
         throw new Error('Некорректный цвет тега');
       }
-      upsert.run(owner, normalizedTag, color);
+      upsert.run(owner, normalizedTag, normalizeHexColor(color) ?? color);
     },
   };
 }
@@ -778,6 +792,7 @@ export interface SettingsRepository {
 
 const THEME_MODES: readonly ThemeMode[] = ['light', 'dark', 'system'];
 const LANGUAGE_VALUES: readonly Language[] = LANGUAGES;
+const COLOR_PROFILE_VALUES: readonly ColorProfile[] = COLOR_PROFILES;
 
 /**
  * Создаёт репозиторий настроек поверх готового соединения.
@@ -799,6 +814,11 @@ export function createSettingsRepository(db: Database.Database): SettingsReposit
       theme: (THEME_MODES as readonly string[]).includes(map.get('theme') ?? '')
         ? (map.get('theme') as ThemeMode)
         : DEFAULT_SETTINGS.theme,
+      colorProfile: (COLOR_PROFILE_VALUES as readonly string[]).includes(
+        map.get('colorProfile') ?? '',
+      )
+        ? (map.get('colorProfile') as ColorProfile)
+        : DEFAULT_SETTINGS.colorProfile,
       language: (LANGUAGE_VALUES as readonly string[]).includes(map.get('language') ?? '')
         ? (map.get('language') as Language)
         : DEFAULT_SETTINGS.language,
@@ -824,6 +844,12 @@ export function createSettingsRepository(db: Database.Database): SettingsReposit
         throw new Error('Некорректная тема оформления');
       }
       entries.push(['theme', String(p.theme)]);
+    }
+    if (p.colorProfile !== undefined) {
+      if (!(COLOR_PROFILE_VALUES as readonly string[]).includes(p.colorProfile as string)) {
+        throw new Error('Некорректный цветовой профиль');
+      }
+      entries.push(['colorProfile', String(p.colorProfile)]);
     }
     if (p.language !== undefined) {
       if (!(LANGUAGE_VALUES as readonly string[]).includes(p.language as string)) {

@@ -85,6 +85,13 @@ export function buildAppMenu(win: BrowserWindow): void {
         { role: 'reload', label: 'Перезагрузить' },
         { role: 'toggleDevTools', label: 'Инструменты разработчика' },
         { type: 'separator' },
+        // Акселератор меню (F11) работает даже в frameless-окне, где
+        // панель меню не отображается, — переключение всегда под рукой
+        {
+          label: 'Во весь экран',
+          accelerator: 'F11',
+          click: () => win.setFullScreen(!win.isFullScreen()),
+        },
         { label: 'Тема: светлая', click: () => send('theme-light') },
         { label: 'Тема: тёмная', click: () => send('theme-dark') },
       ],
