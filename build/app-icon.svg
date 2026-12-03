@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Task Manager v1.12.0 icon: flat 2D Material checklist, recreated from
+       the user's attached example (59x57 px): green gradient squircle,
+       white checkbox + checkmark + three list lines. Geometry mapped from
+       source pixels (scale x51.5, glyph occupancy 0.76, stroke 5.5%). -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#00B67F"/>
+      <stop offset="1" stop-color="#00A385"/>
+    </linearGradient>
+  </defs>
+  <!-- edge-to-edge squircle, corner radius 19.5% as measured from the reference -->
+  <rect x="0" y="0" width="1024" height="1024" rx="200" fill="url(#bg)"/>
+  <!-- white checklist glyph: uniform 56px stroke (5.5% of canvas), round caps/joins.
+       v3 refinement: box-to-check gap 80px (pixel-measured reference value ~93,
+       v2's 68px merged at 32 px), line spacing 222 even, line 2 flush with the box
+       bottom edge, check vertex aligned with line 3. -->
+  <g stroke="#FFFFFF" stroke-width="56" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <!-- checkbox outline (top-left, as in the reference) -->
+    <rect x="151.5" y="257" width="257.5" height="257.5" rx="24"/>
+    <!-- checkmark below the box, vertex aligned with the third line -->
+    <path d="M 151 702 L 227 778 L 354 651"/>
+    <!-- three list lines (capsules), even vertical rhythm -->
+    <path d="M 568 334 H 872.5"/>
+    <path d="M 568 556 H 872.5"/>
+    <path d="M 568 778 H 872.5"/>
+  </g>
+</svg>

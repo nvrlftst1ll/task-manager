@@ -377,10 +377,14 @@ kbd {
 }
 
 .titlebar__logo {
-  width: 12px;
-  height: 12px;
-  border-radius: var(--radius-xs);
-  background: linear-gradient(135deg, var(--accent), var(--warn));
+  /* иконка приложения (public/icon.png): собственные скруглённые углы
+     растра (20 %) — CSS-радиус повторяет их, не подрезая градиент */
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  border-radius: 20%;
+  object-fit: cover;
+  user-select: none;
 }
 
 .titlebar__title {
@@ -3049,13 +3053,17 @@ button.tag-chip:hover {
   box-shadow: var(--shadow-lg);
 }
 
-/* Плашка-логотип: тот же градиент accent→warn, крупнее шапки */
+/* Логотип-иконка приложения на карточке входа: тот же ассет, что в title bar */
 .auth-card__logo {
+  /* иконка приложения (public/icon.png): собственные скруглённые углы
+     растра (~20 %) — CSS-радиус повторяет их, не подрезая градиент */
+  display: block;
   width: 44px;
   height: 44px;
-  border-radius: var(--radius-xl);
-  background: linear-gradient(135deg, var(--accent), var(--warn));
+  border-radius: 20%;
   box-shadow: var(--shadow);
+  object-fit: cover;
+  user-select: none;
 }
 
 .auth-card__title {

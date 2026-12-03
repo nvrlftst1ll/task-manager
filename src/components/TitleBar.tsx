@@ -109,7 +109,9 @@ export function TitleBar() {
   return (
     <header className="titlebar" onDoubleClick={() => controls?.toggleMaximize()}>
       <div className="titlebar__left">
-        <span className="titlebar__logo" aria-hidden="true" />
+        {/* Иконка приложения (public/icon.png): тот же ассет, что и в
+            окне/установщике; alt пуст — рядом текстовое название */}
+        <img className="titlebar__logo" src="icon.png" alt="" aria-hidden="true" draggable={false} />
         <span className="titlebar__title">Task Manager</span>
         {!inDesktop && <span className="titlebar__mode">{t('titlebar.browserMode')}</span>}
       </div>

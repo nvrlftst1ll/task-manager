@@ -124,7 +124,15 @@ export function AuthScreen() {
   return (
     <section className="auth-screen">
       <div className="auth-card">
-        <span className="auth-card__logo" aria-hidden="true" />
+        {/* Фирменная иконка приложения (public/icon.png) — тот же ассет,
+            что в title bar, установщиках и витрине (v1.12.0) */}
+        <img
+          className="auth-card__logo"
+          src="icon.png"
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+        />
         <h1 className="auth-card__title">{t('auth.appTitle')}</h1>
         <p className="auth-card__subtitle">{t('auth.subtitle')}</p>
 

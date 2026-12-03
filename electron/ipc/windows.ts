@@ -3,10 +3,35 @@
 // Окно создаётся frameless (frame: false) — рамку рисует renderer
 // (компонент TitleBar), а управление окном идёт по IPC.
 // ============================================================
-import { BrowserWindow, ipcMain, shell, type WebContents } from 'electron';
+import { app, BrowserWindow, ipcMain, shell, type WebContents } from 'electron';
 import path from 'node:path';
 
 let mainWindow: BrowserWindow | null = null;
+
+// ============================================================
+// [START: Иконка приложения]
+// Источник для сборщиков установщиков (ico/icns/AppImage) —
+// build/icon.png (buildResources по умолчанию). Здесь решаем
+// runtime-путь для окна: dev — исходник в build/, prod — ассет
+// public/icon.png, скопированный Vite в dist/ и попавший в asar
+// (dist/** в files конфигурации electron-builder).
+// ============================================================
+
+/**
+ * Абсолютный путь к PNG-иконке приложения (окно на Linux/Windows).
+ * На macOS опция icon у BrowserWindow игнорируется — иконка в доке
+ * берётся из .icns, который electron-builder генерирует из build/icon.png.
+ */
+function resolveAppIconPath(): string {
+  if (app.isPackaged) {
+    // dist-electron/main.js → соседний dist/icon.png внутри asar
+    return path.join(__dirname, '../dist/icon.png');
+  }
+  return path.join(app.getAppPath(), 'build', 'icon.png');
+}
+// ============================================================
+// [END: Иконка приложения]
+// ============================================================
 
 /** Возвращает текущее главное окно (может быть null после закрытия). */
 export function getMainWindow(): BrowserWindow | null {
@@ -96,6 +121,8 @@ export function createMainWindow(): BrowserWindow {
     minHeight: 640,
     frame: false, // кастомный title bar в renderer
     show: false,
+    // иконка окна/таскбара (Linux/Windows); macOS берёт её из .icns
+    icon: resolveAppIconPath(),
     // тёмная заглушка: окно не мигает белым до применения темы
     backgroundColor: '#0f172a',
     webPreferences: {
