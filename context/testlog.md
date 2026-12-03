@@ -117,3 +117,15 @@ Unit, Integration, E2E, Fuzz, Schema, CI, Self-Review, Env. Ранние
   регрессией; гейт аудита `make audit` держит производственное
   дерево (0 уязвимостей), dev-цепочки — ERR-018; порог покрытия
   80% при фактических ~89%; токенизация UI — docs/design-tokens.md.
+- Витрина 1.7.1 (Delivery): lint Next.js — 0/0; agent-browser — 200,
+  консоль чистая, computed-стили (градиент h1, blur хедера, aurora×2,
+  анимации), якоря навигации в вид, 390 px без переполнения;
+  VLM-ревью скриншотов (hero/фичи/mobile) — дефектов нет.
+- 1.8.0 (unslop-проход по ui-design.md): typecheck 0/0, ESLint 0
+  (--max-warnings 0), vitest 487/487 (после npm rebuild better-sqlite3
+  под Node — после npm install --ignore-scripts бинарник отсутствовал),
+  fuzz-ci 37/37 (100/42), build js 479.41 kB (gzip 145.16) / css 43.54,
+  e2e 14/14 под Xvfb :99 (после electron-rebuild: первый прогон падал
+  на firstWindow — ABI better-sqlite3 137 (Node) против 130 (Electron);
+  бинарник Electron скачан через node install.js из-за --ignore-scripts);
+  скриншоты «до/после» .shots/ + VLM-ревью по правилам U1–U25.

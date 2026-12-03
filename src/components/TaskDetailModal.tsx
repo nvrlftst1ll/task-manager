@@ -181,7 +181,7 @@ export function TaskDetailModal() {
                 {t('detail.archive')}
               </button>
             )}
-            <button type="button" className="btn btn--danger" onClick={() => askDelete(task.id)}>
+            <button type="button" className="btn btn--danger-ghost" onClick={() => askDelete(task.id)}>
               <IconTrash size={14} />
               {t('common.delete')}
             </button>

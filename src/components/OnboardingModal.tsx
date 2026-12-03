@@ -87,7 +87,9 @@ export function OnboardingModal() {
           <ul className="onboarding__hotkeys">
             {HOTKEYS.map(([keys, descriptionKey]) => (
               <li key={String(keys)}>
-                <kbd>{typeof keys === 'string' ? keys : t(keys)}</kbd>
+                {/* TranslationKey — строковый тип, проверка typeof 'string'
+                    всегда истинна; переводим только помеченное комбо (ERR-019) */}
+                <kbd>{keys === COMBO_SPACE_ARROWS ? t(COMBO_SPACE_ARROWS) : (keys as string)}</kbd>
                 <span>{t(descriptionKey)}</span>
               </li>
             ))}

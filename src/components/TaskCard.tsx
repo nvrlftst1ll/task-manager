@@ -77,7 +77,7 @@ export function TaskCardView({
 
   return (
     <article
-      className={`task-card task-card--${task.priority}${overlay ? ' task-card--overlay' : ''}`}
+      className={`task-card${overlay ? ' task-card--overlay' : ''}`}
     >
       <div className="task-card__top">
         <span className={`chip chip--prio-${task.priority}`}>{t(`priority.${task.priority}`)}</span>
