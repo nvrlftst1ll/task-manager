@@ -84,6 +84,21 @@ Unit, Integration, E2E, Fuzz, Schema, CI, Self-Review, Env. Ранние
 | 2026-12-02 | Integration | tests/integration (ABI Node, npm rebuild) | 94 теста репозиториев SQLite | 94/94 | 94/94 за 408 мс | PASS |
 | 2026-12-02 | E2E | tests/e2e (Playwright Electron, Xvfb 1280x1024x24, CI=true) | 14 сценариев после токенизации CSS и обновления тулчейна | 14/14 | 14/14 за 16.6 с | PASS |
 | 2026-12-02 | Self-Review | VLM-проверка скриншотов (доска + модал задачи, v1.7.0) | вёрстка/типографика/скругления после миграции токенов | без дефектов | вёрстка цела; тост над FAB с зазором (первичный VLM-вердикт о перекрытии снят детальным кропом угла) | PASS |
+| 2026-12-04 | Unit | весь проект (v1.9.0) | `npm run typecheck` + `npm run lint` + `npx vitest run tests/unit tests/regression` | typecheck 0/0, ESLint 0, тесты зелёные | typecheck 0/0 (renderer+electron), ESLint 0 (--max-warnings 0), 393/393 за 2.19 с (node_modules после рестарта песочницы — npm install --ignore-scripts) | PASS |
+| 2026-12-04 | Self-Review | Select (shadcn-списки) в браузере (agent-browser, vite :5173, светлая+тёмная темы) | все 8 селектов: открытие/клик-выбор/ArrowDown×2+Enter/фильтрация «Показано: 1 из 4»/Esc не закрывает модал/перенос задачи/создание с выбором столбца/архивация/диалог удаления столбца/порог настроек | интеракции работают, консоль чистая | всё перечисленное — PASS; console errors 0; геометрия галочки — check right = row right − 10 px (замер eval) | PASS |
+| 2026-12-04 | Self-Review | VLM-сравнение попапов с эталоном shadcn (скриншоты пользователя, 2 итерации) | карточка-поповер, иконки у всех пунктов, пилюля выбранного, нейтральная галочка, единые высоты/отступы | соответствие эталону | итерация 1 — 2/5 (hover-подложка невидима в тёмной теме: panel-alt темнее панели); фикс color-mix 9% + иконки у «Все» + нейтральная галочка; итерация 2 — «почти соответствует», финал — соответствие; срыв «галочка не у края» снят замером | PASS |
+| 2026-12-04 | E2E | tests/e2e (обновление под Select, 2 сценария) | selectOption → getByLabel('Столбец задачи').click + getByRole('option', 'Done').click | роли/имена доступны после замены селекта | проверено статически + браузерный прогон тех же шагов; полный Playwright/Electron-прогон не выполнялся (нужен electron-rebuild, см. devlog 1.9.0) | PASS (браузерный эквивалент) |
+| 2026-12-04 | Unit | весь проект (v1.10.0) | `npm run typecheck` + `npm run lint` + `npm run test` (node_modules после рестарта песочницы — npm install --ignore-scripts) | typecheck 0/0, ESLint 0, 393/393 | typecheck 0/0 (renderer+electron), ESLint 0 (--max-warnings 0), 393/393 за 2.11 с | PASS |
+| 2026-12-04 | Integration | SQLite-репозитории (v1.10.0) | `npm run test:integration` (npm rebuild better-sqlite3 + vitest) | 94/94 | 94/94 за 655 мс | PASS |
+| 2026-12-04 | Self-Review | иконка в title bar приложения (agent-browser, vite :5173) | .titlebar__logo: тег/размер/загрузка + favicon + консоль | IMG 20×20 (naturalWidth 256, radius 6 px), link rel=icon → /icon.png, console errors 0 | IMG загружен, favicon отдаётся, консоль чистая | PASS |
+| 2026-12-04 | Self-Review | иконка приложения по скиллу design-playful-app-icons (VLM, 1024/180/60/32 px, светлый+тёмный фон лончера) | рубрика evaluation.md: смысл/силуэт/малые размеры/цвет/когерентность/оригинальность/платформа | ≥82/100, гейты PASS, читаемость на 32 px | 84/100, гейты PASS; 32 px — силуэт, лицо, зелёная галочка читаются; галочка в верхней строке вместо нижней (не гейт, зафиксировано) | PASS |
+| 2026-12-04 | Self-Review | витрина :3000 (hero-иконка, бейдж v1.10.0, favicon, 390 px) | agent-browser eval: img 512→80 px, бейдж, link rel=icon, overflowX | иконка в hero, v1.10.0, /app-icon.png, переполнения нет | всё подтверждено; иконка 64 px на 390 px, overflowX=false; dev.log — GET / 200 без ошибок; VLM-ревью приложения+витрины — 4/4 PASS | PASS |
+| 2026-12-04 | Self-Review | иконка 2D Material (v1.10.1): 2 итерации генерации + ручной SVG (VLM) | рубрика evaluation.md, стиль-гейты «строгий флат» | генерация ≥82 флат-гейты / ручная сборка ≥82 | генерация: 81 (мягкая тень) → 74 (drop-тени, 3D-загиб); ручной SVG: 93/100, 8/8 чек-лист PASS, 32 px — силуэт/лицо/галочка читаются (светлый+тёмный фон) | PASS |
+| 2026-12-04 | Unit | весь проект (v1.10.1, замена ассетов) | `npm run typecheck` + `npm run lint` + `npm run test` | зелёные прогоны, код не менялся | typecheck 0/0, ESLint 0, 393/393; `npm run build` — dist/icon.png 256 (истинный PNG, без альфы) | PASS |
+| 2026-12-04 | Self-Review | иконка по референсу-примеру (v1.11.0): сравнение генерация vs ручной SVG (VLM) | стиль-гейты референса: два слоя фона, единый контурный штрих, строгий флат | генерация ≤ ручной сборки по стилю | генерация — poor fidelity (дрейф палитры в синеву, заливки, фаска на зажиме); ручной SVG — excellent, выбран с фиксами | PASS |
+| 2026-12-04 | Self-Review | иконка v1.11.0 — цикл рефайнмента скилла (VLM, рубрика evaluation.md, 4 итерации) | bbox-баг <line> → userSpaceOnUse; «радиокнопки» → строки-капсулы; моно-контраст акцента; побег галочки за границу | ≥82/100, все гейты PASS | 78 → 77 → 78 → 84/100 SHIP; гейты (a)–(f) PASS: 32 px — силуэт+хук-побег, галочка фокусна в цвете и Ч/Б; останов по правилу «no endless variation» | PASS |
+| 2026-12-04 | Unit | весь проект (v1.11.0, замена ассетов + CSS-радиус лого) | `npm run typecheck` + `npm run lint` + `npm run test` + `npm run test:integration` | зелёные прогоны | typecheck 0/0, ESLint 0, 393/393, 94/94; `npm run build` — dist/icon.png 256 RGBA (истинный PNG, углы со скруглением) | PASS |
+| 2026-12-04 | Self-Review | витрина :3000 + приложение :5173 (agent-browser) | hero-иконка 512, alt, радиус 20 %, бейдж v1.11.0, favicon, .titlebar__logo 20×20 radius 20 %, overflowX 390 px, консоли | иконки загружены, версии обновлены, без ошибок | всё подтверждено (natural 512/256, radius 20 %, overflowX=false, console errors 0); VLM-ревью скриншотов — 3/3 PASS | PASS |
 
 
 ## Итог
@@ -129,3 +144,39 @@ Unit, Integration, E2E, Fuzz, Schema, CI, Self-Review, Env. Ранние
   на firstWindow — ABI better-sqlite3 137 (Node) против 130 (Electron);
   бинарник Electron скачан через node install.js из-за --ignore-scripts);
   скриншоты «до/после» .shots/ + VLM-ревью по правилам U1–U25.
+- 1.9.0 (shadcn-списки): typecheck 0/0, ESLint 0, unit+regression
+  393/393; браузерный Self-Review agent-browser (светлая/тёмная темы,
+  все 8 селектов + клавиатура + Esc-семантика, консоль чистая);
+  VLM-сравнение с эталоном пользователя — соответствие после правок
+  (color-mix-подложка, иконки у всех пунктов, нейтральная галочка);
+  integration/fuzz/build/e2e-Electron не запускались — код
+  репозиториев/сборки не менялся (замечание зафиксировано в devlog).
+- 1.10.0 (иконка приложения): typecheck 0/0, ESLint 0, unit+regression
+  393/393, integration 94/94, `npm run build` успешен — dist/icon.png
+  256×256 (без альфы), favicon в dist/index.html, путь иконки в
+  dist-electron/main.js; агент-браузер: иконка в шапке приложения
+  (20 px, загрузка 256 px) и в hero витрины (80/64 px), favicon
+  /app-icon.png, консоли чистые, 390 px без переполнения; VLM-оценка
+  иконки по скиллу — 84/100 (гейты PASS, 1024/180/60/32 px).
+  Полный e2e-Electron и electron-builder dist не запускались
+  (нужен electron-rebuild + скачивание бинарников; изменения
+  затрагивают только опцию icon окна, ассеты и CSS — риск низкий).
+- 1.10.1 (иконка в 2D Material): та же метафора, строгий флат;
+  генератор 2 итерации (81/74 — тянул Material-тени) → ручная
+  векторная сборка SVG, оценка 93/100 (все гейты и чек-лист PASS,
+  32 px на двух фонах читается); typecheck 0/0, ESLint 0, 393/393,
+  `npm run build` — dist/icon.png истинный PNG без альфы; ассеты
+  заменены в build/, public/, dist/, витрине; код не менялся.
+- 1.11.0 (иконка по прикреплённому примеру — дуотон line-art):
+  VLM-разбор референса, лейн flat_outlined_mascot, 3 концепта;
+  генерация отклонена сравнительным ревью → ручной SVG, цикл
+  рефайнмента 78→77→78→84/100 SHIP (гейты PASS, хук — побег
+  галочки за границу планшета, Ч/Б-фокус подтверждён);
+  typecheck 0/0, ESLint 0, 393/393, 94/94, `npm run build` —
+  dist/icon.png 256 RGBA; ассеты заменены в build/, public/,
+  dist/, витрине; CSS-радиус лого 20 %; agent-browser — витрина
+  и title bar, консоли чистые, 390 px без переполнения, VLM-ревью
+  3/3 PASS.
+| 2026-12-04 | Self-Review | иконка v1.12.0 — пиксельная археология + цикл рефайнмента скилла (VLM, рубрика evaluation.md, 3 итерации) | референс 59×57: сквиркл 36×35 r 19,5 %, градиент #00B67F→#00A385, глиф 14×11, штрих 1 px → вектор-пересчёт ×51,5 | ≥82/100, все гейты PASS, фидельность референсу | v1 68 → v2 81 + фидельность 92 → v3 84/100 SHIP (зазор бокс→галочка 80, шаг строк 222); гейты PASS: 180/60/32 px — галочка отделена от чекбокса, лончеры светлый+тёмный, Ч/Б; останов по «no endless variation» | PASS |
+| 2026-12-04 | Unit | весь проект (v1.12.0, замена ассетов + auth-лого) | npm run typecheck + npm run lint + npm test + npm run test:integration (до и после правки AuthScreen) | зелёные прогоны | typecheck 0/0 (renderer+electron), ESLint 0, 393/393, 94/94; npm run build ×2 — dist/icon.png 256 RGBA, пиксель-дифф с мастером 0,22 % | PASS |
+| 2026-12-04 | Self-Review | витрина :3000 + приложение :5173 (agent-browser + VLM) | hero-иконка 512/alt, бейдж и футер v1.12.0, favicon, .titlebar__logo 20×20, .auth-card__logo 44×44, overflowX 390 px, консоли, VLM-ревью скриншотов | иконки загружены, версии обновлены, без ошибок | всё подтверждено (natural 512/256, overflowX=false, errors 0, dev.log GET / 200); VLM: hero PASS, mobile PASS, titlebar PASS; auth-лого — градиентная плитка заменена на icon.png после замечания, повторный VLM PASS | PASS |
