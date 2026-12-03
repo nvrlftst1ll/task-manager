@@ -11,6 +11,8 @@
 // (тегиStore.setColor текущего владельца — оптимистично, чип
 // перекрашивается мгновенно; ошибка — тост и откат стора).
 // ============================================================
+import { useMemo } from 'react';
+import { colorToHex } from '../lib/color';
 import { formatDeadlineFull } from '../lib/format';
 import { useTranslation } from '../lib/i18n';
 import { toggleCheckboxAt } from '../lib/markdown';
@@ -22,6 +24,7 @@ import { useTasksStore } from '../store/tasksStore';
 import { useUiStore } from '../store/uiStore';
 import { MarkdownView } from './Markdown';
 import { Modal } from './Modal';
+import { Select, ColumnDot, type SelectOption } from './Select';
 import { TagChip } from './TagChip';
 import { IconArchive, IconPencil, IconRotateCcw, IconTrash } from './icons';
 import type { TagColorValue } from '../types';
@@ -58,6 +61,17 @@ export function TaskDetailModal() {
   // «В архив» — только для выполненных задач (в столбце с isDone)
   const canArchive = task !== null && columns.some((c) => c.id === task.columnId && c.isDone);
 
+  // Опции списка столбцов: точка цвета + название (стиль shadcn)
+  const columnOptions = useMemo<ReadonlyArray<SelectOption<string>>>(
+    () =>
+      columns.map((column) => ({
+        value: column.id,
+        label: column.title,
+        icon: <ColumnDot color={colorToHex(column.color)} />,
+      })),
+    [columns],
+  );
+
   return (
     <Modal open={Boolean(task)} title={t('detail.title')} onClose={closeDetail}>
       {task && (
@@ -67,18 +81,14 @@ export function TaskDetailModal() {
           <div className="field">
             <span className="field__label">{t('detail.column')}</span>
             <div className="detail__column">
-              <select
-                className="select"
+              {/* Селект смены столбца в стиле shadcn: смена переносит
+                  задачу сразу (как прежний нативный select) */}
+              <Select
                 value={task.columnId}
-                onChange={(e) => void moveTask(task.id, e.target.value)}
-                aria-label={t('taskForm.columnAria')}
-              >
-                {columns.map((column) => (
-                  <option key={column.id} value={column.id}>
-                    {column.title}
-                  </option>
-                ))}
-              </select>
+                onChange={(value) => void moveTask(task.id, value)}
+                options={columnOptions}
+                ariaLabel={t('taskForm.columnAria')}
+              />
               {canReturnToTodo && (
                 <button
                   type="button"

@@ -5,7 +5,7 @@
 // Внутренний компонент монтируется только при открытии, поэтому
 // локальное состояние формы инициализируется без эффектов.
 // ============================================================
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { PRIORITIES, type Priority, type Task } from '../types';
 import {
   MAX_TAGS_COUNT,
@@ -14,6 +14,7 @@ import {
   type FormErrors,
   type TaskFormValues,
 } from '../lib/validation';
+import { colorToHex } from '../lib/color';
 import { isoToLocalInput } from '../lib/format';
 import { useTranslation } from '../lib/i18n';
 import { resolveTagColor } from '../lib/tags';
@@ -23,6 +24,7 @@ import { useTasksStore } from '../store/tasksStore';
 import { useUiStore } from '../store/uiStore';
 import { MarkdownView } from './Markdown';
 import { Modal } from './Modal';
+import { Select, ColumnDot, type SelectOption } from './Select';
 import { TagChip } from './TagChip';
 import { IconPlus } from './icons';
 
@@ -83,6 +85,17 @@ function TaskForm({ mode, task }: TaskFormProps) {
   // Режим описания: текст живёт в values.description (один state),
   // поэтому при переключении вкладок введённое не теряется
   const [descMode, setDescMode] = useState<DescriptionMode>('editor');
+
+  // Опции списка столбцов: точка цвета столбца + название
+  const columnOptions = useMemo<ReadonlyArray<SelectOption<string>>>(
+    () =>
+      columns.map((column) => ({
+        value: column.id,
+        label: column.title,
+        icon: <ColumnDot color={colorToHex(column.color)} />,
+      })),
+    [columns],
+  );
 
   const setField = (patch: Partial<TaskFormValues>) => setValues((prev) => ({ ...prev, ...patch }));
 
@@ -255,23 +268,20 @@ function TaskForm({ mode, task }: TaskFormProps) {
         </div>
       </div>
 
-      <label className="field">
+      <div className="field">
         <span className="field__label">{t('taskForm.column')}</span>
-        <select
-          className={`select${errors.columnId ? ' select--error' : ''}`}
+        {/* Селект столбца в стиле shadcn: лейбл поля уже над списком,
+            попап открывается порталом поверх модальной формы */}
+        <Select
           value={values.columnId}
-          onChange={(e) => setField({ columnId: e.target.value })}
-          aria-invalid={Boolean(errors.columnId)}
-          aria-label={t('taskForm.columnAria')}
-        >
-          {columns.map((column) => (
-            <option key={column.id} value={column.id}>
-              {column.title}
-            </option>
-          ))}
-        </select>
+          onChange={(value) => setField({ columnId: value })}
+          options={columnOptions}
+          ariaLabel={t('taskForm.columnAria')}
+          error={Boolean(errors.columnId)}
+          className="field__select"
+        />
         {errors.columnId && <span className="field__error">{errors.columnId}</span>}
-      </label>
+      </div>
 
       <div className="field">
         <span className="field__label">

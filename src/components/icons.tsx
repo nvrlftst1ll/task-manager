@@ -206,6 +206,71 @@ export function IconArchive({ size = 16, ...rest }: IconProps) {
   );
 }
 
+/** Шеврон вниз — индикатор раскрытия у триггеров селектов. */
+export function IconChevronDown({ size = 16, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}
+
+/** Часы: «сегодня»/ближайшие часы в фильтрах и настройках. */
+export function IconClock({ size = 16, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 6v6l4 2" />
+    </svg>
+  );
+}
+
+/** Стрелка вверх — высокая приоритетность. */
+export function IconArrowUp({ size = 16, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <path d="M12 19V5M5 12l7-7 7 7" />
+    </svg>
+  );
+}
+
+/** Стрелка вниз — низкая приоритетность. */
+export function IconArrowDown({ size = 16, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <path d="M12 5v14M19 12l-7 7-7-7" />
+    </svg>
+  );
+}
+
+/** Решётка — иконка пунктов списка тегов. */
+export function IconHash({ size = 16, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18" />
+    </svg>
+  );
+}
+
+/** Двухколоночная раскладка — «Все столбцы» в списках. */
+export function IconColumns({ size = 16, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <rect width="18" height="18" x="3" y="3" rx="2" />
+      <path d="M12 3v18" />
+    </svg>
+  );
+}
+
+/** Круг — «любой» в списке приоритетов (нейтральное значение). */
+export function IconCircle({ size = 16, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <circle cx="12" cy="12" r="9" />
+    </svg>
+  );
+}
+
 /** Грип перетаскивания столбца: 6 точек в два столбца (drag handle). */
 export function IconGrip({ size = 14, ...rest }: IconProps) {
   return (

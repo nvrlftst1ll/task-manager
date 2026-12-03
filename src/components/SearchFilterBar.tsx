@@ -5,14 +5,29 @@
 // BoardPage чистой функцией filterTasks. Фильтр по столбцу
 // берёт список из columnsStore (динамические столбцы доски).
 // ============================================================
-import { useEffect, useRef } from 'react';
-import { PRIORITIES } from '../types';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { PRIORITIES, type Priority } from '../types';
 import { hasActiveFilters, type TaskFilters } from '../lib/filters';
+import { colorToHex } from '../lib/color';
 import { useTranslation, type TranslationKey } from '../lib/i18n';
 import { useColumnsStore } from '../store/columnsStore';
 import { useTasksStore } from '../store/tasksStore';
 import { useUiStore } from '../store/uiStore';
-import { IconArchive, IconRotateCcw, IconSearch } from './icons';
+import { Select, ColumnDot, type SelectOption } from './Select';
+import {
+  IconArchive,
+  IconArrowDown,
+  IconArrowUp,
+  IconBell,
+  IconCalendar,
+  IconCircle,
+  IconClock,
+  IconColumns,
+  IconHash,
+  IconMinus,
+  IconRotateCcw,
+  IconSearch,
+} from './icons';
 
 interface SearchFilterBarProps {
   filters: TaskFilters;
@@ -30,6 +45,21 @@ const DATE_OPTIONS: ReadonlyArray<[TaskFilters['date'], TranslationKey]> = [
   ['week', 'filter.week'],
   ['overdue', 'filter.overdue'],
 ];
+
+/** Иконки пунктов фильтра даты (muted-цвет задаёт CSS селекта). */
+const DATE_ICONS: Record<TaskFilters['date'], ReactNode> = {
+  all: <IconCalendar size={15} />,
+  today: <IconClock size={15} />,
+  week: <IconCalendar size={15} />,
+  overdue: <IconBell size={15} />,
+};
+
+/** Иконки приоритетов: стрелки вверх/вниз и тире (высота приоритета). */
+const PRIORITY_ICONS: Record<Priority, ReactNode> = {
+  low: <IconArrowDown size={15} />,
+  medium: <IconMinus size={15} />,
+  high: <IconArrowUp size={15} />,
+};
 
 export function SearchFilterBar({
   filters,
@@ -54,6 +84,57 @@ export function SearchFilterBar({
 
   const set = (patch: Partial<TaskFilters>) => onChange({ ...filters, ...patch });
   const active = hasActiveFilters(filters);
+
+  // Опции списков фильтров: «все» + значения; у столбцов — цветная
+  // точка, у приоритетов/дат — иконки. Мемо: columns/tags приходят
+  // из стора и меняются реже рендеров тулбара
+  const columnOptions = useMemo<ReadonlyArray<SelectOption<string>>>(
+    () => [
+      // «Все столбцы» — своя иконка: у каждого пункта списка есть
+      // ведущая иконка/точка, тексты выровнены по одной линии
+      { value: 'all', label: t('filter.allColumns'), icon: <IconColumns size={15} /> },
+      ...columns.map((column) => ({
+        value: column.id,
+        label: column.title,
+        icon: <ColumnDot color={colorToHex(column.color)} />,
+      })),
+    ],
+    [columns, t],
+  );
+
+  const priorityOptions = useMemo<ReadonlyArray<SelectOption<TaskFilters['priority']>>>(
+    () => [
+      { value: 'all', label: t('filter.anyPriority'), icon: <IconCircle size={15} /> },
+      ...PRIORITIES.map((priority) => ({
+        value: priority,
+        label: t(`priority.${priority}`),
+        icon: PRIORITY_ICONS[priority],
+      })),
+    ],
+    [t],
+  );
+
+  const tagOptions = useMemo<ReadonlyArray<SelectOption<string>>>(
+    () => [
+      { value: 'all', label: t('filter.allTags'), icon: <IconHash size={15} /> },
+      ...tags.map((tag) => ({
+        value: tag,
+        label: `#${tag}`,
+        icon: <IconHash size={15} />,
+      })),
+    ],
+    [tags, t],
+  );
+
+  const dateOptions = useMemo<ReadonlyArray<SelectOption<TaskFilters['date']>>>(
+    () =>
+      DATE_OPTIONS.map(([value, labelKey]) => ({
+        value,
+        label: t(labelKey),
+        icon: DATE_ICONS[value],
+      })),
+    [t],
+  );
 
   return (
     <div className="toolbar">
@@ -108,62 +189,41 @@ export function SearchFilterBar({
         </button>
       </div>
 
+      {/* Списки фильтров — селекты в стиле shadcn (портал + иконки +
+          галочка выбранного); лейбл попапа дублирует aria-подпись */}
       <div className="toolbar__row toolbar__row--filters">
-        <select
-          className="select"
+        <Select
           value={filters.columnId ?? 'all'}
-          onChange={(e) => set({ columnId: e.target.value === 'all' ? null : e.target.value })}
-          aria-label={t('filter.column')}
-        >
-          <option value="all">{t('filter.allColumns')}</option>
-          {columns.map((column) => (
-            <option key={column.id} value={column.id}>
-              {column.title}
-            </option>
-          ))}
-        </select>
+          onChange={(value) => set({ columnId: value === 'all' ? null : value })}
+          options={columnOptions}
+          label={t('filter.column')}
+          ariaLabel={t('filter.column')}
+        />
 
-        <select
-          className="select"
+        <Select
           value={filters.priority}
-          onChange={(e) => set({ priority: e.target.value as TaskFilters['priority'] })}
-          aria-label={t('filter.priority')}
-        >
-          <option value="all">{t('filter.anyPriority')}</option>
-          {PRIORITIES.map((priority) => (
-            <option key={priority} value={priority}>
-              {t(`priority.${priority}`)}
-            </option>
-          ))}
-        </select>
+          onChange={(value) => set({ priority: value })}
+          options={priorityOptions}
+          label={t('filter.priority')}
+          ariaLabel={t('filter.priority')}
+        />
 
-        <select
-          className="select"
+        <Select
           value={filters.tag}
-          onChange={(e) => set({ tag: e.target.value })}
-          aria-label={t('filter.tag')}
+          onChange={(value) => set({ tag: value })}
+          options={tagOptions}
+          label={t('filter.tag')}
+          ariaLabel={t('filter.tag')}
           disabled={tags.length === 0}
-        >
-          <option value="all">{t('filter.allTags')}</option>
-          {tags.map((tag) => (
-            <option key={tag} value={tag}>
-              #{tag}
-            </option>
-          ))}
-        </select>
+        />
 
-        <select
-          className="select"
+        <Select
           value={filters.date}
-          onChange={(e) => set({ date: e.target.value as TaskFilters['date'] })}
-          aria-label={t('filter.date')}
-        >
-          {DATE_OPTIONS.map(([value, labelKey]) => (
-            <option key={value} value={value}>
-              {t(labelKey)}
-            </option>
-          ))}
-        </select>
+          onChange={(value) => set({ date: value })}
+          options={dateOptions}
+          label={t('filter.date')}
+          ariaLabel={t('filter.date')}
+        />
       </div>
     </div>
   );

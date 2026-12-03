@@ -225,7 +225,9 @@ test('архивация выполненной задачи и возврат �
   });
 
   await window.locator('.task-card', { hasText: uniqueTitle }).first().click();
-  await window.getByLabel('Столбец задачи').selectOption('done');
+  // Селект столбца в стиле shadcn: триггер-кнопка → пункт списка
+  await window.getByLabel('Столбец задачи').click();
+  await window.getByRole('option', { name: 'Done', exact: true }).click();
   // Задача выполнена (в isDone-столбце) → в деталях появляется «В архив»
   await window.getByRole('button', { name: 'В архив', exact: true }).click();
 
@@ -268,7 +270,9 @@ test('массовая архивация выполненных из меню �
   });
 
   await window.locator('.task-card', { hasText: uniqueTitle }).first().click();
-  await window.getByLabel('Столбец задачи').selectOption('done');
+  // Селект столбца в стиле shadcn: триггер-кнопка → пункт списка
+  await window.getByLabel('Столбец задачи').click();
+  await window.getByRole('option', { name: 'Done', exact: true }).click();
   await window.keyboard.press('Escape'); // закрываем детали — дальше работаем с доской
   const doneColumn = window.locator("[data-column-id='done']");
   await expect(doneColumn.getByText(uniqueTitle)).toBeVisible({ timeout: 5000 });

@@ -6,10 +6,12 @@
 // ============================================================
 import { useEffect, useMemo, useState } from 'react';
 import type { BoardColumn } from '../types';
+import { colorToHex } from '../lib/color';
 import { useTranslation } from '../lib/i18n';
 import { useColumnsStore } from '../store/columnsStore';
 import { useTasksStore } from '../store/tasksStore';
 import { Modal } from './Modal';
+import { Select, ColumnDot, type SelectOption } from './Select';
 
 interface ColumnConfirmDialogProps {
   /** Удаляемый столбец либо null (диалог закрыт). */
@@ -42,6 +44,17 @@ export function ColumnConfirmDialog({ column, onClose }: ColumnConfirmDialogProp
     setMoveTo(preferred ? preferred.id : '');
   }, [column, affected.length, targets]);
 
+  // Опции списка целей переноса: точка цвета + название (стиль shadcn)
+  const targetOptions = useMemo<ReadonlyArray<SelectOption<string>>>(
+    () =>
+      targets.map((target) => ({
+        value: target.id,
+        label: target.title,
+        icon: <ColumnDot color={colorToHex(target.color)} />,
+      })),
+    [targets],
+  );
+
   const confirm = async () => {
     if (!column) return;
     setDeleting(true);
@@ -63,23 +76,17 @@ export function ColumnConfirmDialog({ column, onClose }: ColumnConfirmDialogProp
           <p className="confirm__text">{t('columnConfirm.text', { title: column.title })}</p>
 
           {affected.length > 0 && (
-            <label className="field">
+            <div className="field">
               <span className="field__label">
                 {t('columnConfirm.moveTo', { count: affected.length })}
               </span>
-              <select
-                className="select"
+              <Select
                 value={moveTo}
-                onChange={(e) => setMoveTo(e.target.value)}
-                aria-label={t('columnConfirm.moveTarget')}
-              >
-                {targets.map((target) => (
-                  <option key={target.id} value={target.id}>
-                    {target.title}
-                  </option>
-                ))}
-              </select>
-            </label>
+                onChange={setMoveTo}
+                options={targetOptions}
+                ariaLabel={t('columnConfirm.moveTarget')}
+              />
+            </div>
           )}
 
           <footer className="modal__foot">

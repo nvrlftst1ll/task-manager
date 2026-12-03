@@ -8,7 +8,7 @@
 // немедленно (settingsStore.update, оптимистично с откатом); тосты —
 // только на экспорт и сброс данных.
 // ============================================================
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   COLOR_PROFILES,
   DEADLINE_THRESHOLDS,
@@ -23,8 +23,10 @@ import { useSessionStore } from '../store/sessionStore';
 import { useTasksStore } from '../store/tasksStore';
 import { useUiStore } from '../store/uiStore';
 import { Modal } from './Modal';
+import { Select, type SelectOption } from './Select';
 import {
   IconBell,
+  IconClock,
   IconDatabase,
   IconDownload,
   IconMoon,
@@ -114,6 +116,17 @@ export function SettingsModal() {
   const deleteAllTasks = useTasksStore((s) => s.deleteAllTasks);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  // Опции порога напоминаний: «N ч» с иконкой часов (стиль shadcn)
+  const thresholdOptions = useMemo<ReadonlyArray<SelectOption>>(
+    () =>
+      DEADLINE_THRESHOLDS.map((hours) => ({
+        value: String(hours),
+        label: t('settings.thresholdHours', { hours }),
+        icon: <IconClock size={15} />,
+      })),
+    [t],
+  );
 
   /** Выгружает все задачи (доска + архив) в JSON-файл. */
   const exportJson = () => {
@@ -295,22 +308,14 @@ export function SettingsModal() {
             </label>
             <label className="settings__row">
               <span>{t('settings.remindBefore')}</span>
-              <select
-                className="select"
-                value={settings.deadlineThresholdHours}
-                onChange={(e) =>
-                  void update({
-                    deadlineThresholdHours: Number(e.target.value) as 1 | 6 | 12 | 24,
-                  })
+              <Select
+                value={String(settings.deadlineThresholdHours)}
+                onChange={(value) =>
+                  void update({ deadlineThresholdHours: Number(value) as 1 | 6 | 12 | 24 })
                 }
-                aria-label={t('settings.thresholdAria')}
-              >
-                {DEADLINE_THRESHOLDS.map((hours) => (
-                  <option key={hours} value={hours}>
-                    {t('settings.thresholdHours', { hours })}
-                  </option>
-                ))}
-              </select>
+                options={thresholdOptions}
+                ariaLabel={t('settings.thresholdAria')}
+              />
             </label>
             <p className="settings__hint">{t('settings.notificationsHint')}</p>
           </section>

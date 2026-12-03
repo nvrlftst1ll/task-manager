@@ -27,7 +27,7 @@ import { useTasksStore } from '../store/tasksStore';
 import { ColorPicker } from './ColorPicker';
 import { TaskCard } from './TaskCard';
 import { TagChip } from './TagChip';
-import { IconGrip, IconMoreVertical } from './icons';
+import { IconGrip, IconMoreVertical, IconPencil, IconTrash } from './icons';
 
 interface TaskColumnProps {
   column: BoardColumn;
@@ -194,12 +194,17 @@ export function TaskColumn({ column, tasks, onRename, onDelete }: TaskColumnProp
               }`}
               role="menu"
             >
+              {/* Пункты с иконками (как в shadcn dropdown-menu):
+                  иконка muted + текст; у удаления — danger-цвет текста */}
               <button
                 type="button"
                 role="menuitem"
                 className="board-col__dropdown-item"
                 onClick={() => runMenuAction(onRename)}
               >
+                <span className="select-option__icon">
+                  <IconPencil size={15} />
+                </span>
                 {t('column.rename')}
               </button>
               <button
@@ -212,6 +217,9 @@ export function TaskColumn({ column, tasks, onRename, onDelete }: TaskColumnProp
                   if (!deleteDisabled) runMenuAction(onDelete);
                 }}
               >
+                <span className="select-option__icon">
+                  <IconTrash size={15} />
+                </span>
                 {t('common.delete')}
               </button>
 
