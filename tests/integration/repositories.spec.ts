@@ -8,20 +8,23 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
 import {
   createColumnRepository,
+  createCustomThemeRepository,
   createSettingsRepository,
   createTagRepository,
   createTaskRepository,
   prepareDatabase,
   type ColumnRepository,
+  type CustomThemeRepository,
   type TagRepository,
   type TaskRepository,
 } from '../../electron/ipc/repositories';
-import type { TaskInput } from '../../src/types';
+import type { CustomThemeColors, TaskInput } from '../../src/types';
 
 let db: InstanceType<typeof Database>;
 let repo: TaskRepository;
 let columns: ColumnRepository;
 let tags: TagRepository;
+let customThemes: CustomThemeRepository;
 
 beforeEach(() => {
   db = new Database(':memory:');
@@ -29,6 +32,7 @@ beforeEach(() => {
   repo = createTaskRepository(db);
   columns = createColumnRepository(db);
   tags = createTagRepository(db);
+  customThemes = createCustomThemeRepository(db);
 });
 
 afterEach(() => {
@@ -951,6 +955,7 @@ describe('SettingsRepository', () => {
     expect(settings.read()).toEqual({
       theme: 'dark',
       colorProfile: 'default', // не меняли — осталось дефолтным
+      activeCustomThemeId: null, // свою тему не выбирали
       language: 'en',
       notificationsEnabled: true, // не меняли — осталось дефолтным
       deadlineThresholdHours: 6,
@@ -962,6 +967,7 @@ describe('SettingsRepository', () => {
     expect(createSettingsRepository(db).read()).toEqual({
       theme: 'system',
       colorProfile: 'default',
+      activeCustomThemeId: null,
       language: 'ru',
       notificationsEnabled: true,
       deadlineThresholdHours: 24,
@@ -1033,6 +1039,151 @@ describe('SettingsRepository', () => {
   ])('валидация отклоняет патч: %s', (_, patch) => {
     const settings = createSettingsRepository(db);
     expect(() => settings.write(patch)).toThrow();
+  });
+});
+
+describe('CustomThemeRepository', () => {
+  const colors: CustomThemeColors = {
+    appBg: '#f1f5f9',
+    columns: '#f8fafc',
+    cards: '#ffffff',
+    font: '#0f172a',
+    modals: '#ffffff',
+    lists: '#ffffff',
+  };
+
+  it('save создаёт тему с id, list возвращает новыми сверху', () => {
+    const first = customThemes.save({ name: 'Первая', colors });
+    customThemes.save({ name: 'Вторая', colors });
+
+    expect(first.id).toBeTruthy();
+    expect(customThemes.list().map((theme) => theme.name)).toEqual(['Вторая', 'Первая']);
+  });
+
+  it('save нормализует hex-цвета и обрезает имя', () => {
+    const saved = customThemes.save({
+      name: '  Тема  ',
+      colors: { ...colors, font: '#0F172A' },
+    });
+    expect(saved.name).toBe('Тема');
+    expect(saved.colors.font).toBe('#0f172a');
+    // в БД цвета лежат JSON-строкой канонического вида
+    const row = db
+      .prepare('SELECT colors FROM custom_themes WHERE id = ?')
+      .get(saved.id) as { colors: string };
+    expect(JSON.parse(row.colors).font).toBe('#0f172a');
+  });
+
+  it('save с id обновляет тему, createdAt сохраняется', () => {
+    const created = customThemes.save({ name: 'Тема', colors });
+    const updated = customThemes.save({
+      id: created.id,
+      name: 'Обновлённая',
+      colors: { ...colors, appBg: '#f2f1ef' },
+    });
+    expect(updated.id).toBe(created.id);
+    expect(updated.name).toBe('Обновлённая');
+    expect(updated.createdAt).toBe(created.createdAt);
+    expect(customThemes.list()).toHaveLength(1);
+  });
+
+  it('save с несуществующим id — ошибка', () => {
+    expect(() => customThemes.save({ id: 'ghost', name: 'Тема', colors })).toThrow(
+      'Тема не найдена',
+    );
+  });
+
+  it('save отклоняет мусорный вход: не-объект, пустое имя, битый цвет', () => {
+    expect(() => customThemes.save(null)).toThrow();
+    expect(() => customThemes.save({ name: '   ', colors })).toThrow();
+    expect(() => customThemes.save({ name: 'T', colors: { ...colors, appBg: 'blue' } })).toThrow();
+    expect(customThemes.list()).toEqual([]);
+  });
+
+  it('remove удаляет тему и возвращает оставшийся список', () => {
+    const a = customThemes.save({ name: 'A', colors });
+    const b = customThemes.save({ name: 'B', colors });
+
+    const list = customThemes.remove(a.id);
+    expect(list.map((theme) => theme.id)).toEqual([b.id]);
+    expect(customThemes.list().map((theme) => theme.id)).toEqual([b.id]);
+  });
+
+  it('remove сбрасывает активную тему в настройках (транзакционно)', () => {
+    const theme = customThemes.save({ name: 'Активная', colors });
+    const settings = createSettingsRepository(db);
+    settings.write({ activeCustomThemeId: theme.id });
+    expect(settings.read().activeCustomThemeId).toBe(theme.id);
+
+    const list = customThemes.remove(theme.id);
+    expect(list).toEqual([]);
+    // настройка сброшена вместе с удалением — read не должен
+    // увидеть id несуществующей темы
+    expect(settings.read().activeCustomThemeId).toBeNull();
+  });
+
+  it('remove отклоняет мусорный id', () => {
+    expect(() => customThemes.remove('')).toThrow('Некорректный id темы');
+    expect(() => customThemes.remove('x'.repeat(65) as string)).toThrow();
+  });
+
+  it('settings.write принимает активную тему только из существующих', () => {
+    const settings = createSettingsRepository(db);
+    expect(() => settings.write({ activeCustomThemeId: 'ghost' })).toThrow('Тема не найдена');
+
+    const theme = customThemes.save({ name: 'Тема', colors });
+    expect(settings.write({ activeCustomThemeId: theme.id }).activeCustomThemeId).toBe(
+      theme.id,
+    );
+    // id хранится строкой в key/value-таблице
+    const stored = db
+      .prepare("SELECT value FROM settings WHERE key = 'activeCustomThemeId'")
+      .get() as { value: string };
+    expect(stored.value).toBe(theme.id);
+  });
+
+  it('settings.write(null) удаляет ключ активной темы', () => {
+    const theme = customThemes.save({ name: 'Тема', colors });
+    const settings = createSettingsRepository(db);
+    settings.write({ activeCustomThemeId: theme.id });
+
+    settings.write({ activeCustomThemeId: null });
+    expect(settings.read().activeCustomThemeId).toBeNull();
+    const stored = db
+      .prepare("SELECT value FROM settings WHERE key = 'activeCustomThemeId'")
+      .get() as { value: string } | undefined;
+    expect(stored).toBeUndefined();
+  });
+
+  it('read возвращает null для id удалённой темы (порча напрямую в БД)', () => {
+    const theme = customThemes.save({ name: 'Тема', colors });
+    const settings = createSettingsRepository(db);
+    settings.write({ activeCustomThemeId: theme.id });
+    // тема удалена напрямую, минуя репозиторий (ключ остался)
+    db.exec(`DELETE FROM custom_themes WHERE id = '${theme.id}'`);
+
+    expect(settings.read().activeCustomThemeId).toBeNull();
+  });
+
+  it('повреждённая строка custom_themes тихо пропускается list()', () => {
+    customThemes.save({ name: 'Ок', colors });
+    // порча напрямую в БД: битый JSON и невалидный цвет
+    db.exec("INSERT INTO custom_themes (id, name, colors, created_at) VALUES ('b', 'Битый', '{мусор', '2026-01-01')");
+    db.exec(
+      "INSERT INTO custom_themes (id, name, colors, created_at) VALUES ('c', 'Цвет', '{\"appBg\":\"не-hex\"}', '2026-01-01')",
+    );
+
+    expect(customThemes.list().map((theme) => theme.id)).toEqual([expect.any(String)]);
+  });
+
+  it('таблица создаётся миграцией prepareDatabase (идемпотентно)', () => {
+    // prepareDatabase во beforeEach уже создал таблицу — повторный
+    // запуск не должен падать (CREATE TABLE IF NOT EXISTS)
+    expect(() => prepareDatabase(db)).not.toThrow();
+    const names = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'custom_themes'")
+      .all();
+    expect(names).toHaveLength(1);
   });
 });
 // ============================================================

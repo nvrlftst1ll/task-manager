@@ -8,6 +8,7 @@ import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import {
   COLOR_PROFILES,
+  CUSTOM_THEME_COLOR_KEYS,
   DEADLINE_THRESHOLDS,
   DEFAULT_COLUMNS,
   DEFAULT_SETTINGS,
@@ -15,6 +16,7 @@ import {
   TAG_COLORS,
   type BoardColumn,
   type ColorProfile,
+  type CustomTheme,
   type Language,
   type Settings,
   type TagColorValue,
@@ -23,10 +25,12 @@ import {
   type ThemeMode,
 } from '../../src/types';
 import {
+  assertCustomThemeInput,
   assertOwnerId,
   assertTaskInput,
   isColumnTitleUnique,
   MAX_TAG_LENGTH,
+  MAX_CUSTOM_THEME_ID_LENGTH,
   normalizeColumnColor,
   validateColumnTitle,
 } from '../../src/lib/validation';
@@ -80,6 +84,14 @@ interface TagColorRow {
   color: string;
 }
 
+/** Сырая строка таблицы custom_themes (цветы — JSON-строка). */
+interface CustomThemeRow {
+  id: string;
+  name: string;
+  colors: string;
+  created_at: string;
+}
+
 /**
  * Создаёт схему БД (идемпотентно — безопасно при каждом запуске)
  * и выполняет миграции:
@@ -130,6 +142,12 @@ export function prepareDatabase(db: Database.Database): void {
       tag      TEXT NOT NULL,
       color    TEXT NOT NULL,
       PRIMARY KEY (owner_id, tag)
+    );
+    CREATE TABLE IF NOT EXISTS custom_themes (
+      id         TEXT PRIMARY KEY,
+      name       TEXT NOT NULL,
+      colors     TEXT NOT NULL,
+      created_at TEXT NOT NULL
     );
   `);
 
@@ -805,6 +823,20 @@ export function createSettingsRepository(db: Database.Database): SettingsReposit
     `INSERT INTO settings (key, value) VALUES (?, ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
   );
+  const deleteKey = db.prepare('DELETE FROM settings WHERE key = ?');
+  const selectThemeExists = db.prepare('SELECT 1 FROM custom_themes WHERE id = ?');
+
+  /**
+   * Читает id активной пользовательской темы: строка-ключ
+   * activeCustomThemeId, отсутствующая тема (удалена) — null.
+   */
+  function readActiveCustomThemeId(map: Map<string, string>): string | null {
+    const stored = map.get('activeCustomThemeId');
+    if (!stored) return null;
+    // Тема могла быть удалена — тогда настройки тихо возвращаются
+    // к цветовому профилю (иначе useTheme не найдёт цвета)
+    return selectThemeExists.get(stored) === undefined ? null : stored;
+  }
 
   function read(): Settings {
     const rows = selectAll.all() as { key: string; value: string }[];
@@ -819,6 +851,7 @@ export function createSettingsRepository(db: Database.Database): SettingsReposit
       )
         ? (map.get('colorProfile') as ColorProfile)
         : DEFAULT_SETTINGS.colorProfile,
+      activeCustomThemeId: readActiveCustomThemeId(map),
       language: (LANGUAGE_VALUES as readonly string[]).includes(map.get('language') ?? '')
         ? (map.get('language') as Language)
         : DEFAULT_SETTINGS.language,
@@ -875,9 +908,31 @@ export function createSettingsRepository(db: Database.Database): SettingsReposit
       }
       entries.push(['onboarded', String(p.onboarded)]);
     }
+    // Активная пользовательская тема: null — сброс (строка в таблице
+    // settings удаляется), строка — id существующей темы (иначе ошибка)
+    let activeCustomThemeDelete = false;
+    if (p.activeCustomThemeId !== undefined) {
+      if (p.activeCustomThemeId === null) {
+        activeCustomThemeDelete = true;
+      } else {
+        const id = p.activeCustomThemeId;
+        if (
+          typeof id !== 'string' ||
+          id.length === 0 ||
+          id.length > MAX_CUSTOM_THEME_ID_LENGTH
+        ) {
+          throw new Error('Некорректный id активной темы');
+        }
+        if (selectThemeExists.get(id) === undefined) {
+          throw new Error('Тема не найдена');
+        }
+        entries.push(['activeCustomThemeId', id]);
+      }
+    }
 
     // Атомарно: либо записаны все ключи патча, либо ни один
     const writeAll = db.transaction(() => {
+      if (activeCustomThemeDelete) deleteKey.run('activeCustomThemeId');
       for (const [key, value] of entries) upsert.run(key, value);
     });
     writeAll();
@@ -885,6 +940,120 @@ export function createSettingsRepository(db: Database.Database): SettingsReposit
   }
 
   return { read, write };
+}
+
+// ------------------------------------------------------------
+// Пользовательские темы оформления
+// ------------------------------------------------------------
+
+/** Контракт репозитория пользовательских тем (integration-тесты). */
+export interface CustomThemeRepository {
+  /** Все темы, новые сверху (по дате создания). */
+  list(): CustomTheme[];
+  /** Создаёт тему (id генерируется) либо обновляет по input.id. */
+  save(input: unknown): CustomTheme;
+  /** Удаляет тему; активная сбрасывается в null транзакционно. */
+  remove(id: string): CustomTheme[];
+}
+
+/**
+ * Разбирает JSON-строку цветов строки БД в доменную модель.
+ * Повреждённая запись («руками» в БД) тихо пропускается (null):
+ * невалидная тема не должна ронять список в настройках.
+ * @param row сырая строка custom_themes
+ */
+function rowToCustomTheme(row: CustomThemeRow): CustomTheme | null {
+  try {
+    const parsed: unknown = JSON.parse(row.colors);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+    const source = parsed as Record<string, unknown>;
+    const colors = {} as CustomTheme['colors'];
+    for (const key of CUSTOM_THEME_COLOR_KEYS) {
+      const hex = normalizeHexColor(source[key]);
+      if (hex === null) return null;
+      colors[key] = hex;
+    }
+    return { id: row.id, name: row.name, colors, createdAt: row.created_at };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Создаёт репозиторий пользовательских тем поверх готового
+ * соединения. Темы глобальны для приложения (как настройки):
+ * изоляция по владельцу не нужна — палитра касается только вида.
+ * Таблицу создаёт миграция prepareDatabase.
+ * @param db открытое соединение better-sqlite3 (схема уже создана)
+ */
+export function createCustomThemeRepository(db: Database.Database): CustomThemeRepository {
+  // rowid — скрытый счётчик вставок SQLite: детерминированный
+  // «новые сверху», не зависящий от совпадающих created_at
+  // (несколько тем за одну миллисекунду) и случайных UUID
+  const selectAll = db.prepare(
+    'SELECT id, name, colors, created_at FROM custom_themes ORDER BY rowid DESC',
+  );
+  const selectById = db.prepare('SELECT id, name, colors, created_at FROM custom_themes WHERE id = ?');
+  const insert = db.prepare(
+    'INSERT INTO custom_themes (id, name, colors, created_at) VALUES (?, ?, ?, ?)',
+  );
+  const update = db.prepare('UPDATE custom_themes SET name = ?, colors = ? WHERE id = ?');
+  const deleteById = db.prepare('DELETE FROM custom_themes WHERE id = ?');
+  const selectActive = db.prepare("SELECT value FROM settings WHERE key = 'activeCustomThemeId'");
+  const deleteActive = db.prepare("DELETE FROM settings WHERE key = 'activeCustomThemeId'");
+
+  function list(): CustomTheme[] {
+    return (selectAll.all() as CustomThemeRow[])
+      .map(rowToCustomTheme)
+      .filter((theme): theme is CustomTheme => theme !== null);
+  }
+
+  return {
+    list,
+
+    save(input: unknown): CustomTheme {
+      // Строгая валидация на границе: имя, шесть hex-цветов,
+      // необязательный id (нормализация в канонический `#rrggbb`)
+      const normalized = assertCustomThemeInput(input);
+      const colorsJson = JSON.stringify(normalized.colors);
+
+      if (normalized.id !== undefined) {
+        const existing = selectById.get(normalized.id) as CustomThemeRow | undefined;
+        if (existing === undefined) throw new Error('Тема не найдена');
+        update.run(normalized.name, colorsJson, normalized.id);
+        return {
+          id: normalized.id,
+          name: normalized.name,
+          colors: normalized.colors,
+          createdAt: existing.created_at,
+        };
+      }
+
+      const theme: CustomTheme = {
+        id: randomUUID(),
+        name: normalized.name,
+        colors: normalized.colors,
+        createdAt: new Date().toISOString(),
+      };
+      insert.run(theme.id, theme.name, JSON.stringify(theme.colors), theme.createdAt);
+      return theme;
+    },
+
+    remove(id: string): CustomTheme[] {
+      if (typeof id !== 'string' || id.length === 0 || id.length > MAX_CUSTOM_THEME_ID_LENGTH) {
+        throw new Error('Некорректный id темы');
+      }
+      // Удаление + сброс активной темы атомарны: настройки не могут
+      // остаться с id несуществующей темы
+      const removeTx = db.transaction(() => {
+        deleteById.run(id);
+        const active = selectActive.get() as { value: string } | undefined;
+        if (active?.value === id) deleteActive.run();
+      });
+      removeTx();
+      return list();
+    },
+  };
 }
 
 // ============================================================

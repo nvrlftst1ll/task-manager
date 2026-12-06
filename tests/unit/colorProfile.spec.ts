@@ -10,22 +10,32 @@ import { COLOR_PROFILES, DEFAULT_SETTINGS, PROFILE_BASE_THEME } from '../../src/
 import { resolveProfileAttr, resolveThemeMode } from '../../src/lib/theme';
 
 describe('COLOR_PROFILES — справочник значений', () => {
-  it('содержит ровно 4 профиля в порядке карточек настроек', () => {
-    expect(COLOR_PROFILES).toEqual(['default', 'graphite', 'forest', 'ocean']);
+  it('содержит ровно 6 профилей в порядке карточек настроек', () => {
+    expect(COLOR_PROFILES).toEqual([
+      'default',
+      'graphite',
+      'forest',
+      'ocean',
+      'glacier',
+      'sandstone',
+    ]);
   });
 });
 
 describe('PROFILE_BASE_THEME — закреплённый базовый режим', () => {
-  it('graphite — светлый, forest/ocean — тёмные', () => {
+  it('graphite/glacier/sandstone — светлые, forest/ocean — тёмные', () => {
     expect(PROFILE_BASE_THEME.graphite).toBe('light');
     expect(PROFILE_BASE_THEME.forest).toBe('dark');
     expect(PROFILE_BASE_THEME.ocean).toBe('dark');
+    expect(PROFILE_BASE_THEME.glacier).toBe('light');
+    expect(PROFILE_BASE_THEME.sandstone).toBe('light');
   });
 });
 
-describe('DEFAULT_SETTINGS — цветовой профиль', () => {
-  it("по умолчанию 'default' (прежнее поведение темы)", () => {
+describe('DEFAULT_SETTINGS — цветовой профиль и своя тема', () => {
+  it("по умолчанию 'default' и нет активной своей темы", () => {
     expect(DEFAULT_SETTINGS.colorProfile).toBe('default');
+    expect(DEFAULT_SETTINGS.activeCustomThemeId).toBeNull();
   });
 });
 
@@ -57,6 +67,18 @@ describe('resolveThemeMode — итоговый data-theme', () => {
     expect(resolveThemeMode('light', 'ocean', false)).toBe('dark');
     expect(resolveThemeMode('dark', 'ocean', false)).toBe('dark');
   });
+
+  it('glacier закрепляет светлый режим независимо от темы и ОС', () => {
+    expect(resolveThemeMode('system', 'glacier', true)).toBe('light');
+    expect(resolveThemeMode('dark', 'glacier', true)).toBe('light');
+    expect(resolveThemeMode('light', 'glacier', false)).toBe('light');
+  });
+
+  it('sandstone закрепляет светлый режим независимо от темы и ОС', () => {
+    expect(resolveThemeMode('system', 'sandstone', true)).toBe('light');
+    expect(resolveThemeMode('dark', 'sandstone', true)).toBe('light');
+    expect(resolveThemeMode('light', 'sandstone', false)).toBe('light');
+  });
 });
 
 describe('resolveProfileAttr — значение data-profile', () => {
@@ -68,6 +90,8 @@ describe('resolveProfileAttr — значение data-profile', () => {
     expect(resolveProfileAttr('graphite')).toBe('graphite');
     expect(resolveProfileAttr('forest')).toBe('forest');
     expect(resolveProfileAttr('ocean')).toBe('ocean');
+    expect(resolveProfileAttr('glacier')).toBe('glacier');
+    expect(resolveProfileAttr('sandstone')).toBe('sandstone');
   });
 });
 // ============================================================

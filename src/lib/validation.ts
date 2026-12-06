@@ -7,8 +7,10 @@
 // ============================================================
 import {
   COLUMN_COLORS,
+  CUSTOM_THEME_COLOR_KEYS,
   PRIORITIES,
   type ColumnColorValue,
+  type CustomThemeColors,
   type Priority,
   type TaskInput,
 } from '../types';
@@ -284,6 +286,100 @@ export function normalizeTags(tags: unknown[]): string[] {
     result.push(tag);
   }
   return result;
+}
+
+// ------------------------------------------------------------
+// Пользовательские темы оформления
+// ------------------------------------------------------------
+
+/** Максимальная длина имени пользовательской темы. */
+export const MAX_CUSTOM_THEME_NAME_LENGTH = 40;
+/** Максимальная длина id пользовательской темы (как у столбцов). */
+export const MAX_CUSTOM_THEME_ID_LENGTH = 64;
+
+/**
+ * Проверяет имя пользовательской темы (для инлайн-ошибки формы):
+ * непустое после обрезки и не длиннее лимита.
+ * @param name сырое имя
+ * @returns сообщение об ошибке либо null
+ */
+export function validateCustomThemeName(name: string): string | null {
+  const trimmed = name.trim();
+  if (trimmed.length === 0) {
+    return 'Укажите название темы';
+  }
+  if (trimmed.length > MAX_CUSTOM_THEME_NAME_LENGTH) {
+    return `Название: не больше ${MAX_CUSTOM_THEME_NAME_LENGTH} символов`;
+  }
+  return null;
+}
+
+/**
+ * Проверяет, что имя темы уникально без учёта регистра (сравнение
+ * со всеми темами, кроме исключаемой — редактируемой).
+ * @param name проверяемое имя (уже обрезанное)
+ * @param themes сохранённые темы
+ * @param excludeId id редактируемой темы (не участвует в сравнении)
+ * @returns true, если дубликата нет
+ */
+export function isCustomThemeNameUnique(
+  name: string,
+  themes: ReadonlyArray<{ id: string; name: string }>,
+  excludeId?: string,
+): boolean {
+  const key = name.trim().toLowerCase();
+  return !themes.some(
+    (theme) => theme.id !== excludeId && theme.name.trim().toLowerCase() === key,
+  );
+}
+
+/**
+ * Строгая проверка входа пользовательской темы на границе API
+ * (server-side: репозитории и localStorage-адаптер). Все шесть
+ * цветов обязаны быть валидными hex — нормализуются в канонический
+ * `#rrggbb`; имя — непустая строка до 40 символов; необязательный
+ * id — непустая строка до 64 символов.
+ * @param value сырое значение (input.save)
+ * @returns нормализованные данные { id?, name, colors }
+ */
+export function assertCustomThemeInput(value: unknown): {
+  id?: string;
+  name: string;
+  colors: CustomThemeColors;
+} {
+  if (!isRecord(value)) {
+    throw new Error('Некорректные данные темы');
+  }
+  const name = typeof value.name === 'string' ? value.name.trim() : '';
+  const nameError = validateCustomThemeName(name);
+  if (nameError !== null) {
+    throw new Error(nameError);
+  }
+
+  let id: string | undefined;
+  if (value.id !== undefined && value.id !== null) {
+    if (
+      typeof value.id !== 'string' ||
+      value.id.length === 0 ||
+      value.id.length > MAX_CUSTOM_THEME_ID_LENGTH
+    ) {
+      throw new Error('Некорректный id темы');
+    }
+    id = value.id;
+  }
+
+  if (!isRecord(value.colors)) {
+    throw new Error('Некорректные цвета темы');
+  }
+  const colors = {} as CustomThemeColors;
+  for (const key of CUSTOM_THEME_COLOR_KEYS) {
+    const hex = normalizeHexColor(value.colors[key]);
+    if (hex === null) {
+      throw new Error('Некорректный цвет темы');
+    }
+    colors[key] = hex;
+  }
+  return id === undefined ? { name, colors } : { id, name, colors };
 }
 // ============================================================
 // [END: Чистая валидация задач]

@@ -6,6 +6,7 @@
 // мутации чужих задач невозможны, демо-сид генерируется на владельца.
 // ============================================================
 import { describe, expect, it } from 'vitest';
+import type { CustomThemeColors } from '../../src/types';
 import { LocalStorageApi, type StorageLike } from '../../src/lib/localStorageApi';
 import type { BoardColumn, Task, TaskInput } from '../../src/types';
 
@@ -1007,6 +1008,145 @@ describe('LocalStorageApi — цвета тегов (tags)', () => {
     );
     const api = new LocalStorageApi(storage);
     expect(await api.tags.colors('local')).toEqual({ ок: '#abcdef', тоже: '#34a853' });
+  });
+});
+
+describe('LocalStorageApi — пользовательские темы', () => {
+  const COLORS: CustomThemeColors = {
+    appBg: '#f1f5f9',
+    columns: '#f8fafc',
+    cards: '#ffffff',
+    font: '#0f172a',
+    modals: '#ffffff',
+    lists: '#ffffff',
+  };
+
+  it('пустое хранилище — пустой список тем', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    expect(await api.customThemes.list()).toEqual([]);
+  });
+
+  it('save создаёт тему с id и возвращает список новыми сверху', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    const first = await api.customThemes.save({ name: 'Первая', colors: COLORS });
+    await api.customThemes.save({ name: 'Вторая', colors: COLORS });
+
+    expect(first.id).toBeTruthy();
+    expect(first.name).toBe('Первая');
+    const list = await api.customThemes.list();
+    expect(list.map((theme) => theme.name)).toEqual(['Вторая', 'Первая']);
+    // цвета нормализованы (канонический hex)
+    expect(list[1].colors).toEqual(COLORS);
+  });
+
+  it('save с id обновляет существующую тему (createdAt сохраняется)', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    const created = await api.customThemes.save({ name: 'Тема', colors: COLORS });
+
+    const updated = await api.customThemes.save({
+      id: created.id,
+      name: 'Обновлённая',
+      colors: { ...COLORS, appBg: '#f2f1ef' },
+    });
+    expect(updated.id).toBe(created.id);
+    expect(updated.name).toBe('Обновлённая');
+    expect(updated.createdAt).toBe(created.createdAt);
+    expect((await api.customThemes.list()).map((theme) => theme.name)).toEqual(['Обновлённая']);
+  });
+
+  it('save с несуществующим id — ошибка', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await expect(
+      api.customThemes.save({ id: 'нет-такой', name: 'Тема', colors: COLORS }),
+    ).rejects.toThrow('Тема не найдена');
+  });
+
+  it('save нормализует hex и обрезает имя (зеркало main-процесса)', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    const saved = await api.customThemes.save({
+      name: '  Тема  ',
+      colors: { ...COLORS, font: '#0F172A' },
+    });
+    expect(saved.name).toBe('Тема');
+    expect(saved.colors.font).toBe('#0f172a');
+  });
+
+  it('save отклоняет мусорные цвета и имя', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await expect(api.customThemes.save({ name: '', colors: COLORS })).rejects.toThrow();
+    await expect(
+      api.customThemes.save({ name: 'T', colors: { ...COLORS, cards: 'белый' as never } }),
+    ).rejects.toThrow();
+    expect(await api.customThemes.list()).toEqual([]);
+  });
+
+  it('remove удаляет тему и возвращает оставшийся список', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    const a = await api.customThemes.save({ name: 'A', colors: COLORS });
+    const b = await api.customThemes.save({ name: 'B', colors: COLORS });
+
+    const list = await api.customThemes.remove(a.id);
+    expect(list.map((theme) => theme.id)).toEqual([b.id]);
+    expect((await api.customThemes.list()).map((theme) => theme.id)).toEqual([b.id]);
+  });
+
+  it('remove отклоняет мусорный id', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await expect(api.customThemes.remove('')).rejects.toThrow('Некорректный id темы');
+    await expect(api.customThemes.remove('x'.repeat(65))).rejects.toThrow();
+  });
+
+  it('удаление активной темы сбрасывает activeCustomThemeId в null', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    const theme = await api.customThemes.save({ name: 'Активная', colors: COLORS });
+
+    await api.settings.set({ activeCustomThemeId: theme.id });
+    expect((await api.settings.getAll()).activeCustomThemeId).toBe(theme.id);
+
+    await api.customThemes.remove(theme.id);
+    expect((await api.settings.getAll()).activeCustomThemeId).toBeNull();
+  });
+
+  it('settings.set принимает активную тему только из существующих', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    await expect(api.settings.set({ activeCustomThemeId: 'призрак' })).rejects.toThrow(
+      'Тема не найдена',
+    );
+    expect((await api.settings.getAll()).activeCustomThemeId).toBeNull();
+
+    const theme = await api.customThemes.save({ name: 'Тема', colors: COLORS });
+    const saved = await api.settings.set({ activeCustomThemeId: theme.id });
+    expect(saved.activeCustomThemeId).toBe(theme.id);
+
+    // сброс в null
+    expect((await api.settings.set({ activeCustomThemeId: null })).activeCustomThemeId).toBeNull();
+  });
+
+  it('санитизация: id несуществующей темы в настройках читается как null', async () => {
+    const storage = new MemoryStorage();
+    storage.setItem(
+      'tm:settings',
+      JSON.stringify({ theme: 'dark', activeCustomThemeId: 'призрак' }),
+    );
+    const api = new LocalStorageApi(storage);
+    expect((await api.settings.getAll()).activeCustomThemeId).toBeNull();
+    expect((await api.settings.getAll()).theme).toBe('dark');
+  });
+
+  it('повреждённое хранилище тем тихо санитизируется', async () => {
+    const storage = new MemoryStorage();
+    storage.setItem(
+      'tm:custom-themes',
+      JSON.stringify([
+        { id: 'ок', name: 'Ок', colors: COLORS, createdAt: '2026-01-01T00:00:00.000Z' },
+        { id: 'битый', name: 'Битый', colors: { ...COLORS, font: '#GGG' } },
+        'не-объект',
+        { id: '', name: 'Пустой id', colors: COLORS },
+      ]),
+    );
+    const api = new LocalStorageApi(storage);
+    const list = await api.customThemes.list();
+    expect(list.map((theme) => theme.id)).toEqual(['ок']);
   });
 });
 // ============================================================

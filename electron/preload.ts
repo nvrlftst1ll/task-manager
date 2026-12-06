@@ -9,6 +9,8 @@ import type {
   BoardColumn,
   ColumnColorValue,
   ColumnInput,
+  CustomTheme,
+  CustomThemeInput,
   MenuAction,
   Settings,
   TagColorValue,
@@ -102,6 +104,15 @@ const api = {
   settings: {
     getAll: (): Promise<Settings> => ipcRenderer.invoke('settings:get-all'),
     set: (patch: Partial<Settings>): Promise<Settings> => ipcRenderer.invoke('settings:set', patch),
+  },
+
+  // пользовательские темы оформления (конструктор в настройках):
+  // save создаёт тему (id генерирует main) либо обновляет по input.id
+  customThemes: {
+    list: (): Promise<CustomTheme[]> => ipcRenderer.invoke('custom-themes:list'),
+    save: (input: CustomThemeInput): Promise<CustomTheme> =>
+      ipcRenderer.invoke('custom-themes:save', input),
+    remove: (id: string): Promise<CustomTheme[]> => ipcRenderer.invoke('custom-themes:remove', id),
   },
 
   window: {

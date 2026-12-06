@@ -20,6 +20,7 @@ import { useColumnsStore } from './store/columnsStore';
 import { useSettingsStore } from './store/settingsStore';
 import { useSessionStore } from './store/sessionStore';
 import { useTagsStore } from './store/tagsStore';
+import { useCustomThemesStore } from './store/customThemesStore';
 import { useUiStore } from './store/uiStore';
 import { useTheme } from './hooks/useTheme';
 import { useHotkeys } from './hooks/useHotkeys';
@@ -41,6 +42,7 @@ export default function App() {
   const loadTasks = useTasksStore((s) => s.load);
   const loadColumns = useColumnsStore((s) => s.load);
   const loadSettings = useSettingsStore((s) => s.load);
+  const loadCustomThemes = useCustomThemesStore((s) => s.load);
   const loadTagColors = useTagsStore((s) => s.load);
   const settingsOpen = useUiStore((s) => s.settingsOpen);
 
@@ -59,14 +61,17 @@ export default function App() {
     hasProfile: profile !== null,
   });
 
-  // Порядок загрузки: настройки → столбцы. Столбцы раньше задач,
-  // чтобы к моменту рендера доски фильтры и селекты форм уже знали
-  // актуальный список столбцов. Задачи грузит эффект профиля ниже:
-  // без профиля нет и владельца
+  // Порядок загрузки: настройки и темы (параллельно), затем столбцы.
+  // Темы нужны одновременно с настройками: useTheme применяет
+  // активную пользовательскую тему, когда оба стора готовы.
+  // Столбцы раньше задач, чтобы к моменту рендера доски фильтры и
+  // селекты форм уже знали актуальный список столбцов. Задачи
+  // грузит эффект профиля ниже: без профиля нет и владельца
   useEffect(() => {
     void loadSettings();
+    void loadCustomThemes();
     void loadColumns();
-  }, [loadSettings, loadColumns]);
+  }, [loadSettings, loadCustomThemes, loadColumns]);
 
   // Активация профиля: сид (браузер), владелец для наблюдателя
   // уведомлений, загрузка задач/архива и цветов тегов владельца

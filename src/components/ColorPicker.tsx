@@ -17,12 +17,12 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import {
-  NAMED_COLOR_HEX,
   clampChannel,
   colorToHex,
   formatRgb,
   hexToRgb,
   hsvToRgb,
+  isCustomColor,
   parseColorText,
   rgbToHex,
   rgbToHsv,
@@ -305,12 +305,22 @@ export function ColorPicker({ value, presets, onChange, onDone }: ColorPickerPro
     onDone();
   };
 
+  /**
+   * Подпись пресета: именованный пресет — ключ словаря color.*,
+   * hex-пресет (подсказки редактора тем) — сам hex в верхнем
+   * регистре. Свотч стилизуется --cp-color через colorToHex —
+   * он понимает и пресеты, и hex.
+   */
+  const presetLabel = (preset: string): string =>
+    isCustomColor(preset) ? preset.toUpperCase() : t(`color.${preset as TagColor}`);
+
   const valueIsCustom = value.startsWith('#');
 
   return (
     <div className="cp">
       {/* Пресеты над областью выбора + индикатор «Свой цвет»:
-          клик по пресету применяется сразу и закрывает пикер */}
+          клик по пресету (именованный или hex-подсказка редактора
+          тем) применяется сразу и закрывает пикер */}
       <div className="cp__presets" role="group" aria-label={t('tags.pickColor')}>
         {presets.map((preset) => (
           <button
@@ -318,9 +328,9 @@ export function ColorPicker({ value, presets, onChange, onDone }: ColorPickerPro
             type="button"
             className={`cp-preset${preset === value ? ' cp-preset--active' : ''}`}
             aria-pressed={preset === value}
-            aria-label={t(`color.${preset as TagColor}`)}
-            title={t(`color.${preset as TagColor}`)}
-            style={{ '--cp-color': NAMED_COLOR_HEX[preset as TagColor] } as CSSProperties}
+            aria-label={presetLabel(preset)}
+            title={presetLabel(preset)}
+            style={{ '--cp-color': colorToHex(preset) } as CSSProperties}
             onClick={() => {
               onChange(preset);
               onDone();

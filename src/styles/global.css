@@ -3,10 +3,18 @@
    Темы на CSS-переменных: [data-theme="light"] (по умолчанию
    на :root) и [data-theme="dark"] на <html>. Поверх базовой темы
    может включаться цветовой профиль — [data-profile="graphite"|
-   "forest"|"ocean"] (готовые палитры; профиль ocean по явному
-   запросу пользователя содержит синий — исключение из базовой
-   палитры, описанной ниже). Акценты базовой темы —
-   изумрудный/янтарный/грифельный, без синего и индиго.
+   "forest"|"ocean"|"glacier"|"sandstone"] (готовые палитры;
+   профиль ocean по явному запросу пользователя содержит синий,
+   glacier — синий акцент из Jira-референса: исключения из базовой
+   палитры, описанной ниже). Пользовательские темы применяются
+   инлайн-переменными на <html> при data-profile="custom"
+   (см. customThemeCssVars в src/lib/theme.ts). Акценты базовой
+   темы — изумрудный/янтарный/грифельный, без синего и индиго.
+   Для текста на акцентных заливках (FAB, primary-кнопки, тост
+   успеха, бейдж архива) каждая тема/профиль/кастомная тема
+   определяет --accent-contrast, согласованную с яркостью акцента
+   (светлый акцент → тёмный текст) — точечные оверрайды сняты
+   в v1.13.0 после VLM-дефекта «белый текст на светлом акценте».
    ============================================================ */
 
 /* ---------- Переменные тем ---------- */
@@ -22,6 +30,9 @@
   --accent: #059669;
   --accent-strong: #047857;
   --accent-soft: #d1fae5;
+  /* Текст на акцентных заливках (FAB, primary-кнопки, тосты
+     успеха, бейдж архива): тёмный акцент светлой темы → белый */
+  --accent-contrast: #ffffff;
   --warn: #d97706;
   --warn-soft: #fef3c7;
   --danger: #dc2626;
@@ -33,6 +44,14 @@
   --radius-sm: 8px;
   --titlebar-bg: #ffffff;
   --overlay: rgba(15, 23, 42, 0.45);
+  /* Поверхности для кастомных тем: столбцы/модалки/списки
+     наследуют panel-alt/panel базовой темы (var-цепочки
+     разрешаются в момент вычисления на элементе, поэтому
+     переопределение --panel-alt профилем автоматически
+     течёт и сюда); пользовательская тема задаёт их инлайн */
+  --column-bg: var(--panel-alt);
+  --modal-bg: var(--panel);
+  --list-bg: var(--panel);
   /* Палитра столбцов доски (emerald/amber переиспользуют акценты) */
   --col-emerald: var(--accent);
   --col-amber: var(--warn);
@@ -149,6 +168,9 @@
   --accent: #10b981;
   --accent-strong: #34d399;
   --accent-soft: #064e3b;
+  /* Акцент светлый — текст на нём тёмно-зелёный (как раньше
+     держали точечные оверрайды .btn--primary/.fab) */
+  --accent-contrast: #052e21;
   --warn: #f59e0b;
   --warn-soft: #451a03;
   --danger: #f87171;
@@ -221,6 +243,7 @@
   --accent: var(--g-ink); /* монохром: акцент = цвет чернил */
   --accent-strong: #2e3239;
   --accent-soft: color-mix(in srgb, var(--g-muted) 22%, transparent);
+  --accent-contrast: #ffffff; /* тёмный монохромный акцент */
   --titlebar-bg: color-mix(in srgb, #ffffff 60%, var(--g-bg));
   --overlay: rgba(57, 62, 70, 0.45);
 }
@@ -244,6 +267,7 @@
   --accent: var(--f-cream);
   --accent-strong: color-mix(in srgb, var(--f-cream) 82%, #fff);
   --accent-soft: color-mix(in srgb, var(--f-cream) 18%, transparent);
+  --accent-contrast: #181c14; /* светлый кремовый акцент → тёмный оливковый */
   --titlebar-bg: color-mix(in srgb, var(--f-surface) 70%, var(--f-bg));
   --overlay: rgba(10, 12, 8, 0.55);
 }
@@ -268,8 +292,70 @@
   --accent: var(--o-light);
   --accent-strong: color-mix(in srgb, var(--o-light) 84%, #fff);
   --accent-soft: color-mix(in srgb, var(--o-light) 18%, transparent);
+  --accent-contrast: #27374d; /* светлый акцент → тёмно-синий */
   --titlebar-bg: color-mix(in srgb, var(--o-surface) 70%, var(--o-bg));
   --overlay: rgba(15, 23, 42, 0.55);
+}
+
+/* Ледник — светлый Jira-подобный интерфейс по скриншоту-референсу
+   пользователя (запрос: «добавь ещё 2 темы, прикрепил скриншоты
+   референсов»): белый + холодно-серо-белый фон #f2f2f0, плоские
+   волосяные границы, синий акцент #0c66e4 (Atlassian-синий из
+   референса — второе явное исключение из базовой палитры, как
+   ocean). Радиусы ужаты (12→8, 10→8, 16→10) — плоская утилитарная
+   подача референса; тени практически убраны. */
+[data-profile='glacier'] {
+  --gla-bg: #f2f2f0;
+  --gla-panel: #ffffff;
+  --gla-muted: #6b6e76;
+  --gla-ink: #1d2125;
+  --gla-blue: #0c66e4;
+  --bg: var(--gla-bg);
+  --bg-deep: #e8e8e6;
+  --panel: var(--gla-panel);
+  --panel-alt: #f5f5f4;
+  --border: #e5e5e2;
+  --border-strong: #d3d3d0;
+  --text: var(--gla-ink);
+  --text-muted: var(--gla-muted);
+  --accent: var(--gla-blue);
+  --accent-strong: #0055cc;
+  --accent-soft: #e9f2ff;
+  --accent-contrast: #ffffff; /* насыщенный синий акцент → белый */
+  --titlebar-bg: #ffffff;
+  --overlay: rgba(9, 30, 66, 0.45);
+  --shadow: 0 1px 2px rgba(9, 30, 66, 0.08);
+  --shadow-lg: 0 8px 24px rgba(9, 30, 66, 0.16);
+  --radius: 8px;
+  --radius-sm: 6px;
+  --radius-lg: 8px;
+  --radius-2xl: 10px;
+}
+
+/* Песчаник — светлый тёплый Linear/Height-подобный интерфейс по
+   второму скриншоту-референсу: кремово-серый фон #f2f1ef, почти
+   белые столбцы #fafaf9, белый карточки с волосяными границами
+   #e6e4e1, почти чёрный монохромный акцент #1c1917 (тёмная кнопка
+   «Add work item» референса — как у «Графита», акцент = чернила). */
+[data-profile='sandstone'] {
+  --snd-bg: #f2f1ef;
+  --snd-column: #fafaf9;
+  --snd-muted: #78716c;
+  --snd-ink: #1c1917;
+  --bg: var(--snd-bg);
+  --bg-deep: #e9e8e5;
+  --panel: #ffffff;
+  --panel-alt: var(--snd-column);
+  --border: #e6e4e1;
+  --border-strong: #d0cecb;
+  --text: var(--snd-ink);
+  --text-muted: var(--snd-muted);
+  --accent: var(--snd-ink);
+  --accent-strong: #292524;
+  --accent-soft: #e7e5e4;
+  --accent-contrast: #ffffff; /* почти чёрный акцент → белый */
+  --titlebar-bg: #fbfaf9;
+  --overlay: rgba(28, 25, 23, 0.45);
 }
 
 /* ---------- База ---------- */
@@ -727,27 +813,12 @@ kbd {
   padding: 0 var(--space-2);
   border-radius: 999px;
   background: var(--accent);
-  color: #fff;
+  /* Текст бейджа — контрастная переменная: у каждой темы/профиля/
+     кастомной темы она согласована со своим акцентом (раньше
+     держали три точечных оверрайда для dark/forest/ocean) */
+  color: var(--accent-contrast, #fff);
   font-size: var(--text-xs);
   font-weight: 700;
-}
-
-[data-theme='dark'] .toolbar__archive-badge {
-  color: #052e21;
-}
-
-/* Профили forest/ocean: акцент — светлый, поэтому текст бейджа
-   подбирается из палитры профиля (тёмно-зелёный #052e21 из тёмной
-   темы спорит с оливковым/синим фоном акцента). Правила обязаны
-   идти ПОСЛЕ [data-theme='dark']-правила — специфичность одинаковая,
-   побеждает порядок в файле. Графиту подходит белый (#fff) поверх
-   тёмного акцента из базового правила. */
-[data-profile='forest'] .toolbar__archive-badge {
-  color: #181c14; /* тёмный оливковый из палитры forest */
-}
-
-[data-profile='ocean'] .toolbar__archive-badge {
-  color: #27374d; /* тёмно-синий из палитры ocean */
 }
 
 /* ---------- Списки-селекты в стиле shadcn/ui ---------- */
@@ -853,7 +924,7 @@ kbd {
   flex-direction: column;
   overflow: hidden;
   padding: var(--space-3);
-  background: var(--panel);
+  background: var(--list-bg);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
@@ -1032,7 +1103,7 @@ kbd {
   min-height: 160px;
   border-radius: var(--radius);
   border: 1px solid var(--border);
-  background: var(--panel-alt);
+  background: var(--column-bg);
   transition:
     border-color 0.15s,
     box-shadow 0.15s,
@@ -1530,28 +1601,15 @@ kbd {
 .btn--primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  /* Текст согласован с акцентом каждой темы/профиля через
+     --accent-contrast (раньше — три точечных оверрайда) */
+  color: var(--accent-contrast, #fff);
 }
 
 .btn--primary:hover:not(:disabled) {
   background: var(--accent-strong);
   border-color: var(--accent-strong);
   box-shadow: var(--shadow-focus);
-}
-
-[data-theme='dark'] .btn--primary {
-  color: #052e21;
-}
-
-/* Профили forest/ocean: светлый акцент — текст кнопки берём тёмный
-   из палитры профиля вместо тёмно-зелёного #052e21 тёмной темы
-   (зелёный тон на оливковом/синем фоне акцента выбивается). */
-[data-profile='forest'] .btn--primary {
-  color: #181c14; /* тёмный оливковый из палитры forest */
-}
-
-[data-profile='ocean'] .btn--primary {
-  color: #27374d; /* тёмно-синий из палитры ocean */
 }
 
 .btn--danger {
@@ -1648,7 +1706,7 @@ kbd {
   max-height: calc(100vh - 48px);
   display: flex;
   flex-direction: column;
-  background: var(--panel);
+  background: var(--modal-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-2xl);
   box-shadow: var(--shadow-lg);
@@ -2912,6 +2970,154 @@ button.tag-chip:hover {
   background: var(--text-muted);
 }
 
+/* ---------- Свои темы: список в настройках ---------- */
+/* Пустое состояние секции (пока нет ни одной своей темы) */
+.ct-empty {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+/* Вертикальный список тем: строка «6 свотчей + имя + правка/удаление».
+   Максимум 5 строк со скроллом — длинные списки не растягивают окно */
+.ct-list {
+  margin: 0 0 var(--space-5);
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-height: 220px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.ct-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-alt);
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+
+.ct-item--active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* Кликабельная часть строки: применяет тему (radio-семантика) */
+.ct-item__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  padding: var(--space-2) 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--text-base);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ct-item__swatches {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+/* Шесть мини-свотчей темы: фон → столбцы → карточки → шрифт →
+   модалки → списки (порядок CUSTOM_THEME_COLOR_KEYS) */
+.ct-item__dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.35);
+}
+
+.ct-item__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- Редактор своей темы ---------- */
+/* Ряды цветов: клик по ряду разворачивает пикер инлайн */
+.ct-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.ct-slot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.ct-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-alt);
+  color: var(--text);
+  font-size: var(--text-base);
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+
+.ct-row:hover {
+  border-color: var(--border-strong);
+}
+
+.ct-row--open {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.ct-row__dot {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.35);
+}
+
+.ct-row__label {
+  flex: 1;
+  text-align: left;
+  font-weight: 500;
+}
+
+.ct-row__hex {
+  flex: none;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  font-family: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Consolas, monospace;
+}
+
+.ct-row__picker {
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
 .onboarding__hotkeys {
   margin: 0;
   padding: 0;
@@ -3129,6 +3335,9 @@ button.tag-chip:hover {
 
 .toast--success {
   background: var(--accent-strong);
+  /* У леса/океана/кастомных тем акцент светлый — белый текст
+     был бы нечитаем (дефект VLM-ревью кастомной темы) */
+  color: var(--accent-contrast, #fff);
 }
 
 .toast--error {
@@ -3167,7 +3376,10 @@ button.tag-chip:hover {
   padding: 0 var(--space-7) 0 var(--space-6);
   border: none;
   border-radius: 999px;
-  color: #fff;
+  /* Фон — accent-strong, текст — контрастная переменная: в базовой
+     тёмной и в кастомных темах со светлым акцентом фиксированный
+     #fff делал надпись невидимой (дефект VLM-ревью v1.13.0) */
+  color: var(--accent-contrast, #fff);
   background: var(--accent-strong);
   box-shadow: var(--shadow-lg);
   cursor: pointer;

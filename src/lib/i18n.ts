@@ -100,6 +100,8 @@ const ru = {
   'profile.graphite': 'Графит',
   'profile.forest': 'Лес',
   'profile.ocean': 'Океан',
+  'profile.glacier': 'Ледник',
+  'profile.sandstone': 'Песчаник',
 
   // Приоритеты
   'priority.low': 'Низкий',
@@ -290,6 +292,31 @@ const ru = {
   'settings.export': 'Экспортировать задачи в JSON',
   'settings.dangerZone': 'Опасная зона',
   'settings.deleteAll': 'Удалить все задачи',
+
+  // Свои темы оформления (конструктор в настройках)
+  'settings.customThemes': 'Свои темы',
+  'settings.customThemesHint':
+    'Тема задаёт цвета фона приложения, столбцов задач, карточек, шрифта, модальных окон и списков. Клик по теме применяет её, карандаш открывает редактор.',
+  'settings.createTheme': 'Создать тему',
+  'settings.customThemeEmpty': 'Пока нет своих тем — создайте первую',
+  'themeEditor.newTitle': 'Новая тема',
+  'themeEditor.editTitle': 'Редактирование темы',
+  'themeEditor.name': 'Название',
+  'themeEditor.namePlaceholder': 'Например, «Рабочая»',
+  'themeEditor.colors': 'Цвета',
+  'themeEditor.color.appBg': 'Фон приложения',
+  'themeEditor.color.columns': 'Столбцы задач',
+  'themeEditor.color.cards': 'Карточки',
+  'themeEditor.color.font': 'Шрифт',
+  'themeEditor.color.modals': 'Модальные окна',
+  'themeEditor.color.lists': 'Списки',
+  'themeEditor.previewHint':
+    'Изменения сразу видны на доске — «Сохранить» оставляет тему, «Отмена» возвращает прежние цвета.',
+  'themeEditor.duplicate': 'Тема «{name}» уже существует',
+  'themeEditor.saveFailed': 'Не удалось сохранить тему',
+  'themeEditor.deleteTitle': 'Удалить тему?',
+  'themeEditor.deleteText':
+    'Тема «{name}» будет удалена безвозвратно. Доска вернётся к выбранному цветовому профилю.',
   'settings.deleteAllTitle': 'Удалить все задачи?',
   'settings.deleteAllText':
     'Все задачи профиля, включая архив, будут удалены безвозвратно. Столбцы доски и настройки останутся.',
@@ -323,6 +350,10 @@ const ru = {
   'toast.welcome': 'Добро пожаловать в Task Manager',
   'toast.exportDone': 'Экспорт готов: {file}',
   'toast.exportFailed': 'Не удалось выполнить экспорт',
+  'toast.customThemeSaved': 'Тема «{name}» сохранена и применена',
+  'toast.customThemeDeleted': 'Тема удалена',
+  'toast.customThemeDeleteFailed': 'Не удалось удалить тему',
+  'toast.customThemesLoadFailed': 'Не удалось загрузить свои темы',
   'toast.deleteAllDone': 'Удалено задач: {count}',
   'toast.deleteAllFailed': 'Не удалось удалить задачи',
 };
@@ -414,6 +445,8 @@ const en: Record<TranslationKey, string> = {
   'profile.graphite': 'Graphite',
   'profile.forest': 'Forest',
   'profile.ocean': 'Ocean',
+  'profile.glacier': 'Glacier',
+  'profile.sandstone': 'Sandstone',
 
   // Priorities
   'priority.low': 'Low',
@@ -603,6 +636,31 @@ const en: Record<TranslationKey, string> = {
   'settings.export': 'Export tasks to JSON',
   'settings.dangerZone': 'Danger zone',
   'settings.deleteAll': 'Delete all tasks',
+
+  // Custom themes (settings editor)
+  'settings.customThemes': 'Custom themes',
+  'settings.customThemesHint':
+    'A theme sets colors for the app background, task columns, cards, font, modal windows and lists. Click a theme to apply it; the pencil opens the editor.',
+  'settings.createTheme': 'Create theme',
+  'settings.customThemeEmpty': 'No custom themes yet — create the first one',
+  'themeEditor.newTitle': 'New theme',
+  'themeEditor.editTitle': 'Edit theme',
+  'themeEditor.name': 'Name',
+  'themeEditor.namePlaceholder': 'e.g. “Work”',
+  'themeEditor.colors': 'Colors',
+  'themeEditor.color.appBg': 'App background',
+  'themeEditor.color.columns': 'Task columns',
+  'themeEditor.color.cards': 'Cards',
+  'themeEditor.color.font': 'Font',
+  'themeEditor.color.modals': 'Modal windows',
+  'themeEditor.color.lists': 'Lists',
+  'themeEditor.previewHint':
+    'Changes show on the board instantly — Save keeps the theme, Cancel restores the previous colors.',
+  'themeEditor.duplicate': 'Theme “{name}” already exists',
+  'themeEditor.saveFailed': 'Failed to save theme',
+  'themeEditor.deleteTitle': 'Delete theme?',
+  'themeEditor.deleteText':
+    'Theme “{name}” will be deleted permanently. The board returns to the selected color profile.',
   'settings.deleteAllTitle': 'Delete all tasks?',
   'settings.deleteAllText':
     'All tasks of the profile, including the archive, will be permanently deleted. Board columns and settings will remain.',
@@ -636,6 +694,10 @@ const en: Record<TranslationKey, string> = {
   'toast.welcome': 'Welcome to Task Manager',
   'toast.exportDone': 'Export ready: {file}',
   'toast.exportFailed': 'Export failed',
+  'toast.customThemeSaved': 'Theme “{name}” saved and applied',
+  'toast.customThemeDeleted': 'Theme deleted',
+  'toast.customThemeDeleteFailed': 'Failed to delete theme',
+  'toast.customThemesLoadFailed': 'Failed to load custom themes',
   'toast.deleteAllDone': 'Tasks deleted: {count}',
   'toast.deleteAllFailed': 'Failed to delete tasks',
 };

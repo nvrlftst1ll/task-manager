@@ -303,6 +303,18 @@ export function IconSettings({ size = 16, ...rest }: IconProps) {
     </svg>
   );
 }
+
+/** Палитра — заголовок секции «Свои темы» в настройках. */
+export function IconPalette({ size = 16, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <path d="M12 2a10 10 0 0 0 0 20c1.1 0 2-.9 2-2v-.5c0-.55.45-1 1-1h1.5a4.5 4.5 0 0 0 4.5-4.5C21 7.3 16.97 2 12 2z" />
+      <circle cx="7.5" cy="11.5" r="1.5" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="7.5" r="1.5" fill="currentColor" stroke="none" />
+      <circle cx="16.5" cy="11.5" r="1.5" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
 // ============================================================
 // [END: Набор инлайн-SVG-иконок]
 // ============================================================

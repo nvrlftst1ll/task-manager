@@ -10,6 +10,7 @@
 // ============================================================
 import {
   COLOR_PROFILES,
+  CUSTOM_THEME_COLOR_KEYS,
   DEFAULT_COLUMNS,
   DEFAULT_SETTINGS,
   LANGUAGES,
@@ -18,6 +19,8 @@ import {
   type ColorProfile,
   type ColumnColorValue,
   type ColumnInput,
+  type CustomTheme,
+  type CustomThemeInput,
   type Language,
   type Settings,
   type TagColorValue,
@@ -27,9 +30,11 @@ import {
   type ThemeMode,
 } from '../types';
 import {
+  assertCustomThemeInput,
   assertOwnerId,
   assertTaskInput,
   isColumnTitleUnique,
+  MAX_CUSTOM_THEME_ID_LENGTH,
   MAX_TAG_LENGTH,
   normalizeColumnColor,
   validateColumnTitle,
@@ -51,6 +56,8 @@ const SETTINGS_KEY = 'tm:settings';
  * (именованные пресеты и кастомные `#rrggbb`).
  */
 const TAG_COLORS_KEY = 'tm:tag-colors';
+/** Пользовательские темы: массив CustomTheme (глобальны, как настройки). */
+const CUSTOM_THEMES_KEY = 'tm:custom-themes';
 /** Старый флаг сида (до профилей) — валиден только для владельца 'local'. */
 const SEED_FLAG_KEY = 'tm:seeded';
 /** Префикс флага сида конкретного владельца: tm:seeded:<ownerId>. */
@@ -218,6 +225,49 @@ export class LocalStorageApi implements TaskApi {
     this.storage.setItem(TAG_COLORS_KEY, JSON.stringify(all));
   }
 
+  /**
+   * Читает пользовательские темы. Повреждённые записи (невалидный
+   * hex, не-объект, битый JSON — «руками» в хранилище) тихо
+   * пропускаются, как rowToCustomTheme репозитория. Порядок
+   * сохраняется как записан (новые сверху).
+   */
+  private readCustomThemes(): CustomTheme[] {
+    try {
+      const raw = this.storage.getItem(CUSTOM_THEMES_KEY);
+      const parsed: unknown = raw ? JSON.parse(raw) : null;
+      if (!Array.isArray(parsed)) return [];
+      const result: CustomTheme[] = [];
+      for (const entry of parsed) {
+        if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) continue;
+        const record = entry as Record<string, unknown>;
+        if (typeof record.id !== 'string' || record.id.length === 0) continue;
+        if (typeof record.name !== 'string' || typeof record.createdAt !== 'string') continue;
+        const colorsRecord = record.colors;
+        if (typeof colorsRecord !== 'object' || colorsRecord === null) continue;
+        const colors = {} as CustomTheme['colors'];
+        let valid = true;
+        for (const key of CUSTOM_THEME_COLOR_KEYS) {
+          const hex = normalizeHexColor((colorsRecord as Record<string, unknown>)[key]);
+          if (hex === null) {
+            valid = false;
+            break;
+          }
+          colors[key] = hex;
+        }
+        if (valid) result.push({ id: record.id, name: record.name, colors, createdAt: record.createdAt });
+      }
+      return result;
+    } catch (error) {
+      console.error('[localStorage-api] не удалось прочитать темы:', error);
+      return [];
+    }
+  }
+
+  /** Записывает список пользовательских тем целиком. */
+  private writeCustomThemes(themes: CustomTheme[]): void {
+    this.storage.setItem(CUSTOM_THEMES_KEY, JSON.stringify(themes));
+  }
+
   private readSettings(): Settings {
     try {
       const raw = this.storage.getItem(SETTINGS_KEY);
@@ -234,7 +284,17 @@ export class LocalStorageApi implements TaskApi {
       ).includes(storedProfile)
         ? (storedProfile as ColorProfile)
         : DEFAULT_SETTINGS.colorProfile;
-      return { ...DEFAULT_SETTINGS, ...parsed, language, colorProfile };
+      // Санитизация активной темы: только id существующей темы,
+      // иначе null (зеркалит readActiveCustomThemeId репозитория)
+      const storedCustomThemeId =
+        typeof parsed.activeCustomThemeId === 'string' ? parsed.activeCustomThemeId : null;
+      const activeCustomThemeId =
+        storedCustomThemeId !== null &&
+        storedCustomThemeId.length > 0 &&
+        this.readCustomThemes().some((theme) => theme.id === storedCustomThemeId)
+          ? storedCustomThemeId
+          : null;
+      return { ...DEFAULT_SETTINGS, ...parsed, language, colorProfile, activeCustomThemeId };
     } catch (error) {
       console.error('[localStorage-api] не удалось прочитать настройки:', error);
       return { ...DEFAULT_SETTINGS };
@@ -675,6 +735,64 @@ export class LocalStorageApi implements TaskApi {
     },
   };
 
+  /** Пользовательские темы: глобальный список (зеркалит custom_themes в SQLite). */
+  readonly customThemes = {
+    list: async (): Promise<CustomTheme[]> =>
+      // Копия массива с копиями цветов: потребитель не мутирует адаптер
+      this.readCustomThemes().map((theme) => ({ ...theme, colors: { ...theme.colors } })),
+
+    save: async (input: CustomThemeInput): Promise<CustomTheme> => {
+      // Строгая валидация зеркалит main-процесс: имя, шесть hex, id?
+      const normalized = assertCustomThemeInput(input);
+      const themes = this.readCustomThemes();
+      if (normalized.id !== undefined) {
+        const index = themes.findIndex((theme) => theme.id === normalized.id);
+        if (index === -1) throw new Error('Тема не найдена');
+        const updated: CustomTheme = {
+          id: normalized.id,
+          name: normalized.name,
+          colors: normalized.colors,
+          createdAt: themes[index].createdAt,
+        };
+        const next = [...themes];
+        next[index] = updated;
+        this.writeCustomThemes(next);
+        return { ...updated, colors: { ...updated.colors } };
+      }
+      const created: CustomTheme = {
+        id: makeId(),
+        name: normalized.name,
+        colors: normalized.colors,
+        createdAt: new Date().toISOString(),
+      };
+      // Новые сверху — как ORDER BY created_at DESC репозитория
+      this.writeCustomThemes([created, ...themes]);
+      return { ...created, colors: { ...created.colors } };
+    },
+
+    remove: async (id: string): Promise<CustomTheme[]> => {
+      if (
+        typeof id !== 'string' ||
+        id.length === 0 ||
+        id.length > MAX_CUSTOM_THEME_ID_LENGTH
+      ) {
+        throw new Error('Некорректный id темы');
+      }
+      const themes = this.readCustomThemes();
+      // Удаление + сброс активной темы «атомарны» на уровне адаптера
+      // (зеркалит транзакцию репозитория)
+      this.writeCustomThemes(themes.filter((theme) => theme.id !== id));
+      const settings = this.readSettings();
+      if (settings.activeCustomThemeId === id) {
+        this.storage.setItem(
+          SETTINGS_KEY,
+          JSON.stringify({ ...settings, activeCustomThemeId: null }),
+        );
+      }
+      return this.customThemes.list();
+    },
+  };
+
   readonly settings = {
     getAll: async (): Promise<Settings> => this.readSettings(),
 
@@ -704,6 +822,19 @@ export class LocalStorageApi implements TaskApi {
           !THRESHOLDS.includes(Number(patch.deadlineThresholdHours))
         ) {
           throw new Error('Некорректный порог дедлайна');
+        }
+        // Активная тема: null либо id существующей темы (зеркалит
+        // проверку selectThemeExists репозитория настроек)
+        if (patch.activeCustomThemeId !== undefined) {
+          const id = patch.activeCustomThemeId;
+          if (id !== null) {
+            if (typeof id !== 'string' || id.length === 0 || id.length > MAX_CUSTOM_THEME_ID_LENGTH) {
+              throw new Error('Некорректный id активной темы');
+            }
+            if (!this.readCustomThemes().some((theme) => theme.id === id)) {
+              throw new Error('Тема не найдена');
+            }
+          }
         }
       }
       const next = { ...this.readSettings(), ...patch };

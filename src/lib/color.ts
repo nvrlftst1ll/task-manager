@@ -32,11 +32,12 @@ export function isCustomColor(value: string): boolean {
  * без решётки (`rgb`/`rrggbb`) в любом регистре. Короткая форма
  * разворачивается в полную, результат — в нижнем регистре.
  * rgb()-синтаксис и прочий мусор НЕ принимаются (для поля ввода
- * есть parseColorText).
- * @param value сырое строковое значение
+ * есть parseColorText). Параметр unknown: значения приходят с
+ * границы API (объекты из JSON) — не-строка даёт null.
+ * @param value сырое значение цвета
  * @returns канонический `#rrggbb` либо null, если разобрать нельзя
  */
-export function normalizeHexColor(value: string): HexColor | null {
+export function normalizeHexColor(value: unknown): HexColor | null {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim().toLowerCase();
   const body = trimmed.startsWith('#') ? trimmed.slice(1) : trimmed;
@@ -214,6 +215,51 @@ export function colorToHex(value: string): HexColor {
     return normalizeHexColor(value) ?? SLATE_HEX;
   }
   return NAMED_COLOR_HEX[value as TagColor] ?? SLATE_HEX;
+}
+
+/**
+ * Линейно смешивает два hex-цвета в sRGB (аналог color-mix без
+ * альфа-канала): результат — hex. Используется для вычисления
+ * производных цветов пользовательской темы (границы, вторичный
+ * текст, акцент — см. customThemeCssVars в src/lib/theme.ts).
+ * @param a первый цвет `#rrggbb`
+ * @param b второй цвет `#rrggbb`
+ * @param ratio доля b в результате (0 — чистый a, 1 — чистый b)
+ * @returns смешанный канонический `#rrggbb`
+ */
+export function mixHex(a: string, b: string, ratio: number): HexColor {
+  const rgbA = hexToRgb(a) ?? { r: 100, g: 116, b: 139 };
+  const rgbB = hexToRgb(b) ?? { r: 100, g: 116, b: 139 };
+  const t = Math.min(1, Math.max(0, ratio));
+  const mix = (x: number, y: number) => Math.round(x + (y - x) * t);
+  return rgbToHex(mix(rgbA.r, rgbB.r), mix(rgbA.g, rgbB.g), mix(rgbA.b, rgbB.b));
+}
+
+/**
+ * Относительная яркость цвета по формуле WCAG (0..1, линейные
+ * каналы sRGB). Чёрный → 0, белый → 1.
+ * @param hex цвет `#rgb`/`#rrggbb`
+ * @returns яркость 0..1 (невалидный hex — 0.5, нейтрально)
+ */
+export function relativeLuminance(hex: string): number {
+  const rgb = hexToRgb(hex);
+  if (rgb === null) return 0.5;
+  const channel = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * channel(rgb.r) + 0.7152 * channel(rgb.g) + 0.0722 * channel(rgb.b);
+}
+
+/**
+ * Признак «тёмного» цвета: относительная яркость ниже 0.5. Решает
+ * базовый режим (data-theme) пользовательской темы — от фона зависит
+ * color-scheme, тени и направление производных акцентов.
+ * @param hex цвет `#rgb`/`#rrggbb`
+ * @returns true, если цвет тёмный
+ */
+export function isDarkColor(hex: string): boolean {
+  return relativeLuminance(hex) < 0.5;
 }
 
 /**

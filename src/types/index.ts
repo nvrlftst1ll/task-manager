@@ -34,10 +34,69 @@ export type ThemeMode = 'light' | 'dark' | 'system';
  * Цветовой профиль: готовая палитра поверх базовой темы.
  * Профиль ≠ тема: 'default' следует настройке theme (light/dark/
  * system), 'graphite' закрепляет светлый режим (data-theme='light'),
- * 'forest'/'ocean' — тёмный (data-theme='dark'); переопределение
- * палитры переменных — селектором [data-profile='...'] в global.css.
+ * 'forest'/'ocean' — тёмный (data-theme='dark'); 'glacier' (Ледник —
+ * светлый Jira-подобный интерфейс по скриншоту-референсу: белый,
+ * холодно-серый фон и синий акцент) и 'sandstone' (Песчаник — светлый
+ * тёплый Linear-подобный интерфейс: кремово-серый фон, почти чёрный
+ * акцент) закрепляют светлый режим; переопределение палитры
+ * переменных — селектором [data-profile='...'] в global.css.
  */
-export type ColorProfile = 'default' | 'graphite' | 'forest' | 'ocean';
+export type ColorProfile =
+  | 'default'
+  | 'graphite'
+  | 'forest'
+  | 'ocean'
+  | 'glacier'
+  | 'sandstone';
+
+/**
+ * Цвета пользовательской темы: шесть настраиваемых поверхностей,
+ * остальные переменные (границы, вторичный текст, акцент, оверлей)
+ * вычисляются из них (см. customThemeCssVars в src/lib/theme.ts).
+ * Все значения — канонические `#rrggbb` (нормализуются при записи).
+ */
+export interface CustomThemeColors {
+  /** Фон приложения (CSS-переменная --bg). */
+  appBg: HexColor;
+  /** Столбцы задач (--column-bg). */
+  columns: HexColor;
+  /** Карточки задач (--panel). */
+  cards: HexColor;
+  /** Цвет шрифта/текста (--text). */
+  font: HexColor;
+  /** Модальные окна (--modal-bg). */
+  modals: HexColor;
+  /** Списки/дропдауны (--list-bg). */
+  lists: HexColor;
+}
+
+/** Пользовательская тема оформления (создаётся в настройках). */
+export interface CustomTheme {
+  id: string;
+  name: string;
+  colors: CustomThemeColors;
+  createdAt: string;
+}
+
+/**
+ * Данные для создания/обновления пользовательской темы: id
+ * генерирует бэкенд при создании, при обновлении передаётся явно.
+ */
+export interface CustomThemeInput {
+  id?: string;
+  name: string;
+  colors: CustomThemeColors;
+}
+
+/** Порядок ключей цвета пользовательской темы (для форм и тестов). */
+export const CUSTOM_THEME_COLOR_KEYS: readonly (keyof CustomThemeColors)[] = [
+  'appBg',
+  'columns',
+  'cards',
+  'font',
+  'modals',
+  'lists',
+] as const;
 
 /** Язык интерфейса (перевод строк словарём src/lib/i18n.ts). */
 export type Language = 'ru' | 'en';
@@ -118,11 +177,19 @@ export interface Settings {
   /**
    * Цветовой профиль: готовая палитра поверх базовой темы.
    * 'default' — прежнее поведение (следует theme), 'graphite' —
-   * светлый монохром, 'forest'/'ocean' — тёмные палитры.
+   * светлый монохром, 'forest'/'ocean' — тёмные палитры,
+   * 'glacier'/'sandstone' — светлые палитры по референсам.
    * Выбор профиля закрепляет базовый режим (data-theme), настройка
    * theme сохраняется и вернётся в силу при выборе 'default'.
    */
   colorProfile: ColorProfile;
+  /**
+   * id активной пользовательской темы либо null. Непустое значение
+   * перекрывает цветовой профиль: useTheme применяет цвета темы
+   * инлайн-переменными на <html> (data-profile='custom'), базовый
+   * режим (data-theme) вычисляется из яркости фона темы.
+   */
+  activeCustomThemeId: string | null;
   /** Язык интерфейса: словарь ru/en в src/lib/i18n.ts. */
   language: Language;
   notificationsEnabled: boolean;
@@ -204,19 +271,23 @@ export const COLOR_PROFILES: readonly ColorProfile[] = [
   'graphite',
   'forest',
   'ocean',
+  'glacier',
+  'sandstone',
 ] as const;
 
 /**
  * Базовый режим (data-theme на <html>), закрепляемый профилем:
- * graphite — светлый, forest/ocean — тёмные. Записи для 'default'
- * нет: он следует настройке theme (см. resolveThemeMode в
- * src/lib/theme.ts). Живёт в types, чтобы использовать без React
- * (репозитории, тесты, main-процесс).
+ * graphite/glacier/sandstone — светлый, forest/ocean — тёмные.
+ * Записи для 'default' нет: он следует настройке theme (см.
+ * resolveThemeMode в src/lib/theme.ts). Живёт в types, чтобы
+ * использовать без React (репозитории, тесты, main-процесс).
  */
 export const PROFILE_BASE_THEME: Record<Exclude<ColorProfile, 'default'>, 'light' | 'dark'> = {
   graphite: 'light',
   forest: 'dark',
   ocean: 'dark',
+  glacier: 'light',
+  sandstone: 'light',
 };
 
 /** Язык интерфейса по умолчанию (до загрузки настроек и для новых баз). */
@@ -230,6 +301,7 @@ export const DEADLINE_THRESHOLDS: readonly Settings['deadlineThresholdHours'][] 
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
   colorProfile: 'default',
+  activeCustomThemeId: null,
   language: DEFAULT_LANGUAGE,
   notificationsEnabled: true,
   deadlineThresholdHours: 24,
@@ -340,6 +412,22 @@ export interface TaskApi {
   settings: {
     getAll(): Promise<Settings>;
     set(patch: Partial<Settings>): Promise<Settings>;
+  };
+  customThemes: {
+    /** Все сохранённые пользовательские темы (новые сверху). */
+    list(): Promise<CustomTheme[]>;
+    /**
+     * Создаёт тему (id генерирует бэкенд) либо обновляет
+     * существующую по input.id (отсутствующий id — ошибка).
+     * Возвращает сохранённую тему с canonical-цветами.
+     */
+    save(input: CustomThemeInput): Promise<CustomTheme>;
+    /**
+     * Удаляет тему. Если удалена активная тема, бэкенд сбрасывает
+     * settings.activeCustomThemeId в null. Возвращает оставшийся
+     * список тем (для обновления стора без перечитывания).
+     */
+    remove(id: string): Promise<CustomTheme[]>;
   };
   window?: {
     minimize(): void;

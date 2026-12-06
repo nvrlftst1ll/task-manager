@@ -11,9 +11,11 @@
 import { useMemo, useState } from 'react';
 import {
   COLOR_PROFILES,
+  CUSTOM_THEME_COLOR_KEYS,
   DEADLINE_THRESHOLDS,
   LANGUAGES,
   type ColorProfile,
+  type CustomTheme,
   type Language,
   type ThemeMode,
 } from '../types';
@@ -21,7 +23,9 @@ import { useTranslation, type TranslationKey } from '../lib/i18n';
 import { useSettingsStore } from '../store/settingsStore';
 import { useSessionStore } from '../store/sessionStore';
 import { useTasksStore } from '../store/tasksStore';
+import { useCustomThemesStore } from '../store/customThemesStore';
 import { useUiStore } from '../store/uiStore';
+import { CustomThemeEditorModal } from './CustomThemeEditorModal';
 import { Modal } from './Modal';
 import { Select, type SelectOption } from './Select';
 import {
@@ -30,6 +34,8 @@ import {
   IconDatabase,
   IconDownload,
   IconMoon,
+  IconPencil,
+  IconPlus,
   IconSun,
   IconMonitor,
   IconTrash,
@@ -47,6 +53,8 @@ const PROFILE_SWATCHES: Record<Exclude<ColorProfile, 'default'>, readonly string
   graphite: ['#f7f7f7', '#eeeeee', '#393e46', '#929aab'],
   forest: ['#181c14', '#3c3d37', '#697565', '#ecdfcc'],
   ocean: ['#27374d', '#526d82', '#9db2bf', '#dde6ed'],
+  glacier: ['#f2f2f0', '#ffffff', '#0c66e4', '#6b6e76'],
+  sandstone: ['#f2f1ef', '#fafaf9', '#1c1917', '#78716c'],
 };
 
 /** Ключ перевода названия каждого профиля (словарь ru/en). */
@@ -55,6 +63,8 @@ const PROFILE_LABELS: Record<ColorProfile, TranslationKey> = {
   graphite: 'profile.graphite',
   forest: 'profile.forest',
   ocean: 'profile.ocean',
+  glacier: 'profile.glacier',
+  sandstone: 'profile.sandstone',
 };
 
 /**
@@ -114,8 +124,16 @@ export function SettingsModal() {
   const tasks = useTasksStore((s) => s.tasks);
   const archived = useTasksStore((s) => s.archived);
   const deleteAllTasks = useTasksStore((s) => s.deleteAllTasks);
+  const customThemes = useCustomThemesStore((s) => s.themes);
+  const removeCustomTheme = useCustomThemesStore((s) => s.remove);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  /** Редактор тем: null — закрыт, иначе тема (null-тема = создание). */
+  const [editorTheme, setEditorTheme] = useState<CustomTheme | null>(null);
+  const [editorOpen, setEditorOpen] = useState(false);
+  /** Тема в диалоге подтверждения удаления. */
+  const [deleteTheme, setDeleteTheme] = useState<CustomTheme | null>(null);
+  const [deletingTheme, setDeletingTheme] = useState(false);
 
   // Опции порога напоминаний: «N ч» с иконкой часов (стиль shadcn)
   const thresholdOptions = useMemo<ReadonlyArray<SelectOption>>(
@@ -179,6 +197,40 @@ export function SettingsModal() {
     swatches: profile === 'default' ? null : PROFILE_SWATCHES[profile],
   }));
 
+  /** Открывает редактор на создание новой темы. */
+  const openCreateTheme = () => {
+    setEditorTheme(null);
+    setEditorOpen(true);
+  };
+
+  /** Открывает редактор на редактирование существующей темы. */
+  const openEditTheme = (theme: CustomTheme) => {
+    setEditorTheme(theme);
+    setEditorOpen(true);
+  };
+
+  /** Подтверждённое удаление темы (+ сброс активной, если она). */
+  const confirmDeleteTheme = async () => {
+    if (deleteTheme === null) return;
+    setDeletingTheme(true);
+    try {
+      await removeCustomTheme(deleteTheme.id);
+      // Бэкенд уже сбросил активную тему в БД (транзакция remove);
+      // синхронизируем локальный стор настроек, чтобы карточки
+      // профилей корректно показали выбор
+      if (settings.activeCustomThemeId === deleteTheme.id) {
+        await update({ activeCustomThemeId: null });
+      }
+      showToast(t('toast.customThemeDeleted'));
+    } catch (error) {
+      console.error('[settings] ошибка удаления темы:', error);
+      // тост уже показан экшеном стора
+    } finally {
+      setDeletingTheme(false);
+      setDeleteTheme(null);
+    }
+  };
+
   return (
     <>
       {/* Пока открыт вложенный диалог — основной модал не закрыть
@@ -189,7 +241,7 @@ export function SettingsModal() {
         onClose={closeSettings}
         width={560}
         className="settings-modal"
-        dismissible={!confirmOpen}
+        dismissible={!confirmOpen && !editorOpen && deleteTheme === null}
       >
         <div className="settings-modal__body">
           {/* ---------- Внешний вид: тема и язык ---------- */}
@@ -221,7 +273,9 @@ export function SettingsModal() {
 
             {/* Профиль ≠ тема: готовая палитра поверх базовой темы.
                 Карточки темы остаются активными — настройка theme
-                сохраняется и вернётся в силу при выборе «Стандарт» */}
+                сохраняется и вернётся в силу при выборе «Стандарт».
+                Клик также сбрасывает активную свою тему: визуально
+                применяется выбранная готовая палитра */}
             <div className="field">
               <span className="field__label">{t('settings.colorProfile')}</span>
               <div
@@ -229,43 +283,114 @@ export function SettingsModal() {
                 role="radiogroup"
                 aria-label={t('settings.colorProfile')}
               >
-                {profileOptions.map((option) => (
-                  <button
-                    key={option.profile}
-                    type="button"
-                    role="radio"
-                    aria-checked={settings.colorProfile === option.profile}
-                    aria-label={option.label}
-                    className={`theme-card profile-card${
-                      settings.colorProfile === option.profile ? ' theme-card--active' : ''
-                    }`}
-                    onClick={() => void update({ colorProfile: option.profile })}
-                  >
-                    {/* Превью: «Стандарт» — живые цвета базовой темы
-                        (CSS-классом), профили — их фиксированные палитры */}
-                    <span
-                      className={`profile-card__swatches${
-                        option.swatches === null ? ' profile-card__swatches--theme' : ''
-                      }`}
-                      aria-hidden="true"
+                {profileOptions.map((option) => {
+                  // Карточка активна только когда своя тема НЕ выбрана
+                  const active =
+                    settings.activeCustomThemeId === null &&
+                    settings.colorProfile === option.profile;
+                  return (
+                    <button
+                      key={option.profile}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      aria-label={option.label}
+                      className={`theme-card profile-card${active ? ' theme-card--active' : ''}`}
+                      onClick={() =>
+                        void update({
+                          colorProfile: option.profile,
+                          activeCustomThemeId: null,
+                        })
+                      }
                     >
-                      {option.swatches === null
-                        ? [0, 1, 2, 3].map((index) => (
-                            <span key={index} className="profile-card__dot" />
-                          ))
-                        : option.swatches.map((color) => (
-                            <span
-                              key={color}
-                              className="profile-card__dot"
-                              style={{ background: color }}
-                            />
-                          ))}
-                    </span>
-                    <span>{option.label}</span>
-                  </button>
-                ))}
+                      {/* Превью: «Стандарт» — живые цвета базовой темы
+                          (CSS-классом), профили — их фиксированные палитры */}
+                      <span
+                        className={`profile-card__swatches${
+                          option.swatches === null ? ' profile-card__swatches--theme' : ''
+                        }`}
+                        aria-hidden="true"
+                      >
+                        {option.swatches === null
+                          ? [0, 1, 2, 3].map((index) => (
+                              <span key={index} className="profile-card__dot" />
+                            ))
+                          : option.swatches.map((color) => (
+                              <span
+                                key={color}
+                                className="profile-card__dot"
+                                style={{ background: color }}
+                              />
+                            ))}
+                      </span>
+                      <span>{option.label}</span>
+                    </button>
+                  );
+                })}
               </div>
               <p className="settings__hint">{t('settings.colorProfileHint')}</p>
+            </div>
+
+            {/* ---------- Свои темы: конструктор палитры ---------- */}
+            <div className="field">
+              <span className="field__label">{t('settings.customThemes')}</span>
+              {customThemes.length === 0 ? (
+                <p className="ct-empty">{t('settings.customThemeEmpty')}</p>
+              ) : (
+                <ul className="ct-list">
+                  {customThemes.map((theme) => {
+                    const active = settings.activeCustomThemeId === theme.id;
+                    return (
+                      <li
+                        key={theme.id}
+                        className={`ct-item${active ? ' ct-item--active' : ''}`}
+                      >
+                        <button
+                          type="button"
+                          className="ct-item__main"
+                          aria-pressed={active}
+                          title={theme.name}
+                          onClick={() => void update({ activeCustomThemeId: theme.id })}
+                        >
+                          <span className="ct-item__swatches" aria-hidden="true">
+                            {CUSTOM_THEME_COLOR_KEYS.map((key) => (
+                              <span
+                                key={key}
+                                className="ct-item__dot"
+                                style={{ background: theme.colors[key] }}
+                              />
+                            ))}
+                          </span>
+                          <span className="ct-item__name">{theme.name}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          aria-label={t('themeEditor.editTitle')}
+                          title={t('themeEditor.editTitle')}
+                          onClick={() => openEditTheme(theme)}
+                        >
+                          <IconPencil size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          aria-label={t('themeEditor.deleteTitle')}
+                          title={t('themeEditor.deleteTitle')}
+                          onClick={() => setDeleteTheme(theme)}
+                        >
+                          <IconTrash size={15} />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              <button type="button" className="btn" onClick={openCreateTheme}>
+                <IconPlus size={15} />
+                {t('settings.createTheme')}
+              </button>
+              <p className="settings__hint">{t('settings.customThemesHint')}</p>
             </div>
 
             <div className="field">
@@ -361,6 +486,42 @@ export function SettingsModal() {
         onConfirm={() => void confirmDeleteAll()}
         deleting={deleting}
       />
+
+      {/* Редактор своей темы (создание/правка, живой предпросмотр) */}
+      <CustomThemeEditorModal
+        open={editorOpen}
+        theme={editorTheme}
+        onClose={() => setEditorOpen(false)}
+      />
+
+      {/* Вложенный диалог подтверждения удаления темы */}
+      <Modal
+        open={deleteTheme !== null}
+        title={t('themeEditor.deleteTitle')}
+        onClose={() => setDeleteTheme(null)}
+        width={440}
+      >
+        {deleteTheme !== null && (
+          <div>
+            <p className="confirm__text">
+              {t('themeEditor.deleteText', { name: deleteTheme.name })}
+            </p>
+            <footer className="modal__foot">
+              <button type="button" className="btn" onClick={() => setDeleteTheme(null)}>
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                className="btn btn--danger"
+                onClick={() => void confirmDeleteTheme()}
+                disabled={deletingTheme}
+              >
+                {deletingTheme ? t('common.deleting') : t('common.delete')}
+              </button>
+            </footer>
+          </div>
+        )}
+      </Modal>
     </>
   );
 }

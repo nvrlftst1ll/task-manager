@@ -7,6 +7,7 @@
 import { app, BrowserWindow } from 'electron';
 import { closeDb, getDb, getTaskRepository, registerDatabaseIpc } from './ipc/database';
 import { createSettingsReader, registerSettingsIpc } from './ipc/settings';
+import { registerCustomThemesIpc } from './ipc/customThemes';
 import { createDeadlineWatcher, type DeadlineWatcher } from './ipc/notifications';
 import { buildAppMenu } from './ipc/menu';
 import { createMainWindow, getMainWindow, registerWindowIpc } from './ipc/windows';
@@ -73,6 +74,7 @@ function bootstrap(): void {
     onTasksCleared: () => watcher?.forgetAll(),
   });
   registerSettingsIpc({ getDb });
+  registerCustomThemesIpc({ getDb });
   // ==========================================
   // [END: ЭТАП 1.2 - БД и IPC-каналы]
   // ==========================================
