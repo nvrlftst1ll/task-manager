@@ -1,9 +1,14 @@
-# MANIFEST — Task Manager (v1.7.0)
+# MANIFEST — Task Manager (v1.14.0)
 
 > Назначение: таблица «файл / папка → назначение → этап» для проверки полноты
-> поставки за 10 секунд (методология Based v1.1.4, Этап 7). Столбец «Этап» —
+> поставки за 10 секунд (методология Based v1.1.5, Этап 7). Столбец «Этап» —
 > этап методологии, на котором артефакт появляется. Существование каждого пути
-> проверено `ls` по факту (2026-12-02).
+> проверено `ls` по факту (2026-12-02, актуализация 2026-12-08).
+
+> **Чек-лист использования скиллов (Based v1.1.5, гейт 7.5):** заполнен в
+> `handoff.md`, раздел «Использованные скиллы» — 5/5 применены
+> (`ui-design`, `security-check.md`, `perfomance-review.md`, `AppBuilder`,
+> `app-default-components`).
 
 | Файл / папка | Назначение | Этап |
 |---|---|---|
@@ -17,7 +22,10 @@
 | `.gitignore` | Исключения: node_modules, dist, dist-electron, release, .env, логи, отчёты тестов | 1 |
 | `.eslintrc.cjs` | Конфиг ESLint (ts/tsx, предупреждения = ошибки) | 1 |
 | `.prettierrc` | Конфиг Prettier | 1 |
-| `vite.config.ts` | Сборка renderer (Vite) | 1 |
+| `vite.config.ts` | Сборка renderer (Vite; define `__APP_VERSION__` из package.json) | 1 |
+| `public/theme-bootstrap.js` | Тема/шрифт до первого пейнта: слепок `tm:theme-cache` применяется до CSS-бандла (ERR-021) | 1 |
+| `src/lib/palettes.ts` | Единый источник палитр-превью (профили + подсказки редактора тем) | 1 |
+| `src/lib/appInfo.ts` | Версия/лицензия/автор из сборки + диагностика для баг-репорта | 1 |
 | `vitest.config.ts` | Unit/integration/regression-прогоны Vitest; порог покрытия 80% (ADR-005) | 1, 5 |
 | `vitest.fuzz.config.ts` | Фаззинг-прогоны (fast-check; 100/1000 итераций, seed 42/1337) | 6 |
 | `playwright.config.ts` | E2E-конфиг Playwright (Electron) | 5 |

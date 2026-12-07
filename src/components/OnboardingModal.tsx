@@ -27,7 +27,10 @@ const HOTKEYS: ReadonlyArray<[string | TranslationKey, TranslationKey]> = [
 ];
 
 export function OnboardingModal() {
-  const { settings, loaded, update } = useSettingsStore();
+  // Узкие селекторы (perfomance-review F5): модал смонтирован всегда
+  const settings = useSettingsStore((s) => s.settings);
+  const loaded = useSettingsStore((s) => s.loaded);
+  const update = useSettingsStore((s) => s.update);
   const { t } = useTranslation();
   const showToast = useUiStore((s) => s.showToast);
   // Онбординг привязан к профилю, а не к глобальным настройкам;

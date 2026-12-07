@@ -12,11 +12,13 @@ import {
   DEADLINE_THRESHOLDS,
   DEFAULT_COLUMNS,
   DEFAULT_SETTINGS,
+  FONT_FAMILIES,
   LANGUAGES,
   TAG_COLORS,
   type BoardColumn,
   type ColorProfile,
   type CustomTheme,
+  type FontFamily,
   type Language,
   type Settings,
   type TagColorValue,
@@ -270,7 +272,8 @@ export interface TaskRepository {
   get(id: string): Task | null;
   /** Создаёт задачу; владелец приходит аргументом, а не в input. */
   create(input: unknown, ownerId: string): Task;
-  update(id: string, patch: unknown): Task;
+  /** Обновляет задачу ВЛАДЕЛЬЦА (чужая — «не найдена», security-check SEC-004). */
+  update(id: string, patch: unknown, ownerId: string): Task;
   /** Удаляет задачу владельца (чужая — «не найдена»). */
   remove(id: string, ownerId: string): boolean;
   /** Убирает задачу владельца с доски в архив (любую — осознанное действие). */
@@ -357,7 +360,7 @@ export function createTaskRepository(db: Database.Database): TaskRepository {
     `UPDATE tasks
      SET title = @title, description = @description, deadline = @deadline,
          priority = @priority, tags = @tags, column_id = @column_id, updated_at = @updated_at
-     WHERE id = @id`,
+     WHERE id = @id AND owner_id = @owner_id`,
   );
   const deleteTask = db.prepare('DELETE FROM tasks WHERE id = ? AND owner_id = ?');
   const markArchived = db.prepare(
@@ -434,8 +437,11 @@ export function createTaskRepository(db: Database.Database): TaskRepository {
       return task;
     },
 
-    update(id: string, patch: unknown): Task {
-      const existing = assertRow(selectById.get(id) as TaskRow | undefined);
+    update(id: string, patch: unknown, ownerId: string): Task {
+      // Скоуп владельца (security-check SEC-004): чужая задача неотличима
+      // от несуществующей — «Задача не найдена», без раскрытия чужих данных
+      const owner = assertOwnerId(ownerId);
+      const existing = assertOwnerRow(id, owner);
       // Сливаем патч с текущими значениями и прогоняем через полную валидацию —
       // так некорректный патч не сможет «испортить» задачу частично
       const merged = {
@@ -463,6 +469,7 @@ export function createTaskRepository(db: Database.Database): TaskRepository {
         tags: JSON.stringify(updated.tags),
         column_id: updated.columnId,
         updated_at: updated.updatedAt,
+        owner_id: owner,
       });
       return updated;
     },
@@ -811,6 +818,7 @@ export interface SettingsRepository {
 const THEME_MODES: readonly ThemeMode[] = ['light', 'dark', 'system'];
 const LANGUAGE_VALUES: readonly Language[] = LANGUAGES;
 const COLOR_PROFILE_VALUES: readonly ColorProfile[] = COLOR_PROFILES;
+const FONT_FAMILY_VALUES: readonly FontFamily[] = FONT_FAMILIES;
 
 /**
  * Создаёт репозиторий настроек поверх готового соединения.
@@ -855,6 +863,9 @@ export function createSettingsRepository(db: Database.Database): SettingsReposit
       language: (LANGUAGE_VALUES as readonly string[]).includes(map.get('language') ?? '')
         ? (map.get('language') as Language)
         : DEFAULT_SETTINGS.language,
+      fontFamily: (FONT_FAMILY_VALUES as readonly string[]).includes(map.get('fontFamily') ?? '')
+        ? (map.get('fontFamily') as FontFamily)
+        : DEFAULT_SETTINGS.fontFamily,
       notificationsEnabled: map.has('notificationsEnabled')
         ? map.get('notificationsEnabled') === 'true'
         : DEFAULT_SETTINGS.notificationsEnabled,
@@ -889,6 +900,12 @@ export function createSettingsRepository(db: Database.Database): SettingsReposit
         throw new Error('Некорректный язык интерфейса');
       }
       entries.push(['language', String(p.language)]);
+    }
+    if (p.fontFamily !== undefined) {
+      if (!(FONT_FAMILY_VALUES as readonly string[]).includes(p.fontFamily as string)) {
+        throw new Error('Некорректное семейство шрифта');
+      }
+      entries.push(['fontFamily', String(p.fontFamily)]);
     }
     if (p.notificationsEnabled !== undefined) {
       if (typeof p.notificationsEnabled !== 'boolean') {

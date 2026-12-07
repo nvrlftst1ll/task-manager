@@ -55,11 +55,22 @@ describe('LocalStorageApi — задачи', () => {
     const api = new LocalStorageApi(new MemoryStorage());
     const created = await api.tasks.create(validInput, 'local');
 
-    const updated = await api.tasks.update(created.id, { columnId: 'done', priority: 'low' });
+    const updated = await api.tasks.update(created.id, { columnId: 'done', priority: 'low' }, 'local');
     expect(updated.columnId).toBe('done');
     expect(updated.priority).toBe('low');
     expect(updated.title).toBe('Подготовить демо'); // не затронуто патчем
     expect(updated.tags).toEqual(['демо']);
+  });
+
+  it('update чужой задачи (другой владелец) — «не найдена» (SEC-004)', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    const created = await api.tasks.create(validInput, 'local');
+
+    await expect(api.tasks.update(created.id, { title: 'взлом' }, 'чужой')).rejects.toThrow(
+      'Задача не найдена',
+    );
+    // задача не пострадала
+    expect((await api.tasks.list('local'))[0].title).toBe('Подготовить демо');
   });
 
   it('удаляет задачу и сообщает об отсутствии', async () => {
@@ -73,7 +84,7 @@ describe('LocalStorageApi — задачи', () => {
 
   it('обновление несуществующей задачи — ошибка', async () => {
     const api = new LocalStorageApi(new MemoryStorage());
-    await expect(api.tasks.update('нет-такого-id', { title: 'x' })).rejects.toThrow(
+    await expect(api.tasks.update('нет-такого-id', { title: 'x' }, 'local')).rejects.toThrow(
       'Задача не найдена',
     );
   });

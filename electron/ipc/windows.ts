@@ -63,14 +63,17 @@ function isHttpUrl(url: string): boolean {
 }
 
 /**
- * Проверяет, что адрес принадлежит текущему origin окна
- * (сравнение с webContents.getURL: dev — localhost:5173, prod — file://).
+ * Проверяет, что адрес — разрешённая внутренняя навигация приложения
+ * (security-check SEC-007). Сравнение origin неприменимо для file://
+ * (opaque origin «null» у любого локального файла — guard пропускал
+ * бы ЛЮБОЙ file-адрес), поэтому разрешаем только точное совпадение
+ * с текущим адресом окна.
  * @param url адрес перехода
  * @param contents webContents главного окна
  */
-function isSameOrigin(url: string, contents: WebContents): boolean {
+function isAllowedSelfNavigation(url: string, contents: WebContents): boolean {
   try {
-    return new URL(url).origin === new URL(contents.getURL()).origin;
+    return new URL(url).href === new URL(contents.getURL()).href;
   } catch {
     return false;
   }
@@ -94,8 +97,10 @@ function secureExternalLinks(contents: WebContents): void {
   });
 
   contents.on('will-navigate', (event, url) => {
-    // Внутренняя навигация приложения (dev-сервер/локальный файл) — не наша забота
-    if (isSameOrigin(url, contents)) {
+    // Внутренняя навигация приложения — только точное совпадение с
+    // текущим адресом (см. isAllowedSelfNavigation: origin-сравнение
+    // нерабочо для file://)
+    if (isAllowedSelfNavigation(url, contents)) {
       return;
     }
     event.preventDefault();
@@ -138,6 +143,25 @@ export function createMainWindow(): BrowserWindow {
 
   const devServerUrl = process.env.VITE_DEV_SERVER_URL;
   if (devServerUrl) {
+    // security-check SEC-008: dev-URL только http(s) на loopback —
+    // иначе скомпрометированное окружение подменит источник кода
+    // (и заодно молча раскроет DevTools на чужой странице)
+    const parsed = (() => {
+      try {
+        return new URL(devServerUrl);
+      } catch {
+        return null;
+      }
+    })();
+    const isLoopback =
+      parsed !== null &&
+      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '[::1]');
+    if (!isLoopback) {
+      throw new Error(
+        `[windows] VITE_DEV_SERVER_URL должен быть http(s)://localhost — получено: ${devServerUrl}`,
+      );
+    }
     void mainWindow.loadURL(devServerUrl);
     mainWindow.webContents.openDevTools({ mode: 'detach' });
   } else {

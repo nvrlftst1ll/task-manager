@@ -117,7 +117,7 @@ export const useTasksStore = create<TasksState>()((set, get) => ({
   },
 
   updateTask: async (id, patch) => {
-    const task = await getTaskApi().tasks.update(id, patch);
+    const task = await getTaskApi().tasks.update(id, patch, get().ownerId);
     set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? task : t)) }));
     return task;
   },
@@ -147,7 +147,7 @@ export const useTasksStore = create<TasksState>()((set, get) => ({
     });
 
     try {
-      const task = await getTaskApi().tasks.update(id, { columnId });
+      const task = await getTaskApi().tasks.update(id, { columnId }, get().ownerId);
       set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? task : t)) }));
     } catch (error) {
       console.error('[tasks] ошибка переноса задачи:', error);

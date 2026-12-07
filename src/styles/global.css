@@ -33,11 +33,18 @@
   /* Текст на акцентных заливках (FAB, primary-кнопки, тосты
      успеха, бейдж архива): тёмный акцент светлой темы → белый */
   --accent-contrast: #ffffff;
+  /* Текст на danger-заливках (btn--danger, close-hover): красный
+     светлой темы тёмный → белый (4.5:1) */
+  --danger-contrast: #ffffff;
   --warn: #d97706;
   --warn-soft: #fef3c7;
   --danger: #dc2626;
   --danger-strong: #b91c1c;
   --danger-soft: #fee2e2;
+  /* Насыщенный сланец для акцентных состояний (активный «Низкий»
+     сегмента приоритета): темнее muted светлой темы — виден и
+     читаем (7.5:1 на панели) */
+  --slate-strong: #475569;
   --shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
   --shadow-lg: 0 10px 30px rgba(15, 23, 42, 0.14);
   --radius: 12px;
@@ -105,6 +112,41 @@
   --text-h4: 16px;
   --text-h3: 18px;
   --text-h2: 20px;
+
+  /* Семейства шрифтов — семантические токены (ui-design: «область
+     действия шрифтов»). Компоненты читают только --font-sans /
+     --font-mono — выбор в настройках подменяет --font-sans инлайном
+     на <html> (до первого пейнта — theme-bootstrap.js), не трогая
+     компоненты. Раньше здесь было 4 разных захардкоженных стека */
+  --font-sans:
+    'Segoe UI',
+    system-ui,
+    -apple-system,
+    Roboto,
+    'Helvetica Neue',
+    Arial,
+    sans-serif;
+  --font-mono:
+    ui-monospace,
+    'Cascadia Code',
+    'SF Mono',
+    'SFMono-Regular',
+    Menlo,
+    Consolas,
+    'Source Code Pro',
+    monospace;
+
+  /* Коническое «колесо» пресета «Свой цвет»: единый токен вместо
+     трёх копий градиента ( ColorPicker / свотч формы / свотч меню) */
+  --hue-wheel: conic-gradient(
+    from 0deg,
+    #e11d48,
+    #d97706,
+    #059669,
+    #0d9488,
+    #64748b,
+    #e11d48
+  );
 
   /* Радиусы — чётная шкала 4–16px: «диковинные» 3/7/9px округлены к
      ближайшему чётному (при равном расстоянии — вниз), чтобы у
@@ -176,6 +218,13 @@
   --danger: #f87171;
   --danger-strong: #ef4444;
   --danger-soft: #450a0a;
+  /* Светлее muted тёмной темы (#94a3b8): активный «Низкий» различим
+     с неактивными кнопками, контраст 10:1 на панели */
+  --slate-strong: #cbd5e1;
+  /* Светлый красный тёмной темы требует тёмный текст: белый давал
+     2.6:1 (AA-fail, ui-design-аудит); тёмно-красные чернила — 6.7:1
+     и 4.9:1 на hover-варианте --danger-strong */
+  --danger-contrast: #2c0505;
   --shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
   --shadow-lg: 0 10px 30px rgba(0, 0, 0, 0.55);
   --titlebar-bg: #141d2e;
@@ -371,14 +420,7 @@ body,
 
 body {
   margin: 0;
-  font-family:
-    'Segoe UI',
-    system-ui,
-    -apple-system,
-    Roboto,
-    'Helvetica Neue',
-    Arial,
-    sans-serif;
+  font-family: var(--font-sans);
   font-size: var(--text-base);
   line-height: 1.5;
   color: var(--text);
@@ -398,7 +440,7 @@ kbd {
   border-bottom-width: 2px;
   border-radius: var(--radius-sm);
   background: var(--panel-alt);
-  font-family: 'Cascadia Code', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-sm);
 }
 
@@ -520,7 +562,7 @@ kbd {
 
 .titlebar__btn--close:hover:not(:disabled) {
   background: var(--danger);
-  color: #fff;
+  color: var(--danger-contrast);
 }
 
 /* Шестерёнка настроек: стоит в шапке правее чипа профиля,
@@ -575,7 +617,10 @@ kbd {
   border-color: var(--border-strong);
 }
 
-/* Аватар-кружок: цвет — из палитры столбцов (--col-*) */
+/* Аватар-кружок: тинт-пары палитры тегов (--tag-*-bg/--tag-*-fg) —
+   те же пары, что у чипов тегов: контраст инициалов гарантирован в
+   обеих темах (прежде фиксированный #fff на --col-* падал до
+   2.2:1 в тёмной теме, ui-design-аудит) */
 .titlebar__avatar {
   width: 28px;
   height: 28px;
@@ -583,7 +628,7 @@ kbd {
   display: grid;
   place-items: center;
   border-radius: 50%;
-  color: #fff;
+  color: var(--text);
   font-size: var(--text-xs);
   font-weight: 700;
   letter-spacing: 0.3px;
@@ -591,23 +636,28 @@ kbd {
 }
 
 .titlebar__avatar--emerald {
-  background: var(--col-emerald);
+  background: var(--tag-emerald-bg);
+  color: var(--tag-emerald-fg);
 }
 
 .titlebar__avatar--amber {
-  background: var(--col-amber);
+  background: var(--tag-amber-bg);
+  color: var(--tag-amber-fg);
 }
 
 .titlebar__avatar--rose {
-  background: var(--col-rose);
+  background: var(--tag-rose-bg);
+  color: var(--tag-rose-fg);
 }
 
 .titlebar__avatar--teal {
-  background: var(--col-teal);
+  background: var(--tag-teal-bg);
+  color: var(--tag-teal-fg);
 }
 
 .titlebar__avatar--slate {
-  background: var(--col-slate);
+  background: var(--tag-slate-bg);
+  color: var(--tag-slate-fg);
 }
 
 .titlebar__profile-name {
@@ -1615,7 +1665,7 @@ kbd {
 .btn--danger {
   background: var(--danger);
   border-color: var(--danger);
-  color: #fff;
+  color: var(--danger-contrast);
 }
 
 .btn--danger:hover:not(:disabled) {
@@ -1890,7 +1940,10 @@ kbd {
 }
 
 .segmented__btn--low.segmented__btn--active {
-  color: #475569;
+  /* Насыщенный сланец вместо --col-slate: в обеих темах --col-slate
+     совпадал с --text-muted — активный «Низкий» не отличался по
+     цвету от неактивных (VLM-ревью v1.14.0) */
+  color: var(--slate-strong);
 }
 .segmented__btn--medium.segmented__btn--active {
   color: var(--warn);
@@ -1990,7 +2043,7 @@ kbd {
 /* Свотч «Свой цвет» в форме создания: коническое «колесо» из
    палитры проекта; active — стандартное кольцо .swatch--active */
 .swatch--custom {
-  background: conic-gradient(from 0deg, #e11d48, #d97706, #059669, #0d9488, #64748b, #e11d48);
+  background: var(--hue-wheel);
 }
 
 /* Обёртка пикера под рядом свотчей в форме столбца */
@@ -2053,7 +2106,7 @@ kbd {
    задаёт цвет кольца active (нейтральный грифель) */
 .board-col__swatch--custom {
   --swatch: var(--col-slate);
-  background: conic-gradient(from 0deg, #e11d48, #d97706, #059669, #0d9488, #64748b, #e11d48);
+  background: var(--hue-wheel);
 }
 
 .board-col__swatch:hover {
@@ -2282,7 +2335,7 @@ button.tag-chip:hover {
 /* Индикатор «Свой цвет»: коническое «колесо» из палитры проекта;
    активен, когда текущее значение — кастомный hex */
 .cp-preset--custom {
-  background: conic-gradient(from 0deg, #e11d48, #d97706, #059669, #0d9488, #64748b, #e11d48);
+  background: var(--hue-wheel);
 }
 
 /* Область насыщенность/яркость (~192×140): фон инлайном — два
@@ -2376,7 +2429,7 @@ button.tag-chip:hover {
   place-items: center;
   padding-left: var(--space-4);
   color: var(--text-muted);
-  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-sm);
   font-weight: 700;
 }
@@ -2388,7 +2441,7 @@ button.tag-chip:hover {
   border: none;
   background: transparent;
   color: var(--text);
-  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-md);
   outline: none;
 }
@@ -2436,7 +2489,7 @@ button.tag-chip:hover {
   border: none;
   background: transparent;
   color: var(--text);
-  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-md);
   outline: none;
 }
@@ -2612,7 +2665,7 @@ button.tag-chip:hover {
   padding: 1px var(--space-3);
   border-radius: var(--radius-sm);
   background: var(--panel-alt);
-  font-family: 'Cascadia Code', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-md);
 }
 
@@ -2625,7 +2678,7 @@ button.tag-chip:hover {
   background: var(--panel-alt);
   overflow: auto;
   white-space: pre;
-  font-family: 'Cascadia Code', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-md);
   line-height: 1.5;
 }
@@ -3107,7 +3160,7 @@ button.tag-chip:hover {
   flex: none;
   font-size: var(--text-sm);
   color: var(--text-muted);
-  font-family: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
 }
 
 .ct-row__picker {
@@ -3168,6 +3221,32 @@ button.tag-chip:hover {
 /* Опасная зона: красная рамка-акцент, фон — обычная панель */
 .settings__section--danger {
   border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+}
+
+/* Блок «О приложении»: термины-значения в две колонки
+   (app-default-components: версия/лицензия/автор в настройках) */
+.settings__about {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.settings__about-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-6);
+  font-size: var(--text-base);
+}
+
+.settings__about-row dt {
+  color: var(--text-muted);
+}
+
+.settings__about-row dd {
+  margin: 0;
+  color: var(--text);
+  font-weight: 600;
 }
 
 .settings__section-title {

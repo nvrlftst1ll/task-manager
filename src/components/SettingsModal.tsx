@@ -13,12 +13,17 @@ import {
   COLOR_PROFILES,
   CUSTOM_THEME_COLOR_KEYS,
   DEADLINE_THRESHOLDS,
+  FONT_FAMILIES,
+  FONT_STACKS,
   LANGUAGES,
   type ColorProfile,
   type CustomTheme,
+  type FontFamily,
   type Language,
   type ThemeMode,
 } from '../types';
+import { APP_AUTHOR, APP_LICENSE, APP_VERSION, diagnosticsReport } from '../lib/appInfo';
+import { PROFILE_SWATCHES } from '../lib/palettes';
 import { useTranslation, type TranslationKey } from '../lib/i18n';
 import { useSettingsStore } from '../store/settingsStore';
 import { useSessionStore } from '../store/sessionStore';
@@ -31,11 +36,14 @@ import { Select, type SelectOption } from './Select';
 import {
   IconBell,
   IconClock,
+  IconCopy,
   IconDatabase,
   IconDownload,
+  IconInfo,
   IconMoon,
   IconPencil,
   IconPlus,
+  IconRotateCcw,
   IconSun,
   IconMonitor,
   IconTrash,
@@ -44,17 +52,15 @@ import {
 /** Имя файла экспорта (имена файлов не локализуются). */
 const EXPORT_FILENAME = 'task-manager-tasks.json';
 
-/**
- * Мини-превью палитр профилей для карточек настроек: те же 4 цвета,
- * что в [data-profile='...'] в global.css ('default' без записи —
- * его превью живое, из переменных базовой темы CSS-классом).
- */
-const PROFILE_SWATCHES: Record<Exclude<ColorProfile, 'default'>, readonly string[]> = {
-  graphite: ['#f7f7f7', '#eeeeee', '#393e46', '#929aab'],
-  forest: ['#181c14', '#3c3d37', '#697565', '#ecdfcc'],
-  ocean: ['#27374d', '#526d82', '#9db2bf', '#dde6ed'],
-  glacier: ['#f2f2f0', '#ffffff', '#0c66e4', '#6b6e76'],
-  sandstone: ['#f2f1ef', '#fafaf9', '#1c1917', '#78716c'],
+/** Ключ перевода названия каждого шрифта реестра (словарь ru/en). */
+const FONT_LABELS: Record<FontFamily, TranslationKey> = {
+  system: 'settings.fontSystem',
+  segoe: 'settings.fontSegoe',
+  roboto: 'settings.fontRoboto',
+  inter: 'settings.fontInter',
+  'sf-pro': 'settings.fontSfPro',
+  monaspace: 'settings.fontMonaspace',
+  jetbrains: 'settings.fontJetbrains',
 };
 
 /** Ключ перевода названия каждого профиля (словарь ru/en). */
@@ -118,7 +124,12 @@ export function SettingsModal() {
   const settingsOpen = useUiStore((s) => s.settingsOpen);
   const closeSettings = useUiStore((s) => s.closeSettings);
   const showToast = useUiStore((s) => s.showToast);
-  const { settings, update } = useSettingsStore();
+  // Узкие селекторы вместо всего стора (perfomance-review F5):
+  // модал смонтирован всегда и не должен ре-рендериться на каждую
+  // мутацию задач — тело дешёвое, но гигиена подписок бесплатна
+  const settings = useSettingsStore((s) => s.settings);
+  const update = useSettingsStore((s) => s.update);
+  const resetSettings = useSettingsStore((s) => s.resetSettings);
   const { t } = useTranslation();
   const profile = useSessionStore((s) => s.profile);
   const tasks = useTasksStore((s) => s.tasks);
@@ -145,6 +156,46 @@ export function SettingsModal() {
       })),
     [t],
   );
+
+  // Опции шрифта: превью — название семейства, набранное самим
+  // шрифтом (app-default-components: селектор с превью и фолбэком)
+  const fontOptions = useMemo<ReadonlyArray<SelectOption<FontFamily>>>(
+    () =>
+      FONT_FAMILIES.map((family) => ({
+        value: family,
+        label: <span style={{ fontFamily: FONT_STACKS[family] }}>{t(FONT_LABELS[family])}</span>,
+      })),
+    [t],
+  );
+
+  /** Копирует диагностику (версия/платформа) в буфер обмена. */
+  const copyDiagnostics = async () => {
+    const report = diagnosticsReport();
+    try {
+      // Основной путь — Async Clipboard API; при отказе (нет прав/
+      // нет user-activation) — скрытая textarea + execCommand
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(report);
+          showToast(t('toast.diagnosticsCopied'));
+          return;
+        }
+      } catch {
+        // падаем в execCommand-фолбэк ниже
+      }
+      const textarea = document.createElement('textarea');
+      textarea.value = report;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      const copied = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      if (copied) showToast(t('toast.diagnosticsCopied'));
+    } catch (error) {
+      console.error('[settings] не удалось скопировать диагностику:', error);
+    }
+  };
 
   /** Выгружает все задачи (доска + архив) в JSON-файл. */
   const exportJson = () => {
@@ -412,6 +463,19 @@ export function SettingsModal() {
                 ))}
               </div>
             </div>
+
+            {/* Шрифт интерфейса: применяется сразу через токен
+                --font-sans (до первого пейнта — theme-bootstrap.js) */}
+            <div className="field">
+              <span className="field__label">{t('settings.fontFamily')}</span>
+              <Select
+                value={settings.fontFamily}
+                onChange={(value) => void update({ fontFamily: value as FontFamily })}
+                options={fontOptions}
+                ariaLabel={t('settings.fontFamilyAria')}
+              />
+              <p className="settings__hint">{t('settings.fontHint')}</p>
+            </div>
           </section>
 
           {/* ---------- Уведомления о дедлайнах ---------- */}
@@ -458,7 +522,7 @@ export function SettingsModal() {
             </button>
           </section>
 
-          {/* ---------- Опасная зона: сброс данных ---------- */}
+          {/* ---------- Опасная зона: сброс данных и настроек ---------- */}
           <section className="settings__section settings__section--danger">
             <h3 className="settings__section-title">
               <IconTrash size={15} />
@@ -474,6 +538,44 @@ export function SettingsModal() {
             >
               <IconTrash size={15} />
               {t('settings.deleteAll')}
+            </button>
+
+            {/* Настройки ≠ данные: отдельная необратимая для
+                настроек, но безопасная для данных операция
+                (app-default-components: reset to defaults) */}
+            <button type="button" className="btn" onClick={() => void resetSettings()}>
+              <IconRotateCcw size={15} />
+              {t('settings.resetSettings')}
+            </button>
+            <p className="settings__hint">{t('settings.resetSettingsHint')}</p>
+          </section>
+
+          {/* ---------- О приложении (app-default-components) ---------- */}
+          <section className="settings__section">
+            <h3 className="settings__section-title">
+              <IconInfo size={15} />
+              {t('settings.about')}
+            </h3>
+            <dl className="settings__about">
+              <div className="settings__about-row">
+                <dt>{t('settings.version')}</dt>
+                <dd>{APP_VERSION}</dd>
+              </div>
+              <div className="settings__about-row">
+                <dt>{t('settings.license')}</dt>
+                <dd>{APP_LICENSE}</dd>
+              </div>
+              <div className="settings__about-row">
+                <dt>{t('settings.author')}</dt>
+                <dd>{APP_AUTHOR}</dd>
+              </div>
+            </dl>
+            {/* Публичного репозитория/почты у приватного проекта нет —
+                вместо мёртвой ссылки (антипаттерн скилла) копируем
+                готовую диагностику для любого канала поддержки */}
+            <button type="button" className="btn" onClick={() => void copyDiagnostics()}>
+              <IconCopy size={15} />
+              {t('settings.copyDiagnostics')}
             </button>
           </section>
         </div>

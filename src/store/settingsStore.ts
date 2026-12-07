@@ -20,6 +20,12 @@ interface SettingsState {
   loaded: boolean;
   load: () => Promise<void>;
   update: (patch: Partial<Settings>) => Promise<void>;
+  /**
+   * Восстанавливает настройки по умолчанию (кроме onboarded —
+   * это одноразовое знакомство, а не пользовательская настройка).
+   * Данные (задачи/архив/темы) не затрагиваются.
+   */
+  resetSettings: () => Promise<void>;
 }
 
 export const useSettingsStore = create<SettingsState>()((set, get) => ({
@@ -49,6 +55,24 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       set({ settings: previous }); // откат
       useUiStore.getState().showToast(t(getCurrentLanguage(), 'toast.settingsSaveFailed'), 'error');
     }
+  },
+
+  resetSettings: async () => {
+    // Дефолты без onboarded: повторный онбординг — не то, что
+    // ожидает пользователь от «сброса настроек» (app-default-
+    // components: reset to defaults возвращает настройки, а не
+    // первичный опыт). Реализация — обычный update: оптимистично,
+    // с откатом и персистом через тот же IPC-канал
+    await get().update({
+      theme: DEFAULT_SETTINGS.theme,
+      colorProfile: DEFAULT_SETTINGS.colorProfile,
+      activeCustomThemeId: DEFAULT_SETTINGS.activeCustomThemeId,
+      language: DEFAULT_SETTINGS.language,
+      fontFamily: DEFAULT_SETTINGS.fontFamily,
+      notificationsEnabled: DEFAULT_SETTINGS.notificationsEnabled,
+      deadlineThresholdHours: DEFAULT_SETTINGS.deadlineThresholdHours,
+    });
+    useUiStore.getState().showToast(t(getCurrentLanguage(), 'toast.settingsReset'));
   },
 }));
 // ============================================================

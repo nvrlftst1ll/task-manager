@@ -1,5 +1,140 @@
 # Devlog — Task Manager
 
+## [1.14.0] - 2026-12-08
+
+Аудит проекта по новой версии прикреплённого скилла Based (v1.1.5,
+`based-master (2).zip`): пользователь запросил «проверь проект
+используя новую версию прикреплённого скилла». Новое в v1.1.5 —
+обязательное применение дополнительных скиллов (`ui-design`,
+`security-check.md`, `perfomance-review.md`, `AppBuilder`,
+`app-default-components`) с заполнением чек-листа использования
+скиллов в handoff/MANIFEST. Аудит выполнен тремя параллельными
+субагентами (security / performance / UI+design), находки — в
+errors.md (ERR-020…ERR-022 + «Известные проблемы»), полный чек-лист
+скиллов — в handoff.md.
+
+### Security-check (subagent-аудит, режим AUDIT)
+
+0 Critical / 0 High; 3 Medium, 5 Low. Подтверждена чистота по SQLi
+(все ~40 запросов параметризованы), XSS (react-markdown без raw HTML,
+CSP `default-src 'self'`), path traversal, SSRF, mass assignment
+(строгие whitelist'ы). Исправлено в этой версии:
+
+- **SEC-002 (M)**: `toggleDevTools` убран из меню продакшена —
+  только `!app.isPackaged` (menu.ts). Раньше DevTools в собранном
+  приложении раскрывали localStorage (профили, хэши) и IPC-мост.
+- **SEC-004 (L)**: `tasks:update` — единственная мутация задач без
+  owner-scope. Прошито через весь стек: SQL `WHERE id = @id AND
+  owner_id = @owner_id` + `assertOwnerRow`, IPC-payload с ownerId,
+  preload, контракт TaskApi, localStorage-фолбэк, tasksStore.
+  Чужая задача неотличима от несуществующей («Задача не найдена»).
+- **SEC-006 (L)**: сравнение хэша пароля за постоянное время
+  (XOR-аккумуляция по всем символам) вместо короткозамыкающего `!==`.
+- **SEC-007 (L)**: `will-navigate` guard — сравнение origin для
+  `file://` всегда давало opaque origin `'null'` = true; заменено на
+  точное совпадение с текущим URL окна (`isAllowedSelfNavigation`).
+- **SEC-008 (L)**: `VITE_DEV_SERVER_URL` валидируется (http/https +
+  loopback: localhost / 127.0.0.1 / [::1]) перед loadURL.
+
+Принятые риски (задокументированы, код не менялся): SEC-001 —
+клиентская авторизация профилей не является защитой от локального
+пользователя ОС (ADR-003 дополнен явной формулировкой); SEC-003 —
+EOL Electron 33 (уже в ERR-018/ADR-006, миграция на 45 запланирована);
+SEC-005 — SHA-256 без растяжения ключа (задокументированный
+компромисс ADR-003, рекомендация PBKDF2 600k в «Известных проблемах»).
+
+### Perfomance-review (subagent: замеры + статанализ)
+
+Два подтверждённых измерениями HIGH на самых частых путях, исправлены:
+
+- **F1 — Intl-кэш (format.ts)**: `new Intl.DateTimeFormat` на каждый
+  вызов → 0.043–0.064 мс/вызов × 300 карточек = 13–16 мс на каждый
+  полный ре-рендер доски (62% времени). Кэш по ключу «локаль+опции»
+  (≤6 записей): замер после фикса — 0.0010 мс/вызов (~45–64×).
+- **F2 — memo карточек + стабильные массивы**: каждый keystroke
+  поиска/мутация давали полный ре-рендер всех карточек (~26 мс чистого
+  JS на 500 задачах, p95 42 мс); `tasks.filter()` на столбец создавал
+  новые массивы, побеждая `useMemo(sortTasks)` в TaskColumn. Фикс:
+  `memo(TaskCard)` + `memo(TaskCardView)` + группировка `tasksByColumn`
+  одним проходом в `useMemo` + константный `EMPTY_TASKS`. Замер после:
+  ре-рендер 0.37 мс (было 26 мс → ~70× суммарно с F1).
+- F4: инварианты `now`/`weekAhead` вынесены из колбэка filterTasks,
+  spread+join заменён конкатенацией (замер: нейтрально ±0.1 мс —
+  честно фиксируем, основной выигрыш дали F1/F2).
+- F5/F6: гигиена подписок — SettingsModal/OnboardingModal на узких
+  селекторах вместо всего стора; TaskDetailModal — `useCallback` для
+  `onToggleCheckbox`, чтобы memo MarkdownView держался и react-markdown
+  не перепарсировал описание.
+- F3 (ArchiveModal, группировка 3.7 мс @1000 архивных) — под бюджетом,
+  оставлен как watch-item (виртуализация при 2000+).
+- Подтверждено «не проблема»: SQLite-слой без N+1 (индексы есть,
+  prepared statements кэшированы, DnD = 1 IPC на drop), dnd-kit не
+  ре-рендерит доску покадрово, zustand-селекторы в горячих
+  компонентах уже узкие.
+
+### app-default-components + ui-design (subagent: чек-листы)
+
+Реализовано по чек-листу app-default-components:
+
+- **Селектор шрифта**: реестр FONT_FAMILIES/FONT_STACKS в types (7
+  семейств: System, Segoe UI, Roboto, Inter, SF Pro, Monaspace Neon,
+  JetBrains Mono — каждое с системным фолбэком), настройка
+  `fontFamily` (SQLite + localStorage, whitelist в обоих бэкендах),
+  Select с превью «название набрано самим шрифтом», применение через
+  токен `--font-sans` инлайном на `<html>`.
+- **Токены шрифтов**: `--font-sans`/`--font-mono` в :root (global.css);
+  четыре захардкоженных стека (body + 3 разных mono) мигрированы на
+  токены — хардкод семейств в вёрстке устранён (ui-design).
+- **Тема до первого пейнта**: useTheme пишет «слепок» применённого
+  состояния в localStorage (`tm:theme-cache`: data-theme, data-profile,
+  инлайн-переменные, стек шрифта); синхронный внешний скрипт
+  `public/theme-bootstrap.js` в `<head>` применяет его до CSS-бандла —
+  без вспышки светлой темы и FOUT. Внешний скрипт вместо inline —
+  чтобы не ослаблять CSP (`default-src 'self'`).
+- **О приложении в настройках**: версия `__APP_VERSION__` (Vite define
+  из package.json — тот же источник, что `app.getVersion()` в меню),
+  лицензия MIT, автор; кнопка «Скопировать информацию для баг-репорта»
+  (версия+платформа+UA в буфер обмена, с execCommand-фолбэком).
+  Вместо мёртвой mailto/issue-ссылки (приватный ZIP-проект без
+  публичного репозитория — антипаттерн «мёртвая кнопка» из скилла).
+- **Сброс настроек**: `resetSettings` в settingsStore (DEFAULT_SETTINGS
+  без `onboarded` — онбординг не перезапускается), кнопка в опасной
+  зоне с подсказкой «данные не затрагиваются».
+- **Фокус-трап модалок**: Modal.tsx — фокус в диалог при открытии,
+  Tab-цикл внутри, возврат фокуса на триггер при закрытии; стек
+  открытых модалов (трап активен только у верхнего — вложенные диалоги
+  не перетягивают фокус).
+- GitHub-ссылка — Н/П (приватный проект, ADR-008): фиксация в
+  чек-листе handoff с обоснованием.
+
+Исправления ui-design (контраст и дедупликация):
+
+- **ERR-020, контраст тёмной темы**: `.segmented__btn--low--active`
+  #475569 → `var(--col-slate)` (было 1.9:1 на --panel); новый токен
+  `--danger-contrast` (light #ffffff / dark #2c0505: белый на светлом
+  красном тёмной темы давал 2.6:1) для `.btn--danger` и close-hover;
+  аватары переведены с `#fff` на `--col-*` на тинт-пары
+  `--tag-*-bg/--tag-*-fg` (контраст в обеих темах, 2.2:1 → ≥4.5:1).
+- `--hue-wheel`: три копии конического градиента «Свой цвет»
+  (ColorPicker/свотч формы/свотч меню) сведены в один токен.
+- `src/lib/palettes.ts`: PROFILE_SWATCHES, NEW_THEME_COLORS и
+  COLOR_SUGGESTIONS вынесены в один модуль (были копиями в
+  SettingsModal и CustomThemeEditorModal — риск дрейфа палитр).
+- Витрина (Next.js): `<html lang="ru">` вместо "en" (русский контент),
+  метаданные OG/twitter заменены с шаблонных Z.ai-заглушек на реальные.
+
+### Прогоны
+
+typecheck 0/0 (renderer+electron), ESLint 0, unit 432/432 (+1
+SEC-004), integration 109/109 (+2: owner-scope update, fontFamily
+read/write/whitelist), fuzz-ci 37/37, `npm run build` — dist без
+ошибок, theme-bootstrap.js корректно в dist и в index.html (base './').
+Бенчмарки до/после (bun 1.3 + Node 24, актуальные модули проекта) — в
+testlog.md. ZIP пересобран, витрина обновлена до v1.14.0 (32 фичи).
+e2e-Electron и electron-builder dist не запускались (как в 1.10–1.13:
+нужны electron-rebuild + бинарники; изменения — renderer/main-харденинг
+и UI, риски закрыты unit/integration).
+
 ## [1.13.0] - 2026-12-05
 
 Две новые предустановленные темы по прикреплённым скриншотам-референсам

@@ -18,7 +18,7 @@
 // нативный addEventListener с passive: false (React-синтетика
 // регистрирует wheel как passive и не даёт preventDefault).
 // ============================================================
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -65,6 +65,9 @@ const KEYBOARD_CODES = {
   left: ['ArrowLeft'],
   right: ['ArrowRight'],
 };
+
+/** Стабильная ссылка на «пустой столбец»: без неё каждый ре-рендер доски создавал бы новый [], ломая useMemo в TaskColumn. */
+const EMPTY_TASKS: Task[] = [];
 
 export function KanbanBoard({ tasks }: { tasks: Task[] }) {
   const columns = useColumnsStore((s) => s.columns);
@@ -142,6 +145,29 @@ export function KanbanBoard({ tasks }: { tasks: Task[] }) {
     ? tasks.filter((t) => t.columnId === activeColumn.id).length
     : 0;
 
+  // ============================================================
+  // [START: Группировка задач по столбцам (perfomance-review F2)]
+  // Раньше каждый столбец получал tasks.filter(...) — новый массив
+  // на каждый ре-рендер доски (identity churn): useMemo(sortTasks)
+  // внутри TaskColumn никогда не срабатывал, а memo карточек
+  // побежддался. Один проход по tasks строит Map со СТАБИЛЬНЫМИ
+  // ссылками на массивы столбцов, пока сам tasks не изменился:
+  // ре-рендер доски по посторонней причине (drag start/end, модалки)
+  // больше не пересортировывает столбцы и не ре-рендерит карточки.
+  // ============================================================
+  const tasksByColumn = useMemo(() => {
+    const map = new Map<string, Task[]>();
+    for (const task of tasks) {
+      const bucket = map.get(task.columnId);
+      if (bucket) bucket.push(task);
+      else map.set(task.columnId, [task]);
+    }
+    return map;
+  }, [tasks]);
+  // ============================================================
+  // [END: Группировка задач по столбцам]
+  // ============================================================
+
   const handleDragStart = (event: DragStartEvent) => {
     // Перетаскивание столбца помечаем отдельным id, чтобы DragOverlay
     // показал компактный «призрак» столбца, а не карточку
@@ -207,7 +233,7 @@ export function KanbanBoard({ tasks }: { tasks: Task[] }) {
             <TaskColumn
               key={column.id}
               column={column}
-              tasks={tasks.filter((t) => t.columnId === column.id)}
+              tasks={tasksByColumn.get(column.id) ?? EMPTY_TASKS}
               onRename={() => setColumnForm({ mode: 'rename', column })}
               onDelete={() => setDeleteTarget(column)}
             />

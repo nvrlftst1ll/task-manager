@@ -12,6 +12,16 @@
 // (data-profile='custom'), базовый режим считается по яркости фона
 // темы. Поле preview стора тем — живой предпросмотр редактора:
 // пока оно не пусто, применяются его цвета (без сохранения).
+//
+// Шрифт интерфейса (settings.fontFamily): семейство из реестра
+// FONT_STACKS подменяет токен --font-sans инлайном на <html>;
+// 'system' снимает переопределение (базовый стек из global.css).
+//
+// Кэш темы (app-default-components: тема до первого пейнта):
+// каждое применение сбрасывает в localStorage «слепок» итогового
+// состояния — data-theme, data-profile, инлайн-переменные, стек
+// шрифта. Синхронный скрипт public/theme-bootstrap.js читает его
+// в <head> до первого пейнта — без вспышки светлой темы/FOUT.
 // ============================================================
 import { useEffect } from 'react';
 import {
@@ -20,9 +30,12 @@ import {
   resolveProfileAttr,
   resolveThemeMode,
 } from '../lib/theme';
-import type { CustomTheme } from '../types';
+import { FONT_STACKS, type CustomTheme } from '../types';
 import { useSettingsStore } from '../store/settingsStore';
 import { useCustomThemesStore } from '../store/customThemesStore';
+
+/** Ключ localStorage со «слепком» применённой темы (см. public/theme-bootstrap.js). */
+export const THEME_CACHE_KEY = 'tm:theme-cache';
 
 /** Убирает все инлайн-переменные пользовательской темы с <html>. */
 function clearCustomVars(root: HTMLElement): void {
@@ -31,10 +44,40 @@ function clearCustomVars(root: HTMLElement): void {
   }
 }
 
+/**
+ * Слепок применённого состояния темы для pre-paint-скрипта.
+ * Всё — готовые к применению значения, реестры скрипту не нужны.
+ */
+interface ThemeCacheSnapshot {
+  /** Итоговый data-theme ('light' | 'dark'). */
+  theme: string;
+  /** Итоговый data-profile ('custom' | имя профиля | null). */
+  profile: string | null;
+  /** Инлайн-CSS-переменные кастомной темы (имя без «--» → значение). */
+  vars: Record<string, string> | null;
+  /** Стек шрифта для --font-sans либо null (системный из global.css). */
+  fontStack: string | null;
+}
+
+/**
+ * Записывает слепок темы в localStorage (best effort: любые ошибки
+ * молча игнорируются — кэш только оптимизация первого пейнта).
+ * @param snapshot применённое состояние
+ */
+function writeThemeCache(snapshot: ThemeCacheSnapshot): void {
+  try {
+    window.localStorage.setItem(THEME_CACHE_KEY, JSON.stringify(snapshot));
+  } catch {
+    // localStorage недоступен (приватный режим/квота) — bootstrap
+    // просто отработает по умолчанию, это не ошибка приложения
+  }
+}
+
 export function useTheme(): void {
   const theme = useSettingsStore((s) => s.settings.theme);
   const colorProfile = useSettingsStore((s) => s.settings.colorProfile);
   const activeCustomThemeId = useSettingsStore((s) => s.settings.activeCustomThemeId);
+  const fontFamily = useSettingsStore((s) => s.settings.fontFamily);
   const themes = useCustomThemesStore((s) => s.themes);
   const preview = useCustomThemesStore((s) => s.preview);
 
@@ -52,7 +95,8 @@ export function useTheme(): void {
         customTheme = themes.find((item) => item.id === activeCustomThemeId) ?? null;
       }
 
-      root.dataset.theme = resolveThemeMode(theme, colorProfile, media.matches, customTheme);
+      const dataTheme = resolveThemeMode(theme, colorProfile, media.matches, customTheme);
+      root.dataset.theme = dataTheme;
       const profileAttr = resolveProfileAttr(colorProfile, customTheme);
       if (profileAttr === null) {
         // 'default' — атрибут убираем, палитру задаёт базовая тема
@@ -65,12 +109,30 @@ export function useTheme(): void {
       // :root, и профильные селекторы; при смене на встроенную
       // тему все переменные снимаются
       clearCustomVars(root);
+      let customVars: Record<string, string> | null = null;
       if (customTheme !== null) {
-        const vars = customThemeCssVars(customTheme.colors);
-        for (const [name, value] of Object.entries(vars)) {
+        customVars = customThemeCssVars(customTheme.colors);
+        for (const [name, value] of Object.entries(customVars)) {
           root.style.setProperty(`--${name}`, value);
         }
       }
+
+      // Шрифт интерфейса: не-'system' подменяет токен --font-sans,
+      // 'system' снимает переопределение (базовый стек из global.css)
+      if (fontFamily !== 'system') {
+        root.style.setProperty('--font-sans', FONT_STACKS[fontFamily]);
+      } else {
+        root.style.removeProperty('--font-sans');
+      }
+
+      // Слепок для pre-paint-скрипта: сохраняем ИТОГОВОЕ состояние,
+      // чтобы bootstrap не повторял логику разрешения темы
+      writeThemeCache({
+        theme: dataTheme,
+        profile: profileAttr,
+        vars: customVars,
+        fontStack: fontFamily !== 'system' ? FONT_STACKS[fontFamily] : null,
+      });
     };
 
     apply();
@@ -87,7 +149,7 @@ export function useTheme(): void {
       media.addEventListener('change', apply);
       return () => media.removeEventListener('change', apply);
     }
-  }, [theme, colorProfile, activeCustomThemeId, themes, preview]);
+  }, [theme, colorProfile, activeCustomThemeId, fontFamily, themes, preview]);
 }
 // ============================================================
 // [END: Хук темы оформления, цветового профиля и своих тем]

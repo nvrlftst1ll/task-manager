@@ -12,6 +12,9 @@
     <!-- Иконка приложения: public/icon.png (dev — Vite-сервер,
     prod — копируется в dist/ рядом с index.html, base './') -->
     <link rel="icon" type="image/png" href="icon.png" />
+    <!-- Тема и шрифт до первого пейнта: синхронный внешний скрипт
+    (CSP 'self' разрешён; inline был бы заблокирован default-src) -->
+    <script src="/theme-bootstrap.js"></script>
   </head>
   <body>
     <div id="root"></div>

@@ -58,7 +58,7 @@ describe('TaskRepository', () => {
     const listed = repo.list('local');
     expect(listed).toHaveLength(1);
 
-    const updated = repo.update(created.id, { columnId: 'done', priority: 'low' });
+    const updated = repo.update(created.id, { columnId: 'done', priority: 'low' }, 'local');
     expect(updated.columnId).toBe('done');
     expect(updated.priority).toBe('low');
     expect(updated.title).toBe('Интеграционная задача');
@@ -75,7 +75,14 @@ describe('TaskRepository', () => {
   });
 
   it('update несуществующей задачи выбрасывает ошибку', () => {
-    expect(() => repo.update('нет-такого-id', { title: 'x' })).toThrow('Задача не найдена');
+    expect(() => repo.update('нет-такого-id', { title: 'x' }, 'local')).toThrow('Задача не найдена');
+  });
+
+  it('update чужой задачи (другой владелец) — «не найдена» (SEC-004)', () => {
+    const created = repo.create(validInput, 'local');
+    expect(() => repo.update(created.id, { title: 'взлом' }, 'чужой')).toThrow('Задача не найдена');
+    // задача владельца не пострадала
+    expect(repo.get(created.id)?.title).toBe('Интеграционная задача');
   });
 
   it('create/update с несуществующим столбцом — ошибка', () => {
@@ -83,7 +90,7 @@ describe('TaskRepository', () => {
       'Столбец не найден',
     );
     const created = repo.create(validInput, 'local');
-    expect(() => repo.update(created.id, { columnId: 'ghost' })).toThrow('Столбец не найден');
+    expect(() => repo.update(created.id, { columnId: 'ghost' }, 'local')).toThrow('Столбец не найден');
   });
 
   it('create задачи с кастомным columnId', () => {
@@ -95,7 +102,7 @@ describe('TaskRepository', () => {
 
     // и update между пользовательскими столбцами
     const second = columns.create({ title: 'Тестирование', color: 'rose' });
-    const moved = repo.update(created.id, { columnId: second.id });
+    const moved = repo.update(created.id, { columnId: second.id }, 'local');
     expect(moved.columnId).toBe(second.id);
   });
 
@@ -950,13 +957,20 @@ describe('Миграция старой базы (статусы → столб�
 describe('SettingsRepository', () => {
   it('write + read: значения переживают запись', () => {
     const settings = createSettingsRepository(db);
-    settings.write({ theme: 'dark', language: 'en', onboarded: true, deadlineThresholdHours: 6 });
+    settings.write({
+      theme: 'dark',
+      language: 'en',
+      onboarded: true,
+      deadlineThresholdHours: 6,
+      fontFamily: 'jetbrains',
+    });
 
     expect(settings.read()).toEqual({
       theme: 'dark',
       colorProfile: 'default', // не меняли — осталось дефолтным
       activeCustomThemeId: null, // свою тему не выбирали
       language: 'en',
+      fontFamily: 'jetbrains',
       notificationsEnabled: true, // не меняли — осталось дефолтным
       deadlineThresholdHours: 6,
       onboarded: true,
@@ -969,10 +983,25 @@ describe('SettingsRepository', () => {
       colorProfile: 'default',
       activeCustomThemeId: null,
       language: 'ru',
+      fontFamily: 'system',
       notificationsEnabled: true,
       deadlineThresholdHours: 24,
       onboarded: false,
     });
+  });
+
+  it('шрифт интерфейса пишется и читается (в т.ч. старая база без ключа)', () => {
+    // старая БД до настройки шрифта: ключа fontFamily нет — 'system'
+    expect(createSettingsRepository(db).read().fontFamily).toBe('system');
+
+    const settings = createSettingsRepository(db);
+    expect(settings.write({ fontFamily: 'roboto' }).fontFamily).toBe('roboto');
+    expect(settings.read().fontFamily).toBe('roboto');
+
+    // невалидное семейство отвергается (whitelist реестра)
+    expect(() => settings.write({ fontFamily: 'comic-sans' as never })).toThrow(
+      'Некорректное семейство шрифта',
+    );
   });
 
   it('цветовой профиль пишется и читается (в т.ч. старая база без ключа)', () => {

@@ -41,8 +41,8 @@ const api = {
     list: (ownerId: string): Promise<Task[]> => ipcRenderer.invoke('tasks:list', ownerId),
     create: (input: TaskInput, ownerId: string): Promise<Task> =>
       ipcRenderer.invoke('tasks:create', input, ownerId),
-    update: (id: string, patch: Partial<TaskInput>): Promise<Task> =>
-      ipcRenderer.invoke('tasks:update', { id, patch }),
+    update: (id: string, patch: Partial<TaskInput>, ownerId: string): Promise<Task> =>
+      ipcRenderer.invoke('tasks:update', { id, patch, ownerId }),
     remove: (id: string, ownerId: string): Promise<boolean> =>
       ipcRenderer.invoke('tasks:delete', id, ownerId),
     listArchived: (ownerId: string): Promise<Task[]> =>

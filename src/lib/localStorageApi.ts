@@ -13,6 +13,7 @@ import {
   CUSTOM_THEME_COLOR_KEYS,
   DEFAULT_COLUMNS,
   DEFAULT_SETTINGS,
+  FONT_FAMILIES,
   LANGUAGES,
   TAG_COLORS,
   type BoardColumn,
@@ -21,6 +22,7 @@ import {
   type ColumnInput,
   type CustomTheme,
   type CustomThemeInput,
+  type FontFamily,
   type Language,
   type Settings,
   type TagColorValue,
@@ -65,6 +67,7 @@ const SEED_OWNER_PREFIX = 'tm:seeded:';
 
 const THEME_MODES: readonly ThemeMode[] = ['light', 'dark', 'system'];
 const COLOR_PROFILE_VALUES: readonly ColorProfile[] = COLOR_PROFILES;
+const FONT_FAMILY_VALUES: readonly FontFamily[] = FONT_FAMILIES;
 const THRESHOLDS: readonly number[] = [1, 6, 12, 24];
 
 /**
@@ -284,6 +287,13 @@ export class LocalStorageApi implements TaskApi {
       ).includes(storedProfile)
         ? (storedProfile as ColorProfile)
         : DEFAULT_SETTINGS.colorProfile;
+      // Санитизация шрифта — как в read() репозитория
+      const storedFont = typeof parsed.fontFamily === 'string' ? parsed.fontFamily : '';
+      const fontFamily: FontFamily = (FONT_FAMILY_VALUES as readonly string[]).includes(
+        storedFont,
+      )
+        ? (storedFont as FontFamily)
+        : DEFAULT_SETTINGS.fontFamily;
       // Санитизация активной темы: только id существующей темы,
       // иначе null (зеркалит readActiveCustomThemeId репозитория)
       const storedCustomThemeId =
@@ -294,7 +304,7 @@ export class LocalStorageApi implements TaskApi {
         this.readCustomThemes().some((theme) => theme.id === storedCustomThemeId)
           ? storedCustomThemeId
           : null;
-      return { ...DEFAULT_SETTINGS, ...parsed, language, colorProfile, activeCustomThemeId };
+      return { ...DEFAULT_SETTINGS, ...parsed, language, colorProfile, fontFamily, activeCustomThemeId };
     } catch (error) {
       console.error('[localStorage-api] не удалось прочитать настройки:', error);
       return { ...DEFAULT_SETTINGS };
@@ -433,9 +443,11 @@ export class LocalStorageApi implements TaskApi {
       return task;
     },
 
-    update: async (id: string, patch: Partial<TaskInput>): Promise<Task> => {
+    update: async (id: string, patch: Partial<TaskInput>, ownerId: string): Promise<Task> => {
+      // Скоуп владельца (security-check SEC-004): зеркалирует SQLite-слой
+      const owner = assertOwnerId(ownerId);
       const tasks = this.readTasks();
-      const index = tasks.findIndex((t) => t.id === id);
+      const index = tasks.findIndex((t) => t.id === id && t.ownerId === owner);
       if (index === -1) throw new Error('Задача не найдена');
       const taskInput = mergePatch(tasks[index], patch);
       this.assertColumnExists(taskInput.columnId);
@@ -816,6 +828,12 @@ export class LocalStorageApi implements TaskApi {
           !(LANGUAGES as readonly string[]).includes(patch.language)
         ) {
           throw new Error('Некорректный язык интерфейса');
+        }
+        if (
+          patch.fontFamily !== undefined &&
+          !(FONT_FAMILY_VALUES as readonly string[]).includes(patch.fontFamily)
+        ) {
+          throw new Error('Некорректное семейство шрифта');
         }
         if (
           patch.deadlineThresholdHours !== undefined &&

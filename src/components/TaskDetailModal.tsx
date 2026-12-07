@@ -11,7 +11,7 @@
 // (тегиStore.setColor текущего владельца — оптимистично, чип
 // перекрашивается мгновенно; ошибка — тост и откат стора).
 // ============================================================
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { colorToHex } from '../lib/color';
 import { formatDeadlineFull } from '../lib/format';
 import { useTranslation } from '../lib/i18n';
@@ -54,6 +54,19 @@ export function TaskDetailModal() {
     if (!profile) return;
     setTagColor(profile.id, tag, color).catch(() => undefined);
   };
+
+  // Стабильное замыкание для MarkdownView (perfomance-review F6):
+  // инлайн-колбэк побеждал memo и пересоздавал components-объект,
+  // заставляя react-markdown перепарсить описание на каждый рендер
+  const handleToggleCheckbox = useCallback(
+    (index: number) => {
+      if (!task) return;
+      void updateTask(task.id, {
+        description: toggleCheckboxAt(task.description, index),
+      });
+    },
+    [task, updateTask],
+  );
 
   // Быстрое действие доступно, только если дефолтный столбец To Do существует
   const canReturnToTodo =
@@ -153,19 +166,15 @@ export function TaskDetailModal() {
             <div className="field">
               <span className="field__label">{t('detail.description')}</span>
               {/* Разметка рендерится безопасно — без сырого HTML (см. Markdown.tsx).
-                  Чек-боксы чек-листов кликабельны: замыкание всегда свежее,
-                  т.к. модал перерисовывается при каждом обновлении задачи
-                  в сторе (селектор выше возвращает новый объект задачи).
+                  Чек-боксы чек-листов кликабельны: колбэк стабилен между
+                  рендерами без изменения задачи (useCallback) — memo
+                  MarkdownView держится и не перепарсивает описание.
                   Модал не перемонтируется: описание меняется текстом,
                   остальные поля (селект столбца и т.д.) сохраняют состояние. */}
               <div className="detail__desc">
                 <MarkdownView
                   text={task.description}
-                  onToggleCheckbox={(index) => {
-                    void updateTask(task.id, {
-                      description: toggleCheckboxAt(task.description, index),
-                    });
-                  }}
+                  onToggleCheckbox={handleToggleCheckbox}
                 />
               </div>
             </div>

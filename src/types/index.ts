@@ -101,6 +101,50 @@ export const CUSTOM_THEME_COLOR_KEYS: readonly (keyof CustomThemeColors)[] = [
 /** Язык интерфейса (перевод строк словарём src/lib/i18n.ts). */
 export type Language = 'ru' | 'en';
 
+// ============================================================
+// [START: Реестр шрифтов интерфейса (app-default-components)]
+// Единый источник семейств для селектора в настройках и токенов.
+// Компоненты читают только --font-sans — хардкод стеков в вёрстке
+// запрещён (ui-design: «область действия шрифтов»).
+// ============================================================
+
+/** Ключи доступных семейств шрифта интерфейса (настройки). */
+export type FontFamily =
+  | 'system'
+  | 'segoe'
+  | 'roboto'
+  | 'inter'
+  | 'sf-pro'
+  | 'monaspace'
+  | 'jetbrains';
+
+/** Порядок семейств в селекторе настроек. */
+export const FONT_FAMILIES: readonly FontFamily[] = [
+  'system',
+  'segoe',
+  'roboto',
+  'inter',
+  'sf-pro',
+  'monaspace',
+  'jetbrains',
+] as const;
+
+/** CSS-стеки семейств: каждое с явным фолбэком на системное (шрифт может быть не установлен — рендер не ломается). */
+export const FONT_STACKS: Record<FontFamily, string> = {
+  system:
+    "'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif",
+  segoe: "'Segoe UI', 'Segoe UI Variable', system-ui, sans-serif",
+  roboto: "Roboto, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif",
+  inter: "Inter, 'Segoe UI', system-ui, sans-serif",
+  'sf-pro':
+    "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Helvetica Neue', sans-serif",
+  monaspace: "'Monaspace Neon', 'JetBrains Mono', 'Segoe UI', ui-monospace, monospace",
+  jetbrains: "'JetBrains Mono', 'Monaspace Neon', 'Segoe UI', ui-monospace, monospace",
+};
+// ============================================================
+// [END: Реестр шрифтов интерфейса]
+// ============================================================
+
 /**
  * Столбец канбан-доски. Дефолтные три столбца создаёт миграция БД,
  * пользовательские — репозиторий через columns.create.
@@ -192,6 +236,8 @@ export interface Settings {
   activeCustomThemeId: string | null;
   /** Язык интерфейса: словарь ru/en в src/lib/i18n.ts. */
   language: Language;
+  /** Семейство шрифта интерфейса (реестр FONT_STACKS, токен --font-sans). */
+  fontFamily: FontFamily;
   notificationsEnabled: boolean;
   /** Порог, за который начинают приходить уведомления о дедлайне. */
   deadlineThresholdHours: 1 | 6 | 12 | 24;
@@ -303,6 +349,7 @@ export const DEFAULT_SETTINGS: Settings = {
   colorProfile: 'default',
   activeCustomThemeId: null,
   language: DEFAULT_LANGUAGE,
+  fontFamily: 'system',
   notificationsEnabled: true,
   deadlineThresholdHours: 24,
   onboarded: false,
@@ -325,7 +372,8 @@ export interface TaskApi {
     list(ownerId: string): Promise<Task[]>;
     /** Создаёт задачу; ownerId проставляется на уровне API, не в форме. */
     create(input: TaskInput, ownerId: string): Promise<Task>;
-    update(id: string, patch: Partial<TaskInput>): Promise<Task>;
+    /** Обновляет задачу ВЛАДЕЛЬЦА (чужая — «не найдена», security-check SEC-004). */
+    update(id: string, patch: Partial<TaskInput>, ownerId: string): Promise<Task>;
     /** Удаляет задачу (только принадлежащую владельцу). */
     remove(id: string, ownerId: string): Promise<boolean>;
     /** Архивные задачи владельца, новые сверху (для окна архива). */

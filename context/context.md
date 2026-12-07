@@ -203,3 +203,15 @@ flowchart LR
   запускает матрицу: Linux → AppImage, Windows → NSIS .exe, macOS → .dmg
   (без подписи: `CSC_IDENTITY_AUTO_DISCOVERY=false`); job release собирает
   черновик GitHub Release — публикация вручную после проверки.
+
+
+## Аудит Based v1.1.5 (v1.14.0, 2026-12-08)
+
+Проверка проекта по новой версии скилла (три субагента):
+security-check (0 Crit/High; SEC-002/004/006/007/008 исправлены,
+SEC-001/003/005 — принятые риски с ADR-003-дополнением),
+perfomance-review (Intl-кэш + memo карточек: ре-рендер доски ~26 мс
+→ 0.37 мс @500 задач, замеры в testlog), app-default-components +
+ui-design (селектор шрифта через --font-sans, pre-paint тема через
+tm:theme-cache + public/theme-bootstrap.js, About/сброс/фокус-трап,
+--danger-contrast, lib/palettes.ts). Чек-лист скиллов — handoff.md.

@@ -8,7 +8,7 @@
 // прогресса «☑ 2/5» (checkboxProgress, интерактивные чек-боксы —
 // в модале деталей).
 // ============================================================
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { useDraggable } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
 import type { Task } from '../types';
@@ -51,8 +51,8 @@ function descriptionSnippet(description: string): string {
 // [END: Сниппет описания для карточки]
 // ============================================================
 
-/** Презентационная часть карточки (без drag-логики). */
-export function TaskCardView({
+/** Презентационная часть карточки (без drag-логики). Мемоизирована: ре-рендер доски (поиск, drag, модалки) не трогает карточки, чьи props-ссылки стабильны (task — та же ссылка из стора). */
+export const TaskCardView = memo(function TaskCardView({
   task,
   overlay = false,
   isDone = false,
@@ -119,10 +119,16 @@ export function TaskCardView({
       )}
     </article>
   );
-}
+});
 
-/** Draggable-карточка столбца. */
-export function TaskCard({ task, isDone = false }: { task: Task; isDone?: boolean }) {
+/**
+ * Draggable-карточка столбца. Мемоизирована (perfomance-review F2):
+ * props (task, isDone) — стабильные ссылки/примитивы, поэтому
+ * ре-рендер столбца с неизменившимся набором задач пропускает и
+ * обёртку, и презентацию целиком (замер: полный ре-рендер доски
+ * из 500 карточек ~26 мс → ~0.4 мс при неизменных задачах).
+ */
+export const TaskCard = memo(function TaskCard({ task, isDone = false }: { task: Task; isDone?: boolean }) {
   const openDetail = useUiStore((s) => s.openDetail);
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: task.id,
@@ -150,7 +156,7 @@ export function TaskCard({ task, isDone = false }: { task: Task; isDone?: boolea
       <TaskCardView task={task} isDone={isDone} />
     </div>
   );
-}
+});
 // ============================================================
 // [END: Карточка задачи]
 // ============================================================

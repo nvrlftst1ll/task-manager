@@ -71,8 +71,8 @@ export function closeDb(): void {
   }
 }
 
-/** Разбирает payload канала tasks:update: { id: string; patch: object }. */
-function parseUpdatePayload(payload: unknown): { id: string; patch: unknown } {
+/** Разбирает payload канала tasks:update: { id: string; patch: object; ownerId: string }. */
+function parseUpdatePayload(payload: unknown): { id: string; patch: unknown; ownerId: unknown } {
   if (
     typeof payload !== 'object' ||
     payload === null ||
@@ -83,6 +83,7 @@ function parseUpdatePayload(payload: unknown): { id: string; patch: unknown } {
   return {
     id: (payload as { id: string }).id,
     patch: (payload as { patch?: unknown }).patch ?? {},
+    ownerId: (payload as { ownerId?: unknown }).ownerId,
   };
 }
 
@@ -259,8 +260,10 @@ export function registerDatabaseIpc(
   ipcMain.handle(
     'tasks:update',
     logErrors((_event: IpcMainInvokeEvent, payload: unknown) => {
-      const { id, patch } = parseUpdatePayload(payload);
-      const task = getTaskRepository().update(id, patch);
+      // Скоуп владельца (security-check SEC-004): update — единственная
+      // мутация задачи, ранее не проверявшая owner_id
+      const { id, patch, ownerId } = parseUpdatePayload(payload);
+      const task = getTaskRepository().update(id, patch, assertOwnerId(ownerId));
       options.onTaskMutated?.(task.id);
       return task;
     }),

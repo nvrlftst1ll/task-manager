@@ -315,6 +315,27 @@ export function IconPalette({ size = 16, ...rest }: IconProps) {
     </svg>
   );
 }
+
+/** Копирование (диагностика для баг-репорта в настройках). */
+export function IconCopy({ size = 16, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <rect x="9" y="9" width="12" height="12" rx="2" />
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </svg>
+  );
+}
+
+/** Информация (блок «О приложении» в настройках). */
+export function IconInfo({ size = 16, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 16v-4" />
+      <path d="M12 8h.01" />
+    </svg>
+  );
+}
 // ============================================================
 // [END: Набор инлайн-SVG-иконок]
 // ============================================================

@@ -83,7 +83,12 @@ export function buildAppMenu(win: BrowserWindow): void {
       label: 'Вид',
       submenu: [
         { role: 'reload', label: 'Перезагрузить' },
-        { role: 'toggleDevTools', label: 'Инструменты разработчика' },
+        // DevTools — только в dev-сборке (security-check SEC-002): в
+        // продакшене консоль раскрывает localStorage (профили, хэши)
+        // и прямой доступ к IPC-мосту
+        ...(!app.isPackaged
+          ? [{ role: 'toggleDevTools' as const, label: 'Инструменты разработчика' }]
+          : []),
         { type: 'separator' },
         // Акселератор меню (F11) работает даже в frameless-окне, где
         // панель меню не отображается, — переключение всегда под рукой

@@ -564,3 +564,38 @@ PASS. Layout-замечания VLM по glacier диагностированы 
 пересобран. e2e-Electron и electron-builder dist не запускались
 (как в 1.10–1.12: нужны electron-rebuild + бинарники; изменения —
 CSS/компоненты тем, риск низкий).
+
+
+### 1.14.0 — аудит по новой версии скилла (Based v1.1.5)
+
+Пользователь: «Проверь проект используя новую версию прикреплённого
+скилла» (based-master (2).zip — v1.1.5: обязательные дополнительные
+скиллы ui-design / security-check / perfomance-review / AppBuilder /
+app-default-components + чек-лист их использования в handoff/MANIFEST,
+гейт 7.5).
+
+Аудит: три параллельных субагента. Security (AUDIT-режим): 0 Crit/High;
+SQLi/XSS/CSP/SSRF/path-traversal чисто; исправлены SEC-002 (DevTools в
+проде), SEC-004 (owner-scope tasks:update через весь стек), SEC-006
+(constant-time), SEC-007 (file:// guard), SEC-008 (dev-URL whitelist);
+SEC-001/003/005 задокументированы (ADR-003 дополнен границей «профили
+≠ защита от пользователя ОС», PBKDF2-рекомендация). Performance: два
+измеренных HIGH — Intl-конструктор на каждый вызов (13–16 мс на
+ре-рендер) и полный ре-рендер карточек на каждый keystroke (~26 мс @500)
+— исправлены (кэш форматтеров + memo + стабильные массивы), повторные
+замеры: 0.0010 мс/вызов и 0.37 мс ре-рендер (~70×); SQLite/dnd-kit/
+zustand проверены — чисто. UI-скиллы: реализованы селектор шрифта (7
+семейств, токен --font-sans, 4 хардкод-стека мигрированы), pre-paint
+тема (tm:theme-cache + внешний theme-bootstrap.js, CSP не тронут),
+About с версией из сборки и копированием диагностики (вместо мёртвой
+mailto — приватный проект), сброс настроек (без онбординга), фокус-трап
+модалок со стеком; контраст-фиксы тёмной темы (--danger-contrast,
+--col-slate, аватары на тинт-парах тегов); --hue-wheel и lib/palettes.ts
+дедупликация; витрина: lang=ru + реальные метаданные.
+
+Прогоны: typecheck 0/0, ESLint 0, unit 432/432 (+1), integration
+109/109 (+2), fuzz-ci 37/37, build (theme-bootstrap в dist). Чек-лист
+скиллов заполнен в handoff.md (5/5 применены), ссылка — в MANIFEST.md.
+Витрина обновлена до v1.14.0 (32 фичи), ZIP пересобран. e2e-Electron
+и electron-builder dist не запускались (как в 1.10–1.13; изменения —
+харденинг и UI, риски закрыты unit/integration).

@@ -432,6 +432,24 @@ export function signUp(email: string, password: string, name?: string): UserProf
 }
 
 /**
+ * Сравнивает две hex-строки за постоянное время (security-check SEC-006).
+ * Обычное !== короткозамыкается на первом различающемся символе —
+ * теоретически измеримый тайминг-канал при переборе пароля.
+ * Здесь XOR-аккумуляция по ВСЕМ символам сравнивается один раз.
+ * @param a первая строка (хэш из профиля)
+ * @param b вторая строка (хэш введённого пароля)
+ * @returns true при полном совпадении
+ */
+function constantTimeEquals(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+/**
  * Входит в профиль по почте и паролю.
  * @param email почта (регистр не важен)
  * @param password пароль
@@ -442,7 +460,10 @@ export function signIn(email: string, password: string): UserProfile {
   const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
   const users = readUsers();
   const profile = users.find((user) => user.email === normalizedEmail);
-  if (!profile || profile.passwordHash !== sha256Hex(profile.salt + password)) {
+  if (
+    !profile ||
+    !constantTimeEquals(profile.passwordHash, sha256Hex(profile.salt + password))
+  ) {
     throw new Error(t(getCurrentLanguage(), 'auth.errorInvalidCredentials'));
   }
   writeSession(profile.id);
