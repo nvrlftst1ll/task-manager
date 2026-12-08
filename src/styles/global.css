@@ -425,6 +425,11 @@ body {
   line-height: 1.5;
   color: var(--text);
   background: var(--bg);
+  /* Градиент фона приложения (v1.19.0, кастомные темы):
+     линейный поверх базового цвета; у встроенных тем — none.
+     Регистрируется после background, т.к. шортханд сбрасывает
+     background-image в none */
+  background-image: var(--bg-gradient, none);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -1506,7 +1511,13 @@ kbd {
   position: relative;
   border-radius: var(--radius);
   border: 1px solid var(--border);
-  background: var(--column-bg);
+  /* Поверхность столбца (v1.19.0): сплошной цвет из темы либо
+     подготовленное значение кастомной темы — полупрозрачный rgba
+     или градиент; встроенные темы задают только --column-bg */
+  background: var(--column-surface, var(--column-bg));
+  /* «Стекло» (v1.19.0): размытие фона приложения под полупрозрачным
+     столбцом; none у встроенных тем — без создания stacking context */
+  backdrop-filter: var(--column-blur, none);
   transition:
     border-color 0.15s,
     box-shadow 0.15s,
@@ -3592,6 +3603,72 @@ button.tag-chip:hover {
   gap: var(--space-3);
 }
 
+/* ---------- Эффекты столбцов и градиенты (v1.19.0) ---------- */
+/* Секция эффектов: слайдеры прозрачности/размытия с подписью
+   и табличным значением справа (не прыгает при перетаскивании) */
+.ct-effects {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.ct-slider {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.ct-slider__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+  font-size: var(--text-md);
+  color: var(--text-muted);
+}
+
+.ct-slider__value {
+  font-size: var(--text-md);
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Секция градиентов: каждая поверхность — карточка с тумблером
+   в заголовке; включённый градиент разворачивает цвет и угол */
+.ct-gradients {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.ct-gradient {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-alt);
+}
+
+.ct-gradient__head {
+  /* settings__row + собственный слой: тумблер в строке заголовка */
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-7);
+  font-size: var(--text-base);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.ct-gradient__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
 .ct-row {
   display: flex;
   align-items: center;
@@ -3782,6 +3859,70 @@ button.tag-chip:hover {
 
 .switch:checked::before {
   transform: translateX(18px);
+}
+
+/* ---------- Слайдер (range, v1.19.0) ---------- */
+/* Единый вид ползунков прозрачности/размытия/угла градиента в
+   редакторе тем: тонкий трек 4px + круглый бегунок акцентного
+   цвета с рамкой панели (заметен на любом фоне трека) */
+.range {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 20px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border-strong);
+}
+
+.range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 2px solid var(--panel);
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.12s;
+}
+
+.range:hover::-webkit-slider-thumb {
+  transform: scale(1.15);
+}
+
+.range:focus-visible {
+  outline: none;
+}
+
+.range:focus-visible::-webkit-slider-thumb {
+  box-shadow: var(--shadow-focus);
+}
+
+.range::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border-strong);
+}
+
+.range::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 2px solid var(--panel);
+  box-shadow: var(--shadow-sm);
+}
+
+.range:focus-visible::-moz-range-thumb {
+  box-shadow: var(--shadow-focus);
 }
 
 /* ---------- Экран входа/регистрации ---------- */

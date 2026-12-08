@@ -9,9 +9,11 @@ import {
   COLUMN_COLORS,
   CUSTOM_THEME_COLOR_KEYS,
   PRIORITIES,
+  type ColumnBackgroundEffects,
   type ColumnColorValue,
   type CustomThemeColors,
   type Priority,
+  type SurfaceGradient,
   type TaskInput,
 } from '../types';
 import { normalizeHexColor } from './color';
@@ -333,19 +335,66 @@ export function isCustomThemeNameUnique(
   );
 }
 
+/** Диапазон прозрачности фона столбцов, % (0 — полностью прозрачно). */
+export const COLUMN_OPACITY_RANGE = { min: 0, max: 100 } as const;
+/** Диапазон размытия фона столбцов, px (backdrop-filter). */
+export const COLUMN_BLUR_RANGE = { min: 0, max: 30 } as const;
+/** Диапазон угла линейного градиента, °. */
+export const GRADIENT_ANGLE_RANGE = { min: 0, max: 360 } as const;
+
+/**
+ * Мягкая нормализация эффектов фона столбцов: числа приводятся
+ * к целым и обрезаются по диапазонам. Отсутствующее/структурно
+ * невалидное значение → null (тема сохраняется без эффектов —
+ * обратная совместимость с темами до v1.19.0).
+ * @param value сырое значение (из JSON хранилища или формы)
+ */
+export function normalizeColumnEffects(value: unknown): ColumnBackgroundEffects | null {
+  if (!isRecord(value)) return null;
+  const opacity = toIntInRange(value.opacity, COLUMN_OPACITY_RANGE);
+  const blur = toIntInRange(value.blur, COLUMN_BLUR_RANGE);
+  if (opacity === null || blur === null) return null;
+  return { opacity, blur };
+}
+
+/**
+ * Мягкая нормализация градиента поверхности: hex-цвет канонизируется,
+ * угол — целое 0–360. Невалидное/отсутствующее → null.
+ * @param value сырое значение
+ */
+export function normalizeSurfaceGradient(value: unknown): SurfaceGradient | null {
+  if (!isRecord(value)) return null;
+  const to = normalizeHexColor(value.to);
+  const angle = toIntInRange(value.angle, GRADIENT_ANGLE_RANGE);
+  if (to === null || angle === null) return null;
+  return { to, angle };
+}
+
+/** Целое число в диапазоне (NaN/бесконечность → null). */
+function toIntInRange(value: unknown, range: { readonly min: number; readonly max: number }): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  return Math.min(range.max, Math.max(range.min, Math.round(value)));
+}
+
 /**
  * Строгая проверка входа пользовательской темы на границе API
  * (server-side: репозитории и localStorage-адаптер). Все шесть
  * цветов обязаны быть валидными hex — нормализуются в канонический
  * `#rrggbb`; имя — непустая строка до 40 символов; необязательный
- * id — непустая строка до 64 символов.
+ * id — непустая строка до 64 символов. Опциональные эффекты
+ * столбцов и градиенты (v1.19.0): если поле присутствует — оно
+ * обязано нормализоваться (структура + диапазоны), иначе ошибка;
+ * отсутствующее поле = настройка выключена.
  * @param value сырое значение (input.save)
- * @returns нормализованные данные { id?, name, colors }
+ * @returns нормализованные данные { id?, name, colors, эффекты? }
  */
 export function assertCustomThemeInput(value: unknown): {
   id?: string;
   name: string;
   colors: CustomThemeColors;
+  columnEffects?: ColumnBackgroundEffects;
+  appBgGradient?: SurfaceGradient;
+  columnGradient?: SurfaceGradient;
 } {
   if (!isRecord(value)) {
     throw new Error('Некорректные данные темы');
@@ -379,7 +428,50 @@ export function assertCustomThemeInput(value: unknown): {
     }
     colors[key] = hex;
   }
-  return id === undefined ? { name, colors } : { id, name, colors };
+
+  // Эффекты столбцов: null/undefined — выключены; любое другое
+  // значение обязано нормализоваться (строгая граница API)
+  let columnEffects: ColumnBackgroundEffects | undefined;
+  if (value.columnEffects !== undefined && value.columnEffects !== null) {
+    const normalizedEffects = normalizeColumnEffects(value.columnEffects);
+    if (normalizedEffects === null) {
+      throw new Error('Некорректные эффекты столбцов');
+    }
+    columnEffects = normalizedEffects;
+  }
+
+  // Градиенты фона: каждый опционален, при наличии — строгая проверка
+  let appBgGradient: SurfaceGradient | undefined;
+  if (value.appBgGradient !== undefined && value.appBgGradient !== null) {
+    const normalizedGradient = normalizeSurfaceGradient(value.appBgGradient);
+    if (normalizedGradient === null) {
+      throw new Error('Некорректный градиент фона');
+    }
+    appBgGradient = normalizedGradient;
+  }
+
+  let columnGradient: SurfaceGradient | undefined;
+  if (value.columnGradient !== undefined && value.columnGradient !== null) {
+    const normalizedGradient = normalizeSurfaceGradient(value.columnGradient);
+    if (normalizedGradient === null) {
+      throw new Error('Некорректный градиент столбцов');
+    }
+    columnGradient = normalizedGradient;
+  }
+
+  const result: {
+    id?: string;
+    name: string;
+    colors: CustomThemeColors;
+    columnEffects?: ColumnBackgroundEffects;
+    appBgGradient?: SurfaceGradient;
+    columnGradient?: SurfaceGradient;
+  } = { name, colors };
+  if (id !== undefined) result.id = id;
+  if (columnEffects !== undefined) result.columnEffects = columnEffects;
+  if (appBgGradient !== undefined) result.appBgGradient = appBgGradient;
+  if (columnGradient !== undefined) result.columnGradient = columnGradient;
+  return result;
 }
 // ============================================================
 // [END: Чистая валидация задач]

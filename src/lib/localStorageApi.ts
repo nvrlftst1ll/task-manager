@@ -39,6 +39,8 @@ import {
   MAX_CUSTOM_THEME_ID_LENGTH,
   MAX_TAG_LENGTH,
   normalizeColumnColor,
+  normalizeColumnEffects,
+  normalizeSurfaceGradient,
   validateColumnTitle,
 } from './validation';
 import { isValidColumnColorValue, isValidTagColorValue, normalizeHexColor } from './color';
@@ -257,7 +259,24 @@ export class LocalStorageApi implements TaskApi {
           }
           colors[key] = hex;
         }
-        if (valid) result.push({ id: record.id, name: record.name, colors, createdAt: record.createdAt });
+        if (valid) {
+          // Эффекты/градиенты (v1.19.0): мягкая нормализация —
+          // повреждённое поле тихо отбрасывается, тема грузится
+          // как созданная до v1.19.0 (без эффектов)
+          const theme: CustomTheme = {
+            id: record.id,
+            name: record.name,
+            colors,
+            createdAt: record.createdAt,
+          };
+          const columnEffects = normalizeColumnEffects(record.columnEffects);
+          const appBgGradient = normalizeSurfaceGradient(record.appBgGradient);
+          const columnGradient = normalizeSurfaceGradient(record.columnGradient);
+          if (columnEffects !== null) theme.columnEffects = columnEffects;
+          if (appBgGradient !== null) theme.appBgGradient = appBgGradient;
+          if (columnGradient !== null) theme.columnGradient = columnGradient;
+          result.push(theme);
+        }
       }
       return result;
     } catch (error) {
@@ -754,7 +773,8 @@ export class LocalStorageApi implements TaskApi {
       this.readCustomThemes().map((theme) => ({ ...theme, colors: { ...theme.colors } })),
 
     save: async (input: CustomThemeInput): Promise<CustomTheme> => {
-      // Строгая валидация зеркалит main-процесс: имя, шесть hex, id?
+      // Строгая валидация зеркалит main-процесс: имя, шесть hex, id?,
+      // опциональные эффекты/градиенты (v1.19.0)
       const normalized = assertCustomThemeInput(input);
       const themes = this.readCustomThemes();
       if (normalized.id !== undefined) {
@@ -766,6 +786,9 @@ export class LocalStorageApi implements TaskApi {
           colors: normalized.colors,
           createdAt: themes[index].createdAt,
         };
+        if (normalized.columnEffects !== undefined) updated.columnEffects = normalized.columnEffects;
+        if (normalized.appBgGradient !== undefined) updated.appBgGradient = normalized.appBgGradient;
+        if (normalized.columnGradient !== undefined) updated.columnGradient = normalized.columnGradient;
         const next = [...themes];
         next[index] = updated;
         this.writeCustomThemes(next);
@@ -777,6 +800,9 @@ export class LocalStorageApi implements TaskApi {
         colors: normalized.colors,
         createdAt: new Date().toISOString(),
       };
+      if (normalized.columnEffects !== undefined) created.columnEffects = normalized.columnEffects;
+      if (normalized.appBgGradient !== undefined) created.appBgGradient = normalized.appBgGradient;
+      if (normalized.columnGradient !== undefined) created.columnGradient = normalized.columnGradient;
       // Новые сверху — как ORDER BY created_at DESC репозитория
       this.writeCustomThemes([created, ...themes]);
       return { ...created, colors: { ...created.colors } };

@@ -363,6 +363,18 @@ const ru = {
     'Изменения сразу видны на доске — «Сохранить» оставляет тему, «Отмена» возвращает прежние цвета.',
   'themeEditor.duplicate': 'Тема «{name}» уже существует',
   'themeEditor.saveFailed': 'Не удалось сохранить тему',
+  'themeEditor.effects': 'Эффекты столбцов',
+  'themeEditor.columnOpacity': 'Прозрачность фона',
+  'themeEditor.columnBlur': 'Размытие фона',
+  'themeEditor.effectsHint':
+    'Прозрачность и размытие работают вместе — полупрозрачный столбец с размытым фоном за ним выглядит «стеклянным».',
+  'themeEditor.gradients': 'Градиенты фона',
+  'themeEditor.appGradient': 'Фон приложения',
+  'themeEditor.columnGradient': 'Фон столбцов',
+  'themeEditor.gradientTo': 'Второй цвет',
+  'themeEditor.gradientAngle': 'Угол',
+  'themeEditor.gradientsHint':
+    'Градиент дополняет сплошной цвет: первый цвет — базовый цвет поверхности, настраиваются второй цвет и угол.',
   'themeEditor.deleteTitle': 'Удалить тему?',
   'themeEditor.deleteText':
     'Тема «{name}» будет удалена безвозвратно. Доска вернётся к выбранному цветовому профилю.',
@@ -759,6 +771,18 @@ const en: Record<TranslationKey, string> = {
     'Changes show on the board instantly — Save keeps the theme, Cancel restores the previous colors.',
   'themeEditor.duplicate': 'Theme “{name}” already exists',
   'themeEditor.saveFailed': 'Failed to save theme',
+  'themeEditor.effects': 'Column effects',
+  'themeEditor.columnOpacity': 'Background opacity',
+  'themeEditor.columnBlur': 'Background blur',
+  'themeEditor.effectsHint':
+    'Opacity and blur work together — a semi-transparent column over a blurred backdrop looks glassy.',
+  'themeEditor.gradients': 'Background gradients',
+  'themeEditor.appGradient': 'App background',
+  'themeEditor.columnGradient': 'Column background',
+  'themeEditor.gradientTo': 'Second color',
+  'themeEditor.gradientAngle': 'Angle',
+  'themeEditor.gradientsHint':
+    'A gradient extends the solid color: the first color is the surface base, the second color and angle are adjustable.',
   'themeEditor.deleteTitle': 'Delete theme?',
   'themeEditor.deleteText':
     'Theme “{name}” will be deleted permanently. The board returns to the selected color profile.',

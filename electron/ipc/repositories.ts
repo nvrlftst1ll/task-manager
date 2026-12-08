@@ -34,6 +34,8 @@ import {
   MAX_TAG_LENGTH,
   MAX_CUSTOM_THEME_ID_LENGTH,
   normalizeColumnColor,
+  normalizeColumnEffects,
+  normalizeSurfaceGradient,
   validateColumnTitle,
 } from '../../src/lib/validation';
 import {
@@ -990,10 +992,37 @@ function rowToCustomTheme(row: CustomThemeRow): CustomTheme | null {
       if (hex === null) return null;
       colors[key] = hex;
     }
-    return { id: row.id, name: row.name, colors, createdAt: row.created_at };
+    const theme: CustomTheme = { id: row.id, name: row.name, colors, createdAt: row.created_at };
+    // Эффекты/градиенты (v1.19.0): мягкая нормализация — темы,
+    // сохранённые до v1.19.0 (без этих ключей) и записи с
+    // повреждёнными полями грузятся без эффектов
+    const columnEffects = normalizeColumnEffects(source.columnEffects);
+    const appBgGradient = normalizeSurfaceGradient(source.appBgGradient);
+    const columnGradient = normalizeSurfaceGradient(source.columnGradient);
+    if (columnEffects !== null) theme.columnEffects = columnEffects;
+    if (appBgGradient !== null) theme.appBgGradient = appBgGradient;
+    if (columnGradient !== null) theme.columnGradient = columnGradient;
+    return theme;
   } catch {
     return null;
   }
+}
+
+/**
+ * Дописывает в тему опциональные эффекты/градиенты из
+ * нормализованного входа (v1.19.0): отсутствующее поле = настройка
+ * выключена, в тему не попадает (как у тем до v1.19.0).
+ * @param theme тема с базовыми полями
+ * @param normalized нормализованный вход assertCustomThemeInput
+ */
+function applyExtras<T extends CustomTheme>(
+  theme: T,
+  normalized: { columnEffects?: CustomTheme['columnEffects']; appBgGradient?: CustomTheme['appBgGradient']; columnGradient?: CustomTheme['columnGradient'] },
+): T {
+  if (normalized.columnEffects !== undefined) theme.columnEffects = normalized.columnEffects;
+  if (normalized.appBgGradient !== undefined) theme.appBgGradient = normalized.appBgGradient;
+  if (normalized.columnGradient !== undefined) theme.columnGradient = normalized.columnGradient;
+  return theme;
 }
 
 /**
@@ -1031,28 +1060,36 @@ export function createCustomThemeRepository(db: Database.Database): CustomThemeR
     save(input: unknown): CustomTheme {
       // Строгая валидация на границе: имя, шесть hex-цветов,
       // необязательный id (нормализация в канонический `#rrggbb`)
+      // и опциональные эффекты/градиенты (v1.19.0)
       const normalized = assertCustomThemeInput(input);
-      const colorsJson = JSON.stringify(normalized.colors);
+      // JSON-blob в SQLite плоский: шесть цветов + эффекты/градиенты
+      // рядом (ключи отсутствуют, когда настройка выключена)
+      const colorsJson = JSON.stringify({
+        ...normalized.colors,
+        ...(normalized.columnEffects !== undefined && { columnEffects: normalized.columnEffects }),
+        ...(normalized.appBgGradient !== undefined && { appBgGradient: normalized.appBgGradient }),
+        ...(normalized.columnGradient !== undefined && { columnGradient: normalized.columnGradient }),
+      });
 
       if (normalized.id !== undefined) {
         const existing = selectById.get(normalized.id) as CustomThemeRow | undefined;
         if (existing === undefined) throw new Error('Тема не найдена');
         update.run(normalized.name, colorsJson, normalized.id);
-        return {
+        return applyExtras({
           id: normalized.id,
           name: normalized.name,
           colors: normalized.colors,
           createdAt: existing.created_at,
-        };
+        }, normalized);
       }
 
-      const theme: CustomTheme = {
+      const theme: CustomTheme = applyExtras({
         id: randomUUID(),
         name: normalized.name,
         colors: normalized.colors,
         createdAt: new Date().toISOString(),
-      };
-      insert.run(theme.id, theme.name, JSON.stringify(theme.colors), theme.createdAt);
+      }, normalized);
+      insert.run(theme.id, theme.name, colorsJson, theme.createdAt);
       return theme;
     },
 

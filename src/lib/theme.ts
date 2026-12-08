@@ -7,7 +7,16 @@
 // профилей и кастомных тем проверяется без запуска React.
 // ============================================================
 import { hexToRgb, isDarkColor, mixHex } from './color';
-import { CUSTOM_THEME_COLOR_KEYS, type CustomTheme, type CustomThemeColors, type ColorProfile, PROFILE_BASE_THEME, type ThemeMode } from '../types';
+import {
+  CUSTOM_THEME_COLOR_KEYS,
+  type ColumnBackgroundEffects,
+  type CustomTheme,
+  type CustomThemeColors,
+  type ColorProfile,
+  type SurfaceGradient,
+  PROFILE_BASE_THEME,
+  type ThemeMode,
+} from '../types';
 
 /**
  * Вычисляет итоговый режим data-theme на <html>: активная
@@ -86,7 +95,24 @@ export const CUSTOM_THEME_VARS: readonly string[] = [
   'accent-contrast',
   'titlebar-bg',
   'overlay',
+  // v1.19.0: эффекты и градиенты (всегда эмитятся — «выключено»
+  // кодируется значением-нейтралем, чтобы смена темы снимала
+  // настройки предыдущей без следов на <html>)
+  'column-surface',
+  'column-blur',
+  'bg-gradient',
 ];
+
+/**
+ * Дополнительные настройки пользовательской темы (v1.19.0):
+ * эффекты фона столбцов и градиенты поверхностей. Все поля
+ * опциональны/nullable — отсутствующее значит «выключено».
+ */
+export interface CustomThemeExtras {
+  columnEffects?: ColumnBackgroundEffects | null;
+  appBgGradient?: SurfaceGradient | null;
+  columnGradient?: SurfaceGradient | null;
+}
 
 /**
  * Вычисляет CSS-переменные пользовательской темы: шесть настроенных
@@ -98,16 +124,26 @@ export const CUSTOM_THEME_VARS: readonly string[] = [
  * конфликтовать с выбранными поверхностями. Направление
  * accent-strong/titlebar зависит от базового режима (тёмная база —
  * светлее, светлая — темнее).
+ *
+ * v1.19.0: третий параметр — эффекты столбцов (прозрачность,
+ * размытие) и градиенты фона приложения/столбцов. Переменные
+ * эмитятся всегда: нейтральные значения (сплошной цвет / none)
+ * при выключенных настройках, чтобы смена темы гарантированно
+ * снимала эффекты предыдущей.
  * @param colors шесть цветов пользовательской темы
  * @param baseMode базовый режим (по умолчанию считается из фона)
+ * @param extras эффекты столбцов и градиенты (по умолчанию выключены)
  * @returns Record «имя переменной без --» → готовое CSS-значение
  */
 export function customThemeCssVars(
   colors: CustomThemeColors,
   baseMode: 'light' | 'dark' = customThemeBaseMode(colors),
+  extras: CustomThemeExtras = {},
 ): Record<string, string> {
   const dark = baseMode === 'dark';
   const { appBg, columns, cards, font, modals, lists } = colors;
+  const effects = extras.columnEffects ?? null;
+  const opacity = effects === null ? 1 : effects.opacity / 100;
   return {
     // Настроенные поверхности
     bg: appBg,
@@ -117,6 +153,14 @@ export function customThemeCssVars(
     'column-bg': columns,
     'modal-bg': modals,
     'list-bg': lists,
+    // Поверхность столбца (v1.19.0): сплошной цвет с прозрачностью
+    // либо градиент (прозрачность применяется и к градиенту — оба
+    // стопа получают альфу); без эффектов — сам цвет столбца
+    'column-surface': buildColumnSurface(columns, opacity, extras.columnGradient ?? null),
+    // Размытие фона под столбцом: готовое значение фильтра либо none
+    'column-blur': effects !== null && effects.blur > 0 ? `blur(${effects.blur}px)` : 'none',
+    // Градиент фона приложения: линейный либо none
+    'bg-gradient': buildSurfaceGradient(appBg, extras.appBgGradient ?? null),
     // Производные: границы и вторичный текст — смеси с цветом шрифта
     border: mixHex(appBg, font, 0.16),
     'border-strong': mixHex(appBg, font, 0.32),
@@ -136,6 +180,33 @@ export function customThemeCssVars(
     // Оверлей: полупрозрачный цвет шрифта
     overlay: withAlpha(font, 0.45),
   };
+}
+
+/**
+ * Собирает итоговое значение фона столбца: градиент с альфой,
+ * полупрозрачный сплошной цвет либо исходный hex.
+ * @param base цвет столбца (первый стоп градиента)
+ * @param opacity альфа 0–1 (применяется и к градиенту)
+ * @param gradient настройки градиента либо null
+ */
+function buildColumnSurface(
+  base: string,
+  opacity: number,
+  gradient: SurfaceGradient | null,
+): string {
+  if (gradient !== null) {
+    return `linear-gradient(${gradient.angle}deg, ${withAlpha(base, opacity)}, ${withAlpha(gradient.to, opacity)})`;
+  }
+  if (opacity < 1) {
+    return withAlpha(base, opacity);
+  }
+  return base;
+}
+
+/** Линейный градиент поверхности либо 'none'. */
+function buildSurfaceGradient(base: string, gradient: SurfaceGradient | null): string {
+  if (gradient === null) return 'none';
+  return `linear-gradient(${gradient.angle}deg, ${base}, ${gradient.to})`;
 }
 
 /** Формирует rgba(r, g, b, a) из hex (невалидный — нейтральный тёмный). */

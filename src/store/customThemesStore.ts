@@ -9,7 +9,7 @@
 // (actions стора выполняются вне React).
 // ============================================================
 import { create } from 'zustand';
-import type { CustomTheme, CustomThemeColors, CustomThemeInput } from '../types';
+import type { CustomTheme, CustomThemeDraft, CustomThemeInput } from '../types';
 import { getTaskApi } from '../lib/api';
 import { getCurrentLanguage, t } from '../lib/i18n';
 import { useUiStore } from './uiStore';
@@ -18,14 +18,15 @@ interface CustomThemesState {
   themes: CustomTheme[];
   loaded: boolean;
   /**
-   * Цветы живого предпросмотра из редактора тем либо null.
-   * НЕ сохраняется: сбрасывается при закрытии редактора.
+   * Драйфт живого предпросмотра из редактора тем либо null:
+   * цвета + эффекты столбцов + градиенты. НЕ сохраняется:
+   * сбрасывается при закрытии редактора.
    */
-  preview: CustomThemeColors | null;
+  preview: CustomThemeDraft | null;
   load: () => Promise<void>;
   save: (input: CustomThemeInput) => Promise<CustomTheme>;
   remove: (id: string) => Promise<void>;
-  setPreview: (colors: CustomThemeColors | null) => void;
+  setPreview: (draft: CustomThemeDraft | null) => void;
 }
 
 export const useCustomThemesStore = create<CustomThemesState>()((set, get) => ({
@@ -68,9 +69,9 @@ export const useCustomThemesStore = create<CustomThemesState>()((set, get) => ({
     }
   },
 
-  setPreview: (colors) => {
-    if (get().preview === colors) return;
-    set({ preview: colors });
+  setPreview: (draft) => {
+    if (get().preview === draft) return;
+    set({ preview: draft });
   },
 }));
 // ============================================================

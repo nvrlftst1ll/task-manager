@@ -75,17 +75,69 @@ export interface CustomTheme {
   id: string;
   name: string;
   colors: CustomThemeColors;
+  /**
+   * Эффекты фона столбцов (v1.19.0): прозрачность и размытие.
+   * Отсутствует у тем, созданных раньше, — непрозрачный столбец
+   * без размытия (как в предыдущих версиях).
+   */
+  columnEffects?: ColumnBackgroundEffects;
+  /** Градиент фона приложения вместо сплошного цвета (v1.19.0). */
+  appBgGradient?: SurfaceGradient;
+  /** Градиент фона столбцов вместо сплошного цвета (v1.19.0). */
+  columnGradient?: SurfaceGradient;
   createdAt: string;
+}
+
+/**
+ * Эффекты фона столбцов: прозрачность + размытие создают
+ * «стеклянный» (glassmorphism) вид столбца — сквозь полупрозрачный
+ * фон под ним проступает размытый фон приложения.
+ */
+export interface ColumnBackgroundEffects {
+  /** Прозрачность фона столбцов, 0–100 (%): 100 — непрозрачно. */
+  opacity: number;
+  /** Размытие фона под столбцом, 0–30 (px, backdrop-filter). */
+  blur: number;
+}
+
+/** Линейный градиент поверхности: второй цвет + угол (первый — базовый цвет поверхности). */
+export interface SurfaceGradient {
+  /** Второй цвет градиента (первый — настроенный цвет поверхности). */
+  to: HexColor;
+  /** Угол линии градиента, 0–360°. */
+  angle: number;
+}
+
+/** Значения эффектов столбцов по умолчанию: непрозрачно, без размытия. */
+export const DEFAULT_COLUMN_EFFECTS: ColumnBackgroundEffects = {
+  opacity: 100,
+  blur: 0,
+};
+
+/**
+ * Черновик темы для живого предпросмотра в редакторе: цвета
+ * плюс эффекты/градиенты; null-поля — соответствующая настройка
+ * выключена (превью применяется useTheme без сохранения).
+ */
+export interface CustomThemeDraft {
+  colors: CustomThemeColors;
+  columnEffects: ColumnBackgroundEffects | null;
+  appBgGradient: SurfaceGradient | null;
+  columnGradient: SurfaceGradient | null;
 }
 
 /**
  * Данные для создания/обновления пользовательской темы: id
  * генерирует бэкенд при создании, при обновлении передаётся явно.
+ * Эффекты и градиенты опциональны: отсутствие = выключено.
  */
 export interface CustomThemeInput {
   id?: string;
   name: string;
   colors: CustomThemeColors;
+  columnEffects?: ColumnBackgroundEffects;
+  appBgGradient?: SurfaceGradient;
+  columnGradient?: SurfaceGradient;
 }
 
 /** Порядок ключей цвета пользовательской темы (для форм и тестов). */
