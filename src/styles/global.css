@@ -1604,6 +1604,14 @@ kbd {
   content: '';
   position: absolute;
   inset: 0;
+  /* v1.18.2: псевдоэлемент накрывает весь столбец, а позиционированный
+     бокс рисуется ПОВЕРХ непозиционированного потока — карточки
+     (.task-card, static) оказывались под ним, и клики попадали в
+     section.board-col («intercepts pointer events», 4 упавших e2e
+     на CI). Декоративной полоске события не нужны — pointer-events:
+     none возвращает клики карточкам и любым интерактивным элементам
+     внутри столбца */
+  pointer-events: none;
   border-radius: calc(var(--radius) - 1px);
   background: linear-gradient(
     to bottom,
