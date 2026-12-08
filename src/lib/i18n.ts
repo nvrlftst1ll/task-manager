@@ -345,9 +345,28 @@ const ru = {
   // Свои темы оформления (конструктор в настройках)
   'settings.customThemes': 'Свои темы',
   'settings.customThemesHint':
-    'Тема задаёт цвета фона приложения, столбцов задач, карточек, шрифта, модальных окон и списков. Клик по теме применяет её, карандаш открывает редактор.',
+    'Тема задаёт цвета фона приложения, столбцов задач, карточек, шрифта, модальных окон и списков. Клик по карточке применяет тему, карандаш открывает редактор. Кнопка «копия» у встроенного профиля создаёт свою тему на его основе.',
   'settings.createTheme': 'Создать тему',
-  'settings.customThemeEmpty': 'Пока нет своих тем — создайте первую',
+  'settings.customThemeEmpty': 'Пока нет своих тем — создайте первую или скопируйте встроенную',
+
+  // Сайдбар-вкладки, предпросмотр и клонирование тем (v1.20.0)
+  'settings.tabNotifications': 'Уведомления',
+  'settings.tabProfile': 'Профиль',
+  'settings.tabBackup': 'Резервное копирование',
+  'settings.previewTitle': 'Предпросмотр компонентов',
+  'settings.previewHint':
+    'Так элементы интерфейса выглядят в текущей теме — предпросмотр меняется вместе с темой, выбранной ниже.',
+  'settings.previewColumn': 'В работе',
+  'settings.previewTaskTitle': 'Сверстать окно настроек',
+  'settings.previewTaskDesc': 'Сайдбар, вкладки и сетка тем',
+  'settings.previewTag': 'дизайн',
+  'settings.previewDeadline': '12 июня',
+  'settings.previewControls': 'Элементы управления',
+  'settings.previewToast': 'Задача сохранена',
+  'settings.cloneTheme': 'Скопировать тему «{name}»',
+  'settings.cloneSuffix': 'копия',
+  'settings.themesSection': 'Темы оформления',
+  'settings.langFontSection': 'Язык и шрифт',
   'themeEditor.newTitle': 'Новая тема',
   'themeEditor.editTitle': 'Редактирование темы',
   'themeEditor.name': 'Название',
@@ -753,9 +772,28 @@ const en: Record<TranslationKey, string> = {
   // Custom themes (settings editor)
   'settings.customThemes': 'Custom themes',
   'settings.customThemesHint':
-    'A theme sets colors for the app background, task columns, cards, font, modal windows and lists. Click a theme to apply it; the pencil opens the editor.',
+    'A theme sets colors for the app background, task columns, cards, font, modal windows and lists. Click a card to apply it; the pencil opens the editor. The copy button on a built-in profile creates a custom theme based on it.',
   'settings.createTheme': 'Create theme',
-  'settings.customThemeEmpty': 'No custom themes yet — create the first one',
+  'settings.customThemeEmpty': 'No custom themes yet — create the first one or copy a built-in theme',
+
+  // Sidebar tabs, preview and theme cloning (v1.20.0)
+  'settings.tabNotifications': 'Notifications',
+  'settings.tabProfile': 'Profile',
+  'settings.tabBackup': 'Backup',
+  'settings.previewTitle': 'Component preview',
+  'settings.previewHint':
+    'This is how interface elements look in the current theme — the preview changes with the theme chosen below.',
+  'settings.previewColumn': 'In progress',
+  'settings.previewTaskTitle': 'Build the settings window',
+  'settings.previewTaskDesc': 'Sidebar, tabs and a theme grid',
+  'settings.previewTag': 'design',
+  'settings.previewDeadline': 'Jun 12',
+  'settings.previewControls': 'Controls',
+  'settings.previewToast': 'Task saved',
+  'settings.cloneTheme': 'Copy theme “{name}”',
+  'settings.cloneSuffix': 'copy',
+  'settings.themesSection': 'Themes',
+  'settings.langFontSection': 'Language & font',
   'themeEditor.newTitle': 'New theme',
   'themeEditor.editTitle': 'Edit theme',
   'themeEditor.name': 'Name',

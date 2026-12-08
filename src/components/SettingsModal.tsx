@@ -1,29 +1,42 @@
 // ============================================================
 // [START: Модальное окно настроек]
 // Открывается кнопкой-шестерёнкой в title bar (uiStore.settingsOpen)
-// и закрывается по Esc/клику по оверлею/крестику. Секции: внешний
-// вид (тема radio-карточками + цветовой профиль + язык), уведомления
-// (тумблер + порог), данные (экспорт JSON) и опасная зона (удаление
-// всех задач с вложенным подтверждением). Все изменения применяются
-// немедленно (settingsStore.update, оптимистично с откатом); тосты —
-// только на экспорт и сброс данных.
+// и закрывается по Esc/клику по оверлею/крестику.
+//
+// v1.20.0 — окно переработано из одной вертикальной простыни:
+//  * размер — 80% экрана (80vw × 80vh, .settings-modal в global.css);
+//  * слева — сайдбар-вкладки (Внешний вид / Уведомления / Профиль /
+//    Резервное копирование / О приложении), role="tablist";
+//  * вкладка «Внешний вид»: сверху живой предпросмотр компонентов
+//    (столбец доски + карточка + кнопки/поля/тумблеры/дропдаун/тост
+//    — все реальные классы, перекрашиваются вместе с темой), ниже —
+//    выбор темы, профили и свои темы;
+//  * свои темы — сетка квадратных карточек (.ct-grid/.ct-card):
+//    клик по карточке применяет тему, на карточке — карандаш/корзина;
+//  * кнопка «копия» (IconCopy) на карточке встроенного профиля
+//    открывает редактор с клоном его палитры: имя-подсказка
+//    «Профиль (копия)» и шесть цветов, снятых с global.css
+//    (clonePaletteFor в lib/palettes.ts); пользователь доводит
+//    клон до своей темы и сохраняет.
+// Все изменения применяются немедленно (settingsStore.update,
+// оптимистично с откатом); тосты — только на экспорт и сброс данных.
 // ============================================================
 import { useMemo, useState } from 'react';
 import {
   COLOR_PROFILES,
-  CUSTOM_THEME_COLOR_KEYS,
   DEADLINE_THRESHOLDS,
   FONT_FAMILIES,
   FONT_STACKS,
   LANGUAGES,
   type ColorProfile,
   type CustomTheme,
+  type CustomThemeColors,
   type FontFamily,
   type Language,
   type ThemeMode,
 } from '../types';
 import { APP_AUTHOR, APP_LICENSE, APP_VERSION, diagnosticsReport } from '../lib/appInfo';
-import { PROFILE_SWATCHES } from '../lib/palettes';
+import { PROFILE_SWATCHES, clonePaletteFor } from '../lib/palettes';
 import { useTranslation, type TranslationKey } from '../lib/i18n';
 import { validatePassword } from '../lib/auth';
 import { useSettingsStore } from '../store/settingsStore';
@@ -34,20 +47,25 @@ import { useUiStore } from '../store/uiStore';
 import { CustomThemeEditorModal } from './CustomThemeEditorModal';
 import { Modal } from './Modal';
 import { Select, type SelectOption } from './Select';
+import { TagChip } from './TagChip';
 import {
   IconBell,
+  IconCalendar,
+  IconCheck,
   IconClock,
   IconCopy,
   IconDatabase,
   IconDownload,
   IconInfo,
+  IconKeyboard,
   IconLock,
   IconMoon,
+  IconMonitor,
+  IconPalette,
   IconPencil,
   IconPlus,
   IconRotateCcw,
   IconSun,
-  IconMonitor,
   IconTrash,
 } from './icons';
 
@@ -74,6 +92,9 @@ const PROFILE_LABELS: Record<ColorProfile, TranslationKey> = {
   glacier: 'profile.glacier',
   sandstone: 'profile.sandstone',
 };
+
+/** Вкладка сайдбара настроек (v1.20.0). */
+type SettingsTab = 'appearance' | 'notifications' | 'profile' | 'backup' | 'about';
 
 /**
  * Вложенный диалог подтверждения сброса данных (локальное состояние
@@ -244,9 +265,129 @@ function PasswordChangeSection({ disabled }: { disabled: boolean }) {
 }
 
 /**
- * Окно настроек приложения: тема, язык, уведомления, порог
- * напоминаний, экспорт данных и сброс (удаление всех задач
- * активного профиля вместе с архивом).
+ * Живой предпросмотр компонентов (вкладка «Внешний вид», v1.20.0).
+ * Все элементы — реальные классы приложения (board-col, task-card,
+ * chip, btn, input, switch, segmented, range, select-menu, toast,
+ * tag-chip), поэтому предпросмотр перекрашивается вместе с выбранной
+ * темой/профилем: фон — --bg, столбец --column-bg, карточка --panel,
+ * дропдаун --list-bg, а само окно настроек вокруг — --modal-bg.
+ * Столбец чисто декоративный (span-разметка) — aria-hidden.
+ */
+function AppearancePreview() {
+  const { t } = useTranslation();
+
+  return (
+    <section className="settings__section pv">
+      <h3 className="settings__section-title">
+        <IconMonitor size={15} />
+        {t('settings.previewTitle')}
+      </h3>
+
+      {/* «Сцена» на фоне приложения: слева столбец доски с задачей,
+          справа — элементы управления. Переключение темы выше по
+          каскаду перекрашивает всё без единого инлайн-стиля */}
+      <div className="pv__stage">
+        <div className="pv__board">
+          <section className="board-col board-col--amber" aria-hidden="true">
+            <header className="board-col__head">
+              <span className="board-col__dot board-col__dot--amber" />
+              <h2 className="board-col__title">{t('settings.previewColumn')}</h2>
+              <span className="board-col__count">1</span>
+            </header>
+            <ul className="board-col__list">
+              <li className="task-card-wrap">
+                <article className="task-card">
+                  <div className="task-card__top">
+                    <span className="chip chip--prio-medium">{t('priority.medium')}</span>
+                  </div>
+                  <h4 className="task-card__title">{t('settings.previewTaskTitle')}</h4>
+                  <p className="task-card__desc">{t('settings.previewTaskDesc')}</p>
+                  <div className="task-card__meta">
+                    <span className="task-card__deadline">
+                      <IconCalendar size={13} />
+                      {t('settings.previewDeadline')}
+                    </span>
+                    <TagChip tag={t('settings.previewTag')} color="amber" />
+                  </div>
+                </article>
+              </li>
+            </ul>
+          </section>
+        </div>
+
+        {/* Управление: настоящие кнопки/поля — работают (нажатия
+            безвредны), ховер/фокус показывают состояния темы */}
+        <div className="pv__controls">
+          <span className="pv__label">{t('settings.previewControls')}</span>
+          <div className="pv__row">
+            <button type="button" className="btn">
+              {t('common.cancel')}
+            </button>
+            <button type="button" className="btn btn--primary">
+              {t('common.save')}
+            </button>
+            <button type="button" className="btn btn--danger">
+              {t('common.delete')}
+            </button>
+          </div>
+          <input className="input" placeholder={t('settings.previewTaskTitle')} readOnly />
+          <div className="pv__row">
+            <input
+              type="checkbox"
+              className="switch"
+              role="switch"
+              defaultChecked
+              aria-label={t('settings.systemNotifications')}
+            />
+            <div className="segmented" role="radiogroup" aria-label={t('settings.theme')}>
+              <button type="button" className="segmented__btn segmented__btn--active">
+                {t('theme.light')}
+              </button>
+              <button type="button" className="segmented__btn">
+                {t('theme.dark')}
+              </button>
+            </div>
+          </div>
+          <input
+            type="range"
+            className="range"
+            min={0}
+            max={30}
+            defaultValue={12}
+            aria-label={t('themeEditor.columnBlur')}
+          />
+          {/* Открытый дропдаун и тост — в один ряд: компактная сцена
+              влезает в видимую высоту панели без скролла предпросмотра.
+              Дропдаун показывает --list-bg (настраивается своими темами) */}
+          <div className="pv__row">
+            <div className="select-menu pv__menu" role="listbox" aria-label={t('settings.remindBefore')}>
+              <button type="button" className="select-option select-option--selected">
+                <span className="select-option__icon">
+                  <IconClock size={15} />
+                </span>
+                <span className="select-option__label">{t('settings.thresholdHours', { hours: 24 })}</span>
+                <IconCheck size={15} />
+              </button>
+              <button type="button" className="select-option">
+                <span className="select-option__icon">
+                  <IconClock size={15} />
+                </span>
+                <span className="select-option__label">{t('settings.thresholdHours', { hours: 6 })}</span>
+              </button>
+            </div>
+            <span className="toast toast--success">{t('settings.previewToast')}</span>
+          </div>
+        </div>
+      </div>
+      <p className="settings__hint">{t('settings.previewHint')}</p>
+    </section>
+  );
+}
+
+/**
+ * Окно настроек приложения: сайдбар-вкладки (внешний вид с живым
+ * предпросмотром, уведомления, профиль, резервное копирование,
+ * о приложении). Все изменения применяются немедленно.
  */
 export function SettingsModal() {
   const settingsOpen = useUiStore((s) => s.settingsOpen);
@@ -270,9 +411,20 @@ export function SettingsModal() {
   /** Редактор тем: null — закрыт, иначе тема (null-тема = создание). */
   const [editorTheme, setEditorTheme] = useState<CustomTheme | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
+  /**
+   * Стартовые значения режима создания при клонировании встроенной
+   * темы (v1.20.0): null — обычное создание/редактирование.
+   */
+  const [editorInitial, setEditorInitial] = useState<{
+    name: string;
+    colors: CustomThemeColors;
+  } | null>(null);
   /** Тема в диалоге подтверждения удаления. */
   const [deleteTheme, setDeleteTheme] = useState<CustomTheme | null>(null);
   const [deletingTheme, setDeletingTheme] = useState(false);
+  /** Активная вкладка сайдбара; компонент смонтирован всегда —
+   *  выбор переживает закрытие/открытие окна. */
+  const [activeTab, setActiveTab] = useState<SettingsTab>('appearance');
 
   // Опции порога напоминаний: «N ч» с иконкой часов (стиль shadcn)
   const thresholdOptions = useMemo<ReadonlyArray<SelectOption>>(
@@ -376,15 +528,58 @@ export function SettingsModal() {
     swatches: profile === 'default' ? null : PROFILE_SWATCHES[profile],
   }));
 
-  /** Открывает редактор на создание новой темы. */
+  /** Сайдбар-вкладки: иконка + подпись (v1.20.0). */
+  const tabs: ReadonlyArray<{ key: SettingsTab; label: string; icon: JSX.Element }> = [
+    { key: 'appearance', label: t('settings.appearance'), icon: <IconPalette size={16} /> },
+    { key: 'notifications', label: t('settings.tabNotifications'), icon: <IconBell size={16} /> },
+    { key: 'profile', label: t('settings.tabProfile'), icon: <IconLock size={16} /> },
+    { key: 'backup', label: t('settings.tabBackup'), icon: <IconDatabase size={16} /> },
+    { key: 'about', label: t('settings.about'), icon: <IconInfo size={16} /> },
+  ];
+
+  /** Открывает редактор на создание новой темы (с нуля). */
   const openCreateTheme = () => {
     setEditorTheme(null);
+    setEditorInitial(null);
     setEditorOpen(true);
   };
 
   /** Открывает редактор на редактирование существующей темы. */
   const openEditTheme = (theme: CustomTheme) => {
     setEditorTheme(theme);
+    setEditorInitial(null);
+    setEditorOpen(true);
+  };
+
+  /**
+   * Подбирает свободное имя клона: «Ледник (копия)», при коллизии —
+   * «Ледник (копия 2)», «Ледник (копия 3)»… (сравнение как в
+   * isCustomThemeNameUnique — без учёта регистра).
+   */
+  const suggestCloneName = (label: string): string => {
+    const suffix = t('settings.cloneSuffix');
+    const taken = (candidate: string) =>
+      customThemes.some(
+        (theme) => theme.name.trim().toLowerCase() === candidate.trim().toLowerCase(),
+      );
+    const first = `${label} (${suffix})`;
+    if (!taken(first)) return first;
+    for (let n = 2; ; n += 1) {
+      const next = `${label} (${suffix} ${n})`;
+      if (!taken(next)) return next;
+    }
+  };
+
+  /**
+   * Кнопка «копия» на карточке встроенной темы/профиля (v1.20.0):
+   * редактор создания открывается с клоном палитры. У «Стандарта»
+   * палитра следует фактическому режиму (data-theme на <html>) —
+   * снимаем её на момент клика; у готовых профилей палитра своя.
+   */
+  const openCloneTheme = (profile: ColorProfile, label: string) => {
+    const effectiveBase = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+    setEditorTheme(null);
+    setEditorInitial({ name: suggestCloneName(label), colors: clonePaletteFor(profile, effectiveBase) });
     setEditorOpen(true);
   };
 
@@ -418,300 +613,434 @@ export function SettingsModal() {
         open={settingsOpen}
         title={t('settings.title')}
         onClose={closeSettings}
-        width={560}
+        width="80vw"
         className="settings-modal"
         dismissible={!confirmOpen && !editorOpen && deleteTheme === null}
       >
-        <div className="settings-modal__body">
-          {/* ---------- Внешний вид: тема и язык ---------- */}
-          <section className="settings__section">
-            <h3 className="settings__section-title">
-              <IconSun size={15} />
-              {t('settings.appearance')}
-            </h3>
-
-            <div className="field">
-              <span className="field__label">{t('settings.theme')}</span>
-              <div className="theme-cards" role="radiogroup" aria-label={t('settings.theme')}>
-                {themeOptions.map((option) => (
-                  <button
-                    key={option.mode}
-                    type="button"
-                    role="radio"
-                    aria-checked={settings.theme === option.mode}
-                    aria-label={option.label}
-                    className={`theme-card${settings.theme === option.mode ? ' theme-card--active' : ''}`}
-                    onClick={() => void update({ theme: option.mode })}
-                  >
-                    {option.icon}
-                    <span>{option.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Профиль ≠ тема: готовая палитра поверх базовой темы.
-                Карточки темы остаются активными — настройка theme
-                сохраняется и вернётся в силу при выборе «Стандарт».
-                Клик также сбрасывает активную свою тему: визуально
-                применяется выбранная готовая палитра */}
-            <div className="field">
-              <span className="field__label">{t('settings.colorProfile')}</span>
-              <div
-                className="theme-cards profile-cards"
-                role="radiogroup"
-                aria-label={t('settings.colorProfile')}
+        {/* Сайдбар-вкладки + панель активной вкладки. Тело модала
+            (.modal__body) для settings-modal лишено паддинга и
+            скролла (правила в global.css) — скроллится только панель */}
+        <div className="settings-layout">
+          <nav className="settings-nav" role="tablist" aria-label={t('settings.title')}>
+            {tabs.map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                id={`settings-tab-${tab.key}`}
+                aria-selected={activeTab === tab.key}
+                className={`settings-nav__item${activeTab === tab.key ? ' settings-nav__item--active' : ''}`}
+                onClick={() => setActiveTab(tab.key)}
               >
-                {profileOptions.map((option) => {
-                  // Карточка активна только когда своя тема НЕ выбрана
-                  const active =
-                    settings.activeCustomThemeId === null &&
-                    settings.colorProfile === option.profile;
-                  return (
-                    <button
-                      key={option.profile}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      aria-label={option.label}
-                      className={`theme-card profile-card${active ? ' theme-card--active' : ''}`}
-                      onClick={() =>
-                        void update({
-                          colorProfile: option.profile,
-                          activeCustomThemeId: null,
-                        })
-                      }
-                    >
-                      {/* Превью: «Стандарт» — живые цвета базовой темы
-                          (CSS-классом), профили — их фиксированные палитры */}
-                      <span
-                        className={`profile-card__swatches${
-                          option.swatches === null ? ' profile-card__swatches--theme' : ''
-                        }`}
-                        aria-hidden="true"
-                      >
-                        {option.swatches === null
-                          ? [0, 1, 2, 3].map((index) => (
-                              <span key={index} className="profile-card__dot" />
-                            ))
-                          : option.swatches.map((color) => (
-                              <span
-                                key={color}
-                                className="profile-card__dot"
-                                style={{ background: color }}
-                              />
-                            ))}
-                      </span>
-                      <span>{option.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              <p className="settings__hint">{t('settings.colorProfileHint')}</p>
-            </div>
-
-            {/* ---------- Свои темы: конструктор палитры ---------- */}
-            <div className="field">
-              <span className="field__label">{t('settings.customThemes')}</span>
-              {customThemes.length === 0 ? (
-                <p className="ct-empty">{t('settings.customThemeEmpty')}</p>
-              ) : (
-                <ul className="ct-list">
-                  {customThemes.map((theme) => {
-                    const active = settings.activeCustomThemeId === theme.id;
-                    return (
-                      <li
-                        key={theme.id}
-                        className={`ct-item${active ? ' ct-item--active' : ''}`}
-                      >
-                        <button
-                          type="button"
-                          className="ct-item__main"
-                          aria-pressed={active}
-                          title={theme.name}
-                          onClick={() => void update({ activeCustomThemeId: theme.id })}
-                        >
-                          <span className="ct-item__swatches" aria-hidden="true">
-                            {CUSTOM_THEME_COLOR_KEYS.map((key) => (
-                              <span
-                                key={key}
-                                className="ct-item__dot"
-                                style={{ background: theme.colors[key] }}
-                              />
-                            ))}
-                          </span>
-                          <span className="ct-item__name">{theme.name}</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          aria-label={t('themeEditor.editTitle')}
-                          title={t('themeEditor.editTitle')}
-                          onClick={() => openEditTheme(theme)}
-                        >
-                          <IconPencil size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          aria-label={t('themeEditor.deleteTitle')}
-                          title={t('themeEditor.deleteTitle')}
-                          onClick={() => setDeleteTheme(theme)}
-                        >
-                          <IconTrash size={15} />
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-              <button type="button" className="btn" onClick={openCreateTheme}>
-                <IconPlus size={15} />
-                {t('settings.createTheme')}
+                {tab.icon}
+                <span>{tab.label}</span>
               </button>
-              <p className="settings__hint">{t('settings.customThemesHint')}</p>
-            </div>
+            ))}
+          </nav>
 
-            <div className="field">
-              <span className="field__label">{t('settings.language')}</span>
-              <div className="segmented" role="radiogroup" aria-label={t('settings.languageAria')}>
-                {LANGUAGES.map((language: Language) => (
-                  <button
-                    key={language}
-                    type="button"
-                    role="radio"
-                    aria-checked={settings.language === language}
-                    className={`segmented__btn${
-                      settings.language === language ? ' segmented__btn--active' : ''
-                    }`}
-                    onClick={() => void update({ language })}
-                  >
-                    {t(language === 'ru' ? 'settings.languageRu' : 'settings.languageEn')}
+          <div
+            className="settings-pane"
+            role="tabpanel"
+            id="settings-pane"
+            aria-labelledby={`settings-tab-${activeTab}`}
+          >
+            {/* ---------- Внешний вид ---------- */}
+            {activeTab === 'appearance' && (
+              <>
+                {/* Живой предпросмотр компонентов текущей темы */}
+                <AppearancePreview />
+
+                {/* Темы: режим, профили (с клонированием), свои темы */}
+                <section className="settings__section">
+                  <h3 className="settings__section-title">
+                    <IconSun size={15} />
+                    {t('settings.themesSection')}
+                  </h3>
+
+                  <div className="field">
+                    <span className="field__label">{t('settings.theme')}</span>
+                    <div className="theme-cards" role="radiogroup" aria-label={t('settings.theme')}>
+                      {themeOptions.map((option) => (
+                        <button
+                          key={option.mode}
+                          type="button"
+                          role="radio"
+                          aria-checked={settings.theme === option.mode}
+                          aria-label={option.label}
+                          className={`theme-card${settings.theme === option.mode ? ' theme-card--active' : ''}`}
+                          onClick={() => void update({ theme: option.mode })}
+                        >
+                          {option.icon}
+                          <span>{option.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Профиль ≠ тема: готовая палитра поверх базовой темы.
+                      Карточки темы остаются активными — настройка theme
+                      сохраняется и вернётся в силу при выборе «Стандарт».
+                      Клик также сбрасывает активную свою тему: визуально
+                      применяется выбранная готовая палитра.
+                      Карточка составная (контейнер): клик по основной
+                      части выбирает профиль, кнопка «копия» клонирует
+                      его палитру в редактор своих тем */}
+                  <div className="field">
+                    <span className="field__label">{t('settings.colorProfile')}</span>
+                    <div
+                      className="theme-cards profile-cards"
+                      role="radiogroup"
+                      aria-label={t('settings.colorProfile')}
+                    >
+                      {profileOptions.map((option) => {
+                        // Карточка активна только когда своя тема НЕ выбрана
+                        const active =
+                          settings.activeCustomThemeId === null &&
+                          settings.colorProfile === option.profile;
+                        return (
+                          <div
+                            key={option.profile}
+                            className={`theme-card profile-card${active ? ' theme-card--active' : ''}`}
+                          >
+                            <button
+                              type="button"
+                              role="radio"
+                              aria-checked={active}
+                              className="profile-card__main"
+                              onClick={() =>
+                                void update({
+                                  colorProfile: option.profile,
+                                  activeCustomThemeId: null,
+                                })
+                              }
+                            >
+                              {/* Превью: «Стандарт» — живые цвета базовой
+                                  темы (CSS-классом), профили — их
+                                  фиксированные палитры */}
+                              <span
+                                className={`profile-card__swatches${
+                                  option.swatches === null ? ' profile-card__swatches--theme' : ''
+                                }`}
+                                aria-hidden="true"
+                              >
+                                {option.swatches === null
+                                  ? [0, 1, 2, 3].map((index) => (
+                                      <span key={index} className="profile-card__dot" />
+                                    ))
+                                  : option.swatches.map((color) => (
+                                      <span
+                                        key={color}
+                                        className="profile-card__dot"
+                                        style={{ background: color }}
+                                      />
+                                    ))}
+                              </span>
+                              <span className="profile-card__label">{option.label}</span>
+                            </button>
+                            {/* Клонирование встроенной темы: редактор
+                                открывается со снопом её палитры */}
+                            <button
+                              type="button"
+                              className="icon-btn profile-card__clone"
+                              aria-label={t('settings.cloneTheme', { name: option.label })}
+                              title={t('settings.cloneTheme', { name: option.label })}
+                              onClick={() => openCloneTheme(option.profile, option.label)}
+                            >
+                              <IconCopy size={14} />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <p className="settings__hint">{t('settings.colorProfileHint')}</p>
+                  </div>
+
+                  {/* ---------- Свои темы: сетка квадратных карточек ---------- */}
+                  <div className="field">
+                    <span className="field__label">{t('settings.customThemes')}</span>
+                    {customThemes.length === 0 ? (
+                      <p className="ct-empty">{t('settings.customThemeEmpty')}</p>
+                    ) : (
+                      <ul className="ct-grid">
+                        {customThemes.map((theme) => {
+                          const active = settings.activeCustomThemeId === theme.id;
+                          return (
+                            <li
+                              key={theme.id}
+                              className={`ct-card${active ? ' ct-card--active' : ''}`}
+                            >
+                              {/* Основная часть карточки (применение темы):
+                                  мини-макет из шести цветов темы — фон,
+                                  столбец с заголовком и карточками,
+                                  модальное окно со списками */}
+                              <button
+                                type="button"
+                                className="ct-card__main"
+                                role="radio"
+                                aria-checked={active}
+                                title={theme.name}
+                                onClick={() => void update({ activeCustomThemeId: theme.id })}
+                              >
+                                <span
+                                  className="ct-card__art"
+                                  aria-hidden="true"
+                                  style={{ background: theme.colors.appBg }}
+                                >
+                                  <span
+                                    className="ct-card__col"
+                                    style={{ background: theme.colors.columns }}
+                                  >
+                                    <span
+                                      className="ct-card__coltitle"
+                                      style={{ background: theme.colors.font }}
+                                    />
+                                    <span
+                                      className="ct-card__taskcard"
+                                      style={{ background: theme.colors.cards }}
+                                    >
+                                      <span
+                                        className="ct-card__line"
+                                        style={{ background: theme.colors.font }}
+                                      />
+                                      <span
+                                        className="ct-card__line ct-card__line--short"
+                                        style={{ background: theme.colors.font }}
+                                      />
+                                    </span>
+                                    <span
+                                      className="ct-card__taskcard"
+                                      style={{ background: theme.colors.cards }}
+                                    >
+                                      <span
+                                        className="ct-card__line"
+                                        style={{ background: theme.colors.font }}
+                                      />
+                                    </span>
+                                  </span>
+                                  <span
+                                    className="ct-card__modal"
+                                    style={{ background: theme.colors.modals }}
+                                  >
+                                    <span
+                                      className="ct-card__row"
+                                      style={{ background: theme.colors.lists }}
+                                    />
+                                    <span
+                                      className="ct-card__row"
+                                      style={{ background: theme.colors.lists }}
+                                    />
+                                    <span
+                                      className="ct-card__row ct-card__row--short"
+                                      style={{ background: theme.colors.lists }}
+                                    />
+                                  </span>
+                                </span>
+                                {/* Имя на затемнении у нижнего края;
+                                    справа зарезервировано под действия */}
+                                <span className="ct-card__scrim">
+                                  {active && (
+                                    <IconCheck size={13} className="ct-card__check" aria-hidden="true" />
+                                  )}
+                                  <span className="ct-card__name">{theme.name}</span>
+                                </span>
+                              </button>
+                              {/* Действия поверх карточки (вне кнопки
+                                  применения): правка и удаление */}
+                              <span className="ct-card__actions">
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  aria-label={t('themeEditor.editTitle')}
+                                  title={t('themeEditor.editTitle')}
+                                  onClick={() => openEditTheme(theme)}
+                                >
+                                  <IconPencil size={15} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  aria-label={t('themeEditor.deleteTitle')}
+                                  title={t('themeEditor.deleteTitle')}
+                                  onClick={() => setDeleteTheme(theme)}
+                                >
+                                  <IconTrash size={15} />
+                                </button>
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                    <button type="button" className="btn" onClick={openCreateTheme}>
+                      <IconPlus size={15} />
+                      {t('settings.createTheme')}
+                    </button>
+                    <p className="settings__hint">{t('settings.customThemesHint')}</p>
+                  </div>
+                </section>
+
+                {/* Язык и шрифт — рядом, на широкую панель */}
+                <section className="settings__section">
+                  <h3 className="settings__section-title">
+                    <IconKeyboard size={15} />
+                    {t('settings.langFontSection')}
+                  </h3>
+                  <div className="settings__two-col">
+                    <div className="field">
+                      <span className="field__label">{t('settings.language')}</span>
+                      <div
+                        className="segmented"
+                        role="radiogroup"
+                        aria-label={t('settings.languageAria')}
+                      >
+                        {LANGUAGES.map((language: Language) => (
+                          <button
+                            key={language}
+                            type="button"
+                            role="radio"
+                            aria-checked={settings.language === language}
+                            className={`segmented__btn${
+                              settings.language === language ? ' segmented__btn--active' : ''
+                            }`}
+                            onClick={() => void update({ language })}
+                          >
+                            {t(language === 'ru' ? 'settings.languageRu' : 'settings.languageEn')}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Шрифт интерфейса: применяется сразу через токен
+                        --font-sans (до первого пейнта — theme-bootstrap.js) */}
+                    <div className="field">
+                      <span className="field__label">{t('settings.fontFamily')}</span>
+                      <Select
+                        value={settings.fontFamily}
+                        onChange={(value) => void update({ fontFamily: value as FontFamily })}
+                        options={fontOptions}
+                        ariaLabel={t('settings.fontFamilyAria')}
+                      />
+                      <p className="settings__hint">{t('settings.fontHint')}</p>
+                    </div>
+                  </div>
+                </section>
+              </>
+            )}
+
+            {/* ---------- Уведомления о дедлайнах ---------- */}
+            {activeTab === 'notifications' && (
+              <section className="settings__section">
+                <h3 className="settings__section-title">
+                  <IconBell size={15} />
+                  {t('settings.deadlineNotifications')}
+                </h3>
+                <label className="settings__row">
+                  <span>{t('settings.systemNotifications')}</span>
+                  <input
+                    type="checkbox"
+                    className="switch"
+                    checked={settings.notificationsEnabled}
+                    onChange={(e) => void update({ notificationsEnabled: e.target.checked })}
+                    role="switch"
+                    aria-label={t('settings.systemNotificationsAria')}
+                  />
+                </label>
+                <label className="settings__row">
+                  <span>{t('settings.remindBefore')}</span>
+                  <Select
+                    value={String(settings.deadlineThresholdHours)}
+                    onChange={(value) =>
+                      void update({ deadlineThresholdHours: Number(value) as 1 | 6 | 12 | 24 })
+                    }
+                    options={thresholdOptions}
+                    ariaLabel={t('settings.thresholdAria')}
+                  />
+                </label>
+                <p className="settings__hint">{t('settings.notificationsHint')}</p>
+              </section>
+            )}
+
+            {/* ---------- Профиль: смена пароля ---------- */}
+            {/* Без активного профиля секция не имеет смысла (модал
+                открыт только внутри приложения — блок теоретически
+                недостижим, как у сброса данных) */}
+            {activeTab === 'profile' && <PasswordChangeSection disabled={profile === null} />}
+
+            {/* ---------- Резервное копирование: экспорт + опасная зона ---------- */}
+            {activeTab === 'backup' && (
+              <>
+                <section className="settings__section">
+                  <h3 className="settings__section-title">
+                    <IconDatabase size={15} />
+                    {t('settings.data')}
+                  </h3>
+                  <p className="settings__hint">{t('settings.dataHint')}</p>
+                  <button type="button" className="btn" onClick={exportJson}>
+                    <IconDownload size={15} />
+                    {t('settings.export')}
                   </button>
-                ))}
-              </div>
-            </div>
+                </section>
 
-            {/* Шрифт интерфейса: применяется сразу через токен
-                --font-sans (до первого пейнта — theme-bootstrap.js) */}
-            <div className="field">
-              <span className="field__label">{t('settings.fontFamily')}</span>
-              <Select
-                value={settings.fontFamily}
-                onChange={(value) => void update({ fontFamily: value as FontFamily })}
-                options={fontOptions}
-                ariaLabel={t('settings.fontFamilyAria')}
-              />
-              <p className="settings__hint">{t('settings.fontHint')}</p>
-            </div>
-          </section>
+                <section className="settings__section settings__section--danger">
+                  <h3 className="settings__section-title">
+                    <IconTrash size={15} />
+                    {t('settings.dangerZone')}
+                  </h3>
+                  {/* Без активного профиля сброс невозможен (модал открыт
+                      только внутри приложения — блок теоретически недостижим) */}
+                  <button
+                    type="button"
+                    className="btn btn--danger"
+                    onClick={() => setConfirmOpen(true)}
+                    disabled={profile === null}
+                  >
+                    <IconTrash size={15} />
+                    {t('settings.deleteAll')}
+                  </button>
 
-          {/* ---------- Уведомления о дедлайнах ---------- */}
-          <section className="settings__section">
-            <h3 className="settings__section-title">
-              <IconBell size={15} />
-              {t('settings.deadlineNotifications')}
-            </h3>
-            <label className="settings__row">
-              <span>{t('settings.systemNotifications')}</span>
-              <input
-                type="checkbox"
-                className="switch"
-                checked={settings.notificationsEnabled}
-                onChange={(e) => void update({ notificationsEnabled: e.target.checked })}
-                role="switch"
-                aria-label={t('settings.systemNotificationsAria')}
-              />
-            </label>
-            <label className="settings__row">
-              <span>{t('settings.remindBefore')}</span>
-              <Select
-                value={String(settings.deadlineThresholdHours)}
-                onChange={(value) =>
-                  void update({ deadlineThresholdHours: Number(value) as 1 | 6 | 12 | 24 })
-                }
-                options={thresholdOptions}
-                ariaLabel={t('settings.thresholdAria')}
-              />
-            </label>
-            <p className="settings__hint">{t('settings.notificationsHint')}</p>
-          </section>
+                  {/* Настройки ≠ данные: отдельная необратимая для
+                      настроек, но безопасная для данных операция
+                      (app-default-components: reset to defaults) */}
+                  <button type="button" className="btn" onClick={() => void resetSettings()}>
+                    <IconRotateCcw size={15} />
+                    {t('settings.resetSettings')}
+                  </button>
+                  <p className="settings__hint">{t('settings.resetSettingsHint')}</p>
+                </section>
+              </>
+            )}
 
-          {/* ---------- Безопасность: смена пароля профиля ---------- */}
-          {/* Без активного профиля секция не имеет смысла (модал
-              открыт только внутри приложения — блок теоретически
-              недостижим, как у сброса данных) */}
-          <PasswordChangeSection disabled={profile === null} />
-
-          {/* ---------- Данные: экспорт ---------- */}
-          <section className="settings__section">
-            <h3 className="settings__section-title">
-              <IconDatabase size={15} />
-              {t('settings.data')}
-            </h3>
-            <p className="settings__hint">{t('settings.dataHint')}</p>
-            <button type="button" className="btn" onClick={exportJson}>
-              <IconDownload size={15} />
-              {t('settings.export')}
-            </button>
-          </section>
-
-          {/* ---------- Опасная зона: сброс данных и настроек ---------- */}
-          <section className="settings__section settings__section--danger">
-            <h3 className="settings__section-title">
-              <IconTrash size={15} />
-              {t('settings.dangerZone')}
-            </h3>
-            {/* Без активного профиля сброс невозможен (модал открыт
-                только внутри приложения — блок теоретически недостижим) */}
-            <button
-              type="button"
-              className="btn btn--danger"
-              onClick={() => setConfirmOpen(true)}
-              disabled={profile === null}
-            >
-              <IconTrash size={15} />
-              {t('settings.deleteAll')}
-            </button>
-
-            {/* Настройки ≠ данные: отдельная необратимая для
-                настроек, но безопасная для данных операция
-                (app-default-components: reset to defaults) */}
-            <button type="button" className="btn" onClick={() => void resetSettings()}>
-              <IconRotateCcw size={15} />
-              {t('settings.resetSettings')}
-            </button>
-            <p className="settings__hint">{t('settings.resetSettingsHint')}</p>
-          </section>
-
-          {/* ---------- О приложении (app-default-components) ---------- */}
-          <section className="settings__section">
-            <h3 className="settings__section-title">
-              <IconInfo size={15} />
-              {t('settings.about')}
-            </h3>
-            <dl className="settings__about">
-              <div className="settings__about-row">
-                <dt>{t('settings.version')}</dt>
-                <dd>{APP_VERSION}</dd>
-              </div>
-              <div className="settings__about-row">
-                <dt>{t('settings.license')}</dt>
-                <dd>{APP_LICENSE}</dd>
-              </div>
-              <div className="settings__about-row">
-                <dt>{t('settings.author')}</dt>
-                <dd>{APP_AUTHOR}</dd>
-              </div>
-            </dl>
-            {/* Публичного репозитория/почты у приватного проекта нет —
-                вместо мёртвой ссылки (антипаттерн скилла) копируем
-                готовую диагностику для любого канала поддержки */}
-            <button type="button" className="btn" onClick={() => void copyDiagnostics()}>
-              <IconCopy size={15} />
-              {t('settings.copyDiagnostics')}
-            </button>
-          </section>
+            {/* ---------- О приложении (app-default-components) ---------- */}
+            {activeTab === 'about' && (
+              <section className="settings__section">
+                <h3 className="settings__section-title">
+                  <IconInfo size={15} />
+                  {t('settings.about')}
+                </h3>
+                <dl className="settings__about">
+                  <div className="settings__about-row">
+                    <dt>{t('settings.version')}</dt>
+                    <dd>{APP_VERSION}</dd>
+                  </div>
+                  <div className="settings__about-row">
+                    <dt>{t('settings.license')}</dt>
+                    <dd>{APP_LICENSE}</dd>
+                  </div>
+                  <div className="settings__about-row">
+                    <dt>{t('settings.author')}</dt>
+                    <dd>{APP_AUTHOR}</dd>
+                  </div>
+                </dl>
+                {/* Публичного репозитория/почты у приватного проекта нет —
+                    вместо мёртвой ссылки (антипаттерн скилла) копируем
+                    готовую диагностику для любого канала поддержки */}
+                <button type="button" className="btn" onClick={() => void copyDiagnostics()}>
+                  <IconCopy size={15} />
+                  {t('settings.copyDiagnostics')}
+                </button>
+              </section>
+            )}
+          </div>
         </div>
       </Modal>
 
@@ -723,10 +1052,11 @@ export function SettingsModal() {
         deleting={deleting}
       />
 
-      {/* Редактор своей темы (создание/правка, живой предпросмотр) */}
+      {/* Редактор своей темы (создание/правка/клон, живой предпросмотр) */}
       <CustomThemeEditorModal
         open={editorOpen}
         theme={editorTheme}
+        initial={editorInitial}
         onClose={() => setEditorOpen(false)}
       />
 

@@ -51,6 +51,13 @@ interface CustomThemeEditorModalProps {
   /** Редактируемая тема; null — создание новой. */
   theme: CustomTheme | null;
   onClose: () => void;
+  /**
+   * Стартовые значения режима создания (v1.20.0, клонирование
+   * встроенной темы): имя-подсказка и цвета, с которыми открывается
+   * форма. Используется только при theme === null; null — прежнее
+   * поведение (NEW_THEME_COLORS + пустое имя).
+   */
+  initial?: { name: string; colors: CustomThemeColors } | null;
 }
 
 /** Ключ слота с развёрнутым пикером: цвет поверхности или второй цвет градиента. */
@@ -65,7 +72,15 @@ function defaultGradient(base: string): SurfaceGradient {
 }
 
 /** Содержимое редактора: живёт только пока модалка открыта. */
-function CustomThemeEditor({ theme, onClose }: { theme: CustomTheme | null; onClose: () => void }) {
+function CustomThemeEditor({
+  theme,
+  initial = null,
+  onClose,
+}: {
+  theme: CustomTheme | null;
+  initial?: { name: string; colors: CustomThemeColors } | null;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   const themes = useCustomThemesStore((s) => s.themes);
   const setPreview = useCustomThemesStore((s) => s.setPreview);
@@ -73,8 +88,12 @@ function CustomThemeEditor({ theme, onClose }: { theme: CustomTheme | null; onCl
   const updateSettings = useSettingsStore((s) => s.update);
   const showToast = useUiStore((s) => s.showToast);
 
-  const [name, setName] = useState(theme?.name ?? '');
-  const [colors, setColors] = useState<CustomThemeColors>(theme?.colors ?? NEW_THEME_COLORS);
+  // Создание: стартовые значения — клон встроенной темы (initial,
+  // v1.20.0) либо нейтральная светлая база NEW_THEME_COLORS
+  const [name, setName] = useState(theme?.name ?? initial?.name ?? '');
+  const [colors, setColors] = useState<CustomThemeColors>(
+    theme?.colors ?? initial?.colors ?? NEW_THEME_COLORS,
+  );
   // Эффекты столбцов: у тем до v1.19.0 поля нет — нейтральные
   // значения (непрозрачно, без размытия)
   const [effects, setEffects] = useState<ColumnBackgroundEffects>(
@@ -373,13 +392,18 @@ function CustomThemeEditor({ theme, onClose }: { theme: CustomTheme | null; onCl
 }
 
 /** Обёртка над базовым Modal: заголовок зависит от режима. */
-export function CustomThemeEditorModal({ open, theme, onClose }: CustomThemeEditorModalProps) {
+export function CustomThemeEditorModal({
+  open,
+  theme,
+  initial = null,
+  onClose,
+}: CustomThemeEditorModalProps) {
   const { t } = useTranslation();
   const title = theme === null ? t('themeEditor.newTitle') : t('themeEditor.editTitle');
 
   return (
     <Modal open={open} title={title} onClose={onClose} width={480} className="ct-editor">
-      {open && <CustomThemeEditor theme={theme} onClose={onClose} />}
+      {open && <CustomThemeEditor theme={theme} initial={initial} onClose={onClose} />}
     </Modal>
   );
 }

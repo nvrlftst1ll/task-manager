@@ -19,8 +19,11 @@ interface ModalProps {
   title: string;
   onClose: () => void;
   children: ReactNode;
-  /** Максимальная ширина окна в px. */
-  width?: number;
+  /**
+   * Максимальная ширина окна: px-число либо любое CSS-значение
+   * (например '80vw' — сеттинги v1.20.0 занимают 80% экрана).
+   */
+  width?: number | string;
   /** Можно ли закрыть (Esc/клик по фону/крестик). По умолчанию true. */
   dismissible?: boolean;
   /** Дополнительный класс для .modal (например, «settings-modal»). */

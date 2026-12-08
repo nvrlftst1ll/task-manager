@@ -3459,20 +3459,52 @@ button.tag-chip:hover {
 
 /* ---------- Карточки цветовых профилей (настройки) ----------
    Переиспользуют рамки/состояния theme-card; модификатор
-   .profile-cards кладёт 4 карточки в две колонки (в узком окне
+   .profile-cards кладёт шесть карточек в три колонки (в узком окне
    медиа-запрос .theme-cards { 1fr } ниже по файлу сильнее —
    карточки складываются в столбец). Внутри — мини-превью
    палитры: 4 кружка 12px. */
 .profile-cards {
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(3, 1fr);
 }
 
-/* Горизонтальная компоновка: превью палитры + название */
+/* Горизонтальная компоновка: превью палитры + название; карточка
+   составная (v1.20.0) — основная кнопка выбирает профиль, кнопка
+   «копия» (IconCopy) клонирует палитру в редактор своих тем */
 .profile-card {
   flex-direction: row;
-  justify-content: flex-start;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-6);
+}
+
+/* Основная кнопка выбора профиля: row-компоновка прежней карточки */
+.profile-card__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
   gap: var(--space-5);
-  padding: var(--space-6) var(--space-6);
+  border: none;
+  padding: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--text-md);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.profile-card__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Кнопка клонирования — вид icon-btn, отдельного слоя не нужно */
+.profile-card__clone {
+  flex: none;
 }
 
 .profile-card__swatches {
@@ -3509,7 +3541,7 @@ button.tag-chip:hover {
   background: var(--text-muted);
 }
 
-/* ---------- Свои темы: список в настройках ---------- */
+/* ---------- Свои темы: сетка квадратных карточек (v1.20.0) ---------- */
 /* Пустое состояние секции (пока нет ни одной своей темы) */
 .ct-empty {
   margin: 0 0 var(--space-4);
@@ -3517,76 +3549,170 @@ button.tag-chip:hover {
   color: var(--text-muted);
 }
 
-/* Вертикальный список тем: строка «6 свотчей + имя + правка/удаление».
-   Максимум 5 строк со скроллом — длинные списки не растягивают окно */
-.ct-list {
+/* Сетка квадратных карточек тем: auto-fill подстраивается под ширину
+   панели (в узких вкладках — меньше колонок, без скролла списка) */
+.ct-grid {
   margin: 0 0 var(--space-5);
   padding: 0;
   list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  max-height: 220px;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-strong) transparent;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--space-5);
 }
 
-.ct-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--panel-alt);
+/* Квадратная карточка (aspect-ratio 1/1): внутри — мини-макет из
+   шести цветов темы (фон/столбец/карточки/шрифт/модалки/списки),
+   имя на затемнении у нижнего края, действия — правка/удаление */
+.ct-card {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  border: 2px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  overflow: hidden;
   transition:
     border-color 0.15s,
-    background 0.15s;
+    box-shadow 0.15s;
 }
 
-.ct-item--active {
+.ct-card:hover {
   border-color: var(--accent);
-  background: var(--accent-soft);
 }
 
-/* Кликабельная часть строки: применяет тему (radio-семантика) */
-.ct-item__main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
-  padding: var(--space-2) 0;
+.ct-card--active {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-focus);
+}
+
+/* Кликабельная часть карточки: применяет тему (radio-семантика) */
+.ct-card__main {
+  position: absolute;
+  inset: 0;
+  display: block;
   border: none;
+  padding: 0;
   background: transparent;
-  color: var(--text);
-  font-size: var(--text-base);
-  font-weight: 500;
-  text-align: left;
   cursor: pointer;
 }
 
-.ct-item__swatches {
+/* Мини-макет на фоне темы: столбец с заголовком и двумя карточками
+   слева, «модальное окно» со строками-списками справа; цвет шрифта
+   темы передаётся инлайном (background каждого слоя) */
+.ct-card__art {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+.ct-card__col {
+  position: absolute;
+  left: 7%;
+  top: 9%;
+  bottom: 12%;
+  width: 52%;
+  display: flex;
+  flex-direction: column;
+  gap: 7%;
+  padding: 9% 8% 8%;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.18);
+}
+
+.ct-card__coltitle {
   flex: none;
-  display: inline-flex;
+  height: 9%;
+  border-radius: 3px;
+  opacity: 0.85;
+}
+
+.ct-card__taskcard {
+  border-radius: 5px;
+  padding: 9% 10%;
+  display: flex;
+  flex-direction: column;
+  gap: 7%;
+  box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.16);
+}
+
+.ct-card__line {
+  height: 9%;
+  border-radius: 2px;
+  opacity: 0.8;
+}
+
+.ct-card__line--short {
+  width: 55%;
+}
+
+.ct-card__modal {
+  position: absolute;
+  right: 8%;
+  top: 11%;
+  width: 30%;
+  height: 38%;
+  display: flex;
+  flex-direction: column;
+  gap: 16%;
+  padding: 13% 12%;
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.16);
+}
+
+.ct-card__row {
+  height: 16%;
+  border-radius: 3px;
+}
+
+.ct-card__row--short {
+  width: 60%;
+}
+
+/* Имя темы на градиентном затемнении у нижнего края: читается на
+   любом цвете макета; длинные имена переносятся на вторую строку
+   (clamp 2, дальше многоточие). Справа — вертикальная колонка
+   действий (уже двух кнопок в ряд): имя получает всю ширину */
+.ct-card__scrim {
+  position: absolute;
+  inset: auto 0 0 0;
+  display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 6px;
+  padding: 26px 44px 8px 10px;
+  border-radius: 0 0 calc(var(--radius-lg) - 2px) calc(var(--radius-lg) - 2px);
+  background: linear-gradient(to top, rgba(15, 23, 42, 0.78), rgba(15, 23, 42, 0));
+  color: #fff;
 }
 
-/* Шесть мини-свотчей темы: фон → столбцы → карточки → шрифт →
-   модалки → списки (порядок CUSTOM_THEME_COLOR_KEYS) */
-.ct-item__dot {
-  width: 12px;
-  height: 12px;
-  border-radius: 4px;
-  box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.35);
+.ct-card__check {
+  flex: none;
+  color: #fff;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.4));
 }
 
-.ct-item__name {
+.ct-card__name {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.35;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  overflow-wrap: anywhere;
+}
+
+/* Правка/удаление поверх карточки (вне кнопки применения):
+   вертикальная колонка у нижнего правого угла — не съедает
+   ширину текстовой зоны имени */
+.ct-card__actions {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  flex-direction: column;
+  display: inline-flex;
+  gap: 4px;
+  z-index: 1;
 }
 
 /* ---------- Редактор своей темы ---------- */
@@ -3742,34 +3868,116 @@ button.tag-chip:hover {
   color: var(--text-muted);
 }
 
-/* ---------- Модал настроек ---------- */
-/* Секции переиспользуют разметку прежнего полноэкранного экрана
-   настроек; скролл — в теле модала (max-height 70vh) */
+/* ---------- Модал настроек (v1.20.0) ---------- */
+/* Окно занимает 80% экрана (80vw × 80vh) с полом ширины/высоты —
+   на маленьких окнах и низких экранах медиа-запросы ниже переводят
+   его в почти полный экран. Тело модала без паддинга: слева
+   сайдбар-вкладки, справа — скроллящаяся панель активной вкладки */
 .settings-modal {
-  max-height: 70vh;
+  width: 80vw;
+  min-width: 760px;
+  max-width: 80vw;
+  height: 80vh;
+  min-height: 540px;
+  max-height: 80vh;
 }
 
-.settings-modal__body {
+/* Тело: flex-контейнер на всю высоту, скролл — только в панели */
+.settings-modal .modal__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  padding: 0;
+  overflow: hidden;
+}
+
+.settings-layout {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  width: 100%;
+}
+
+/* Сайдбар-вкладки: вертикальный список с иконками; активная —
+   акцентная подложка (как у строк списка тем раньше) */
+.settings-nav {
+  flex: none;
+  /* 248px: длиннейший пункт «Резервное копирование» (~176px текста
+     при 13px/600) помещается в одну строку с запасом */
+  width: 248px;
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: 2px;
+  padding: var(--space-6) var(--space-4);
+  border-right: 1px solid var(--border);
+  background: var(--panel-alt);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.settings-nav__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  width: 100%;
+  padding: var(--space-4) var(--space-5);
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--text-md);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.settings-nav__item:hover {
+  background: var(--panel);
+  color: var(--text);
+}
+
+.settings-nav__item--active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* Панель активной вкладки: секции разнесены gap (margin-bottom
+   у секций больше не нужен — правило удалено вместе с классом
+   settings-modal__body) */
+.settings-pane {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-7);
+  padding: var(--space-8) var(--space-9);
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
 }
 
 .settings__section {
-  max-width: 720px;
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
   padding: var(--space-9);
-  margin-bottom: var(--space-7);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--panel);
   box-shadow: var(--shadow);
 }
 
-.settings-modal__body .settings__section:last-child {
-  margin-bottom: 0;
+/* Пара полей на широкую панель (язык + шрифт) */
+.settings__two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-8);
+  align-items: start;
 }
 
 /* Опасная зона: красная рамка-акцент, фон — обычная панель */
@@ -3824,6 +4032,87 @@ button.tag-chip:hover {
   font-size: var(--text-md);
   color: var(--text-muted);
   line-height: 1.55;
+}
+
+/* ---------- Живой предпросмотр компонентов (v1.20.0) ---------- */
+/* Сцена на фоне приложения (--bg): слева столбец доски, справа —
+   элементы управления. Все классы реальные (board-col, task-card,
+   btn, input, switch, segmented, range, select-menu, toast),
+   поэтому предпросмотр перекрашивается вместе с темой */
+.pv__stage {
+  display: grid;
+  grid-template-columns: minmax(240px, 320px) 1fr;
+  gap: var(--space-6);
+  padding: var(--space-6);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+/* Столбец внутри сцены: сетка доски не действует — обычный блок
+   во всю ширину левой колонки, без скролла и FAB-отступа */
+.pv__board {
+  min-width: 0;
+  display: flex;
+}
+
+.pv .board-col {
+  flex: none;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  min-height: 0;
+}
+
+.pv .board-col__list {
+  overflow: visible;
+  padding-bottom: var(--space-5);
+}
+
+/* В предпросмотре нет меню «⋮», поэтому счётчик задач прижимаем
+   к правому краю заголовка (как это делает меню на реальной доске) */
+.pv .board-col__count {
+  margin-left: auto;
+}
+
+/* Правая колонка: кнопки/поля/тумблеры/дропдаун/тост. Поля и
+   слайдер капаются по ширине — не растягиваются на всю сцену;
+   компактные промежутки, чтобы сцена влезала в видимую высоту
+   панели без скролла предпросмотра */
+.pv__controls {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+.pv__label {
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.pv__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.pv__controls .input,
+.pv__controls .range {
+  max-width: 280px;
+}
+
+/* Статичный «открытый» дропдаун: показывает --list-bg; без
+   анимации появления (постоянный элемент предпросмотра) */
+.pv__menu {
+  width: 230px;
+  animation: none;
 }
 
 /* ---------- Переключатель (switch) ---------- */
@@ -4191,6 +4480,70 @@ button.tag-chip:hover {
 
   .titlebar__profile {
     padding: 3px;
+  }
+}
+
+/* ---------- Адаптив модала настроек (v1.20.0) ---------- */
+/* До ~960px и на низких экранах 80% становится тесно — окно
+   разворачивается в почти полный экран (запас 32px) */
+@media (max-width: 960px) {
+  .settings-modal {
+    width: calc(100vw - 32px);
+    min-width: 0;
+    max-width: calc(100vw - 32px);
+    height: calc(100vh - 32px);
+    min-height: 0;
+    max-height: calc(100vh - 32px);
+  }
+}
+
+@media (max-height: 700px) {
+  .settings-modal {
+    height: calc(100vh - 32px);
+    min-height: 0;
+    max-height: calc(100vh - 32px);
+  }
+}
+
+/* Совсем узкие окна: сайдбар складывается в горизонтальную ленту
+   сверху, сцена предпросмотра и пары полей — в одну колонку */
+@media (max-width: 720px) {
+  .settings-layout {
+    flex-direction: column;
+  }
+
+  .settings-nav {
+    width: auto;
+    flex-direction: row;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .settings-nav__item {
+    width: auto;
+    white-space: nowrap;
+  }
+
+  .settings-pane {
+    padding: var(--space-6);
+  }
+
+  .settings__two-col {
+    grid-template-columns: 1fr;
+  }
+
+  .pv__stage {
+    grid-template-columns: 1fr;
+  }
+
+  .profile-cards {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .ct-grid {
+    grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
   }
 }
 /* ============================================================

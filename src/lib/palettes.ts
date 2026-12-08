@@ -49,6 +49,107 @@ export const COLOR_SUGGESTIONS: Record<keyof CustomThemeColors, readonly string[
   modals: ['#ffffff', '#fdfdfd', '#f8fafc', '#f5f5f4', '#1e293b', '#3c3d37'],
   lists: ['#ffffff', '#fdfdfd', '#f5f5f4', '#fafaf9', '#1e293b', '#526d82'],
 };
+
+// ============================================================
+// [START: Палитры для клонирования встроенных тем (v1.20.0)]
+// Стартовые цвета «клона» дефолтной темы в редакторе: шесть
+// поверхностей CustomThemeColors, снятые с CSS-переменных тем в
+// global.css. Кнопка «копия» на карточке профиля открывает редактор
+// с этими значениями — пользователь доводит их до своей темы.
+// Значения color-mix(...) посчитаны заранее (каналы округлены,
+// как в Chromium): лес — столбцы mix(#3c3d37 55%, #181c14) →
+// #2c2e27; океан — mix(#526d82 55%, #27374d) → #3f556a.
+// ============================================================
+
+/** Клон базовой светлой темы (переменные :root в global.css). */
+export const BASE_LIGHT_CLONE_COLORS: CustomThemeColors = {
+  appBg: '#f1f5f9',
+  columns: '#f8fafc',
+  cards: '#ffffff',
+  font: '#0f172a',
+  modals: '#ffffff',
+  lists: '#ffffff',
+};
+
+/** Клон базовой тёмной темы (переменные [data-theme='dark']). */
+export const BASE_DARK_CLONE_COLORS: CustomThemeColors = {
+  appBg: '#0f172a',
+  columns: '#16202f',
+  cards: '#1e293b',
+  font: '#e2e8f0',
+  modals: '#1e293b',
+  lists: '#1e293b',
+};
+
+/**
+ * Клоны готовых профилей: поверхности сняты с [data-profile='...']
+ * в global.css (модалки/списки = --panel профиля, столбцы =
+ * --panel-alt; у леса/океана panel-alt — предвычисленный mix).
+ */
+export const PROFILE_CLONE_COLORS: Record<Exclude<ColorProfile, 'default'>, CustomThemeColors> = {
+  graphite: {
+    appBg: '#f7f7f7',
+    columns: '#eeeeee',
+    cards: '#fdfdfd',
+    font: '#393e46',
+    modals: '#fdfdfd',
+    lists: '#fdfdfd',
+  },
+  forest: {
+    appBg: '#181c14',
+    columns: '#2c2e27',
+    cards: '#3c3d37',
+    font: '#ecdfcc',
+    modals: '#3c3d37',
+    lists: '#3c3d37',
+  },
+  ocean: {
+    appBg: '#27374d',
+    columns: '#3f556a',
+    cards: '#526d82',
+    font: '#dde6ed',
+    modals: '#526d82',
+    lists: '#526d82',
+  },
+  glacier: {
+    appBg: '#f2f2f0',
+    columns: '#f5f5f4',
+    cards: '#ffffff',
+    font: '#1d2125',
+    modals: '#ffffff',
+    lists: '#ffffff',
+  },
+  sandstone: {
+    appBg: '#f2f1ef',
+    columns: '#fafaf9',
+    cards: '#ffffff',
+    font: '#1c1917',
+    modals: '#ffffff',
+    lists: '#ffffff',
+  },
+};
+
+/**
+ * Стартовые цвета клона темы: у профиля — его палитра, у «Стандарта»
+ * — базовая палитра по фактическому режиму (light/dark) на момент
+ * клонирования. Вызывающая сторона передаёт уже разрешённый режим
+ * (у профиля 'default' он следует настройке theme/system и живёт
+ * в data-theme на <html>).
+ * @param profile клонируемый профиль (включая 'default')
+ * @param effectiveBase фактический базовый режим (только для 'default')
+ */
+export function clonePaletteFor(
+  profile: ColorProfile,
+  effectiveBase: 'light' | 'dark',
+): CustomThemeColors {
+  if (profile === 'default') {
+    return effectiveBase === 'dark' ? BASE_DARK_CLONE_COLORS : BASE_LIGHT_CLONE_COLORS;
+  }
+  return PROFILE_CLONE_COLORS[profile];
+}
+// ============================================================
+// [END: Палитры для клонирования встроенных тем]
+// ============================================================
 // ============================================================
 // [END: Палитры-превью для настроек и редактора тем]
 // ============================================================

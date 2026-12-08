@@ -7,9 +7,10 @@
 // --no-sandbox / --disable-gpu (без них headless-запуск падает).
 // Покрытие: запуск, авторизация, онбординг, создание задачи, FAB,
 // поиск, создание столбца, цвета (тег из палитры в деталях +
-// столбец из меню «⋮»), настройки (шестерёнка + смена темы),
-// полноэкранный режим (F11), прокрутка столбцов колесом мыши,
-// выход из профиля. Drag & drop проверяется вручную (см. readme,
+// столбец из меню «⋮»), настройки (шестерёнка + смена темы; v1.20.0 —
+// сайдбар-вкладки, клон профиля в свою тему, сетка квадратных
+// карточек), полноэкранный режим (F11), прокрутка столбцов колесом
+// мыши, выход из профиля. Drag & drop проверяется вручную (см. readme,
 // раздел «Тесты»). Локально этот файл НЕ запускается — держим код
 // логически корректным под текущую структуру доски.
 // ============================================================
@@ -427,12 +428,115 @@ test('шестерёнка открывает модал настроек, см�
   const dialog = window.getByRole('dialog', { name: 'Настройки' });
   await expect(dialog).toBeVisible({ timeout: 5000 });
 
+  // Самовосстановление состояния: активная своя тема из прошлого
+  // прогона закрепляет базовый режим (data-theme считается из её фона)
+  // и ломает проверку радио «Тёмная» — удаляем свои темы через UI
+  while ((await dialog.locator('.ct-card').count()) > 0) {
+    await dialog.locator('.ct-card').first().getByRole('button', { name: 'Удалить тему?' }).click();
+    const confirm = window.getByRole('dialog', { name: 'Удалить тему?' });
+    await confirm.getByRole('button', { name: 'Удалить', exact: true }).click();
+    await expect
+      .poll(() => dialog.locator('.ct-card').count())
+      .toBeLessThan(1);
+  }
+
   // Радио-карточка «Тёмная» применяется немедленно: data-theme на <html>
   await dialog.getByRole('radio', { name: 'Тёмная' }).click();
   await expect(window.locator('html')).toHaveAttribute('data-theme', 'dark');
 
   // Возврат к системной теме; закрытие модала по Esc
   await dialog.getByRole('radio', { name: 'Системная' }).click();
+  await window.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0, { timeout: 5000 });
+
+  await app.close();
+});
+
+test('настройки v1.20.0: сайдбар-вкладки, клон профиля в свою тему, сетка квадратных карточек', async () => {
+  const app = await launchApp();
+  const window = await mainWindow(app);
+  await window.waitForLoadState('domcontentloaded');
+
+  await signInAndOnboard(window);
+
+  await window.getByRole('button', { name: 'Настройки' }).click();
+  const dialog = window.getByRole('dialog', { name: 'Настройки' });
+  await expect(dialog).toBeVisible({ timeout: 5000 });
+
+  // Самовосстановление: удаляем свои темы от прошлых прогонов —
+  // иначе подсказка имени клона сдвинется на «(копия 2)» и активная
+  // тема закрепит базовый режим
+  while ((await dialog.locator('.ct-card').count()) > 0) {
+    await dialog.locator('.ct-card').first().getByRole('button', { name: 'Удалить тему?' }).click();
+    const confirm = window.getByRole('dialog', { name: 'Удалить тему?' });
+    await confirm.getByRole('button', { name: 'Удалить', exact: true }).click();
+    await expect
+      .poll(() => dialog.locator('.ct-card').count())
+      .toBeLessThan(1);
+  }
+
+  // Сайдбар: активна вкладка «Внешний вид», остальные четыре на месте;
+  // на панели — живой предпросмотр компонентов (сцена .pv__stage)
+  await expect(dialog.getByRole('tab', { name: 'Внешний вид' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  for (const name of ['Уведомления', 'Профиль', 'Резервное копирование', 'О приложении']) {
+    await expect(dialog.getByRole('tab', { name })).toBeVisible();
+  }
+  await expect(dialog.locator('.pv__stage')).toBeVisible();
+  await expect(dialog.locator('.pv .board-col')).toBeVisible();
+
+  // Переключение вкладок: уведомления показывают тумблер/порог,
+  // «О приложении» — версию; возврат на «Внешний вид»
+  await dialog.getByRole('tab', { name: 'Уведомления' }).click();
+  await expect(
+    dialog.getByRole('switch', { name: 'Системные уведомления о дедлайнах' }),
+  ).toBeVisible();
+  await dialog.getByRole('tab', { name: 'О приложении' }).click();
+  await expect(dialog.getByText('1.20.0')).toBeVisible();
+  await dialog.getByRole('tab', { name: 'Внешний вид' }).click();
+  await expect(dialog.locator('.pv__stage')).toBeVisible();
+
+  // Кнопка «копия» на карточке профиля «Ледник»: редактор создания
+  // открывается с именем-подсказкой и клоном палитры ледника
+  await dialog.getByRole('button', { name: 'Скопировать тему «Ледник»' }).click();
+  const editor = window.getByRole('dialog', { name: 'Новая тема' });
+  await expect(editor).toBeVisible({ timeout: 5000 });
+  await expect(editor.getByLabel('Название')).toHaveValue('Ледник (копия)');
+
+  // Сохраняем клон без правок: тема применяется немедленно
+  // (data-profile=custom, как у любой своей темы)
+  await editor.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(window.locator('html')).toHaveAttribute('data-profile', 'custom');
+  await expect(editor).toHaveCount(0, { timeout: 5000 });
+
+  // Сетка квадратных карточек: клон появился и активен; карточка
+  // действительно квадратная (aspect-ratio, допуск на сабпиксели)
+  const card = dialog.locator('.ct-card--active');
+  await expect(card).toHaveCount(1);
+  await expect(card.locator('.ct-card__name')).toHaveText('Ледник (копия)');
+  const box = await card.boundingBox();
+  expect(box).not.toBeNull();
+  expect(Math.abs((box?.width ?? 0) - (box?.height ?? 0))).toBeLessThan(4);
+
+  // Повторное клонирование того же профиля: имя-подсказка избегает
+  // коллизии («Ледник (копия 2)») — валидация имени пройдёт сразу
+  await dialog.getByRole('button', { name: 'Скопировать тему «Ледник»' }).click();
+  await expect(editor.getByLabel('Название')).toHaveValue('Ледник (копия 2)');
+  await editor.getByRole('button', { name: 'Отмена', exact: true }).click();
+  await expect(editor).toHaveCount(0, { timeout: 5000 });
+
+  // Удаление своей темы: подтверждение, карточек не осталось,
+  // активная тема сброшена (data-profile снят с <html>)
+  await card.getByRole('button', { name: 'Удалить тему?' }).click();
+  const confirm = window.getByRole('dialog', { name: 'Удалить тему?' });
+  await expect(confirm).toBeVisible({ timeout: 5000 });
+  await confirm.getByRole('button', { name: 'Удалить', exact: true }).click();
+  await expect(dialog.locator('.ct-card')).toHaveCount(0, { timeout: 5000 });
+  await expect(window.locator('html')).not.toHaveAttribute('data-profile', 'custom');
+
+  // Закрытие настроек по Esc
   await window.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0, { timeout: 5000 });
 
