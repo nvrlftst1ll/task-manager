@@ -367,6 +367,15 @@ export const DEFAULT_SETTINGS: Settings = {
  */
 export interface TaskApi {
   platform: string;
+  /**
+   * Сигнал «renderer готов» для splash-экрана: main закрывает
+   * заставку и показывает главное окно (IPC-канал 'app-ready').
+   * Реализуется только preload'ом Electron; браузерный фолбэк
+   * (localStorageApi) метода не имеет, поэтому поле опционально —
+   * в App.tsx вызов идёт через optional chaining:
+   * window.taskApi?.appReady?.().
+   */
+  appReady?(): void;
   tasks: {
     /** Только НЕархивированные задачи указанного владельца (доска). */
     list(ownerId: string): Promise<Task[]>;

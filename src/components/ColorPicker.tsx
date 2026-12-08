@@ -1,12 +1,14 @@
 // ============================================================
-// [START: Color picker — визуальный выбор + HEX/RGB]
-// Кастомный цвет для тегов и столбцов: область насыщенность/
-// яркость + ползунок оттенка (HSV) и текстовые поля, живущие
-// поверх общего драйфта. Поля синхронизированы: SV/hue пересчитывают
-// hex и R/G/B, коммит HEX/RGB пересчитывает HSV. Пресеты передаёт
-// вызывающая сторона (TAG_COLORS/COLUMN_COLORS) — клик по пресету
-// применяется немедленно и закрывает пикер (onDone). Сам компонент
-// НЕ позиционируется: рендерится обычным блоком в попапах/меню.
+// [START: Color picker — визуальный выбор + 5 форматов ввода]
+// Универсальный пикер: область насыщенность/яркость + ползунок
+// оттенка (HSV) и текстовые поля, живущие поверх общего драйфта.
+// Формат полей переключается вкладками: HEX | RGB | HSL | LCH |
+// OKLCH; поля синхронизированы — SV/hue пересчитывают все зеркала,
+// коммит поля пересчитывает HSV и канонический hex. Пресеты
+// передаёт вызывающая сторона (TAG_COLORS/COLUMN_COLORS/подсказки
+// редактора тем) — клик по пресету применяется немедленно и
+// закрывает пикер (onDone). Сам компонент НЕ позиционируется:
+// рендерится обычным блоком в попапах/меню.
 // ============================================================
 import {
   useEffect,
@@ -19,13 +21,22 @@ import {
 import {
   clampChannel,
   colorToHex,
+  formatHsl,
+  formatLch,
+  formatOklch,
   formatRgb,
   hexToRgb,
+  hslToRgb,
   hsvToRgb,
   isCustomColor,
+  lchToRgb,
+  oklchToRgb,
   parseColorText,
   rgbToHex,
+  rgbToHsl,
   rgbToHsv,
+  rgbToLch,
+  rgbToOklch,
 } from '../lib/color';
 import type { TagColor } from '../types';
 import { useTranslation } from '../lib/i18n';
@@ -33,7 +44,7 @@ import { useTranslation } from '../lib/i18n';
 interface ColorPickerProps {
   /** Текущее значение (именованный пресет или #rrggbb). */
   value: string;
-  /** Пресеты (TAG_COLORS или COLUMN_COLORS); рендерятся свотчами над областью выбора. */
+  /** Пресеты (TAG_COLORS/COLUMN_COLORS/подсказки); рендерятся свотчами над областью выбора. */
   presets: readonly string[];
   /** Выбор цвета: именованный пресет либо #rrggbb. */
   onChange: (color: string) => void;
@@ -41,12 +52,33 @@ interface ColorPickerProps {
   onDone: () => void;
 }
 
+/** Формат текстовых полей. */
+type PickerFormat = 'hex' | 'rgb' | 'hsl' | 'lch' | 'oklch';
+/** Трёхполевые форматы (все, кроме hex). */
+type TripleFormat = Exclude<PickerFormat, 'hex'>;
+
+const FORMATS: readonly PickerFormat[] = ['hex', 'rgb', 'hsl', 'lch', 'oklch'];
+
+/** Зеркала-тройки для трёхполевых форматов (канонические числа). */
+interface HslMirror {
+  h: number;
+  s: number;
+  l: number;
+}
+interface LchMirror {
+  l: number;
+  c: number;
+  h: number;
+}
+
 /**
  * Драйфт пикера: HSV — источник истины визуальной части; r/g/b и
- * hex — точные канонические зеркала (хранятся явно, без HSV-круга:
- * ввод «100» не должен превращаться в «99» после round-trip).
- * Текстовые поля допускают промежуточный ввод; hexText хранится
- * БЕЗ решётки: префикс «#» рендерится рядом.
+ * hex — точные канонические зеркала; hsl/lch/oklch — зеркала
+ * полной точности (для коммитов полей), их отображения
+ * округляются только на выводе. Тексты полей допускают
+ * промежуточный ввод: коммит живого числа НЕ переписывает текст
+ * редактируемого поля (иначе «0.15» превратилось бы в «0» после
+ * ввода «0.») — нормализация происходит на blur.
  */
 interface ColorDraft {
   h: number;
@@ -58,11 +90,16 @@ interface ColorDraft {
   b: number;
   /** Канонический hex драйфта (`#rrggbb`, нижний регистр). */
   hex: string;
+  /** HSL-зеркало: h 0..360, s/l 0..100. */
+  hsl: HslMirror;
+  /** LCH-зеркало (D50): l 0..100, c 0..~150, h 0..360. */
+  lch: LchMirror;
+  /** OKLCH-зеркало (Oklab): l 0..1, c 0..~0.4, h 0..360. */
+  oklch: LchMirror;
   /** Текст HEX-поля без решётки (свободный ввод пользователя). */
   hexText: string;
-  rText: string;
-  gText: string;
-  bText: string;
+  /** Тексты трёхполевых форматов (свободный ввод). */
+  texts: Record<TripleFormat, [string, string, string]>;
   /** Неверный текст HEX-поля: красная рамка, значение не применяется. */
   hexInvalid: boolean;
 }
@@ -75,43 +112,79 @@ const HUE_KEYBOARD_STEP = 3;
 /** Клампит значение в 0..1. */
 const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
 
-/** Строит консистентный драйфт из HSV (зеркала — из hsvToRgb). */
-function draftFromHsv(h: number, s: number, v: number): ColorDraft {
-  return draftFromRgb(hsvToRgb({ h, s, v }), { h, s, v });
+/** Отображение HSL: целые (CSS-стиль hsl(210, 40%, 96%)). */
+function displayHsl(m: HslMirror): [string, string, string] {
+  return [String(Math.round(m.h)), String(Math.round(m.s)), String(Math.round(m.l))];
+}
+
+/** Отображение LCH: 2 знака после запятой. */
+function displayLch(m: LchMirror): [string, string, string] {
+  return [m.l.toFixed(2), m.c.toFixed(2), m.h.toFixed(2)];
+}
+
+/** Отображение OKLCH: L в процентах (1 знак), C — 3 знака, H — 1 знак. */
+function displayOklch(m: LchMirror): [string, string, string] {
+  return [(m.l * 100).toFixed(1), m.c.toFixed(3), m.h.toFixed(1)];
 }
 
 /**
- * Строит драйфт из каналов RGB: r/g/b, hex и тексты — точные
- * значения; HSV для визуальных курсоров передаётся опционально
- * (иначе считается через rgbToHsv).
+ * Канонические тексты полей из зеркал драйфта — то, что blur
+ * возвращает пользовательскому тексту (округлённое отображение).
  */
-function draftFromRgb(
-  rgb: { r: number; g: number; b: number },
-  hsv?: { h: number; s: number; v: number },
-): ColorDraft {
-  const hex = rgbToHex(rgb.r, rgb.g, rgb.b);
-  const { h, s, v } = hsv ?? rgbToHsv(rgb);
+function canonicalTextFor(prev: ColorDraft, fmt: TripleFormat): [string, string, string] {
+  if (fmt === 'rgb') return [String(prev.r), String(prev.g), String(prev.b)];
+  if (fmt === 'hsl') return displayHsl(prev.hsl);
+  if (fmt === 'lch') return displayLch(prev.lch);
+  return displayOklch(prev.oklch);
+}
+
+/**
+ * Строит консистентный драйфт из каналов RGB: все зеркала и тексты
+ * пересчитываются из канонического цвета.
+ */
+function draftFromRgbChannels(r: number, g: number, b: number): ColorDraft {
+  const rr = clampChannel(r);
+  const gg = clampChannel(g);
+  const bb = clampChannel(b);
+  const hex = rgbToHex(rr, gg, bb);
+  const hsv = rgbToHsv({ r: rr, g: gg, b: bb });
+  const hsl = rgbToHsl({ r: rr, g: gg, b: bb });
+  const lch = rgbToLch({ r: rr, g: gg, b: bb });
+  const oklch = rgbToOklch({ r: rr, g: gg, b: bb });
   return {
-    h,
-    s,
-    v,
-    r: rgb.r,
-    g: rgb.g,
-    b: rgb.b,
+    h: hsv.h,
+    s: hsv.s,
+    v: hsv.v,
+    r: rr,
+    g: gg,
+    b: bb,
     hex,
+    hsl,
+    lch,
+    oklch,
     hexText: hex.slice(1),
-    rText: String(rgb.r),
-    gText: String(rgb.g),
-    bText: String(rgb.b),
+    texts: {
+      rgb: [String(rr), String(gg), String(bb)],
+      hsl: displayHsl(hsl),
+      lch: displayLch(lch),
+      oklch: displayOklch(oklch),
+    },
     hexInvalid: false,
   };
+}
+
+/** Строит консистентный драйфт из HSV (зеркала — из hsvToRgb-каналов). */
+function draftFromHsv(h: number, s: number, v: number): ColorDraft {
+  const { r, g, b } = hsvToRgb({ h, s, v });
+  return draftFromRgbChannels(r, g, b);
 }
 
 /** Строит драйфт из канонического hex. */
 function draftFromHex(hex: string): ColorDraft {
   // hex приходит из colorToHex/parseColorText — всегда валиден;
   // фолбэк подстраховывает прямой вызов извне
-  return draftFromRgb(hexToRgb(hex) ?? { r: 100, g: 116, b: 139 });
+  const rgb = hexToRgb(hex) ?? { r: 100, g: 116, b: 139 };
+  return draftFromRgbChannels(rgb.r, rgb.g, rgb.b);
 }
 
 /** Текущее значение (пресет или hex) → начальный драйфт. */
@@ -119,10 +192,103 @@ function draftFromValue(value: string): ColorDraft {
   return draftFromHex(colorToHex(value));
 }
 
-/** Универсальный пикер цвета: пресеты + SV + hue + HEX/RGB. */
+/** Спецификация одного поля трёхполевого формата. */
+interface FieldSpec {
+  /** Подпись внутри поля (латинская буква + единица). */
+  label: string;
+  /** Ключ i18n для aria-label. */
+  ariaKey:
+    | 'colorPicker.red'
+    | 'colorPicker.green'
+    | 'colorPicker.blue'
+    | 'colorPicker.hueLabel'
+    | 'colorPicker.saturationLabel'
+    | 'colorPicker.lightnessLabel'
+    | 'colorPicker.chromaLabel';
+  min: number;
+  max: number;
+  step: number;
+}
+
+/** Спецификации полей по форматам (порядок — как в CSS-записи). */
+const FIELD_SPECS: Record<TripleFormat, readonly FieldSpec[]> = {
+  rgb: [
+    { label: 'R', ariaKey: 'colorPicker.red', min: 0, max: 255, step: 1 },
+    { label: 'G', ariaKey: 'colorPicker.green', min: 0, max: 255, step: 1 },
+    { label: 'B', ariaKey: 'colorPicker.blue', min: 0, max: 255, step: 1 },
+  ],
+  hsl: [
+    { label: 'H°', ariaKey: 'colorPicker.hueLabel', min: 0, max: 360, step: 1 },
+    { label: 'S%', ariaKey: 'colorPicker.saturationLabel', min: 0, max: 100, step: 1 },
+    { label: 'L%', ariaKey: 'colorPicker.lightnessLabel', min: 0, max: 100, step: 1 },
+  ],
+  lch: [
+    { label: 'L', ariaKey: 'colorPicker.lightnessLabel', min: 0, max: 100, step: 0.01 },
+    { label: 'C', ariaKey: 'colorPicker.chromaLabel', min: 0, max: 150, step: 0.01 },
+    { label: 'H°', ariaKey: 'colorPicker.hueLabel', min: 0, max: 360, step: 0.01 },
+  ],
+  oklch: [
+    { label: 'L%', ariaKey: 'colorPicker.lightnessLabel', min: 0, max: 100, step: 0.1 },
+    { label: 'C', ariaKey: 'colorPicker.chromaLabel', min: 0, max: 0.4, step: 0.001 },
+    { label: 'H°', ariaKey: 'colorPicker.hueLabel', min: 0, max: 360, step: 0.1 },
+  ],
+};
+
+/** Диапазоны клампа для коммитов (индекс поля → значение в системе формата). */
+const CLAMPERS: Record<TripleFormat, readonly ((n: number) => number)[]> = {
+  rgb: [(n) => clampChannel(n), (n) => clampChannel(n), (n) => clampChannel(n)],
+  hsl: [
+    (n) => Math.min(360, Math.max(0, n)),
+    (n) => Math.min(100, Math.max(0, n)),
+    (n) => Math.min(100, Math.max(0, n)),
+  ],
+  lch: [
+    (n) => Math.min(100, Math.max(0, n)),
+    (n) => Math.min(150, Math.max(0, n)),
+    (n) => ((Math.min(360, Math.max(0, n)) % 360) + 360) % 360,
+  ],
+  oklch: [
+    (n) => Math.min(100, Math.max(0, n)),
+    (n) => Math.min(0.4, Math.max(0, n)),
+    (n) => ((Math.min(360, Math.max(0, n)) % 360) + 360) % 360,
+  ],
+};
+
+/**
+ * Применяет новое значение одного поля формата: остальные
+ * компоненты берутся из зеркал полной точности. Текст
+ * редактируемого поля сохраняется как есть (нормализация — blur).
+ */
+function applyFieldValue(prev: ColorDraft, format: TripleFormat, index: 0 | 1 | 2, value: number): ColorDraft {
+  if (format === 'rgb') {
+    const channels: [number, number, number] = [prev.r, prev.g, prev.b];
+    channels[index] = clampChannel(value);
+    return draftFromRgbChannels(channels[0], channels[1], channels[2]);
+  }
+  if (format === 'hsl') {
+    const mirror: [number, number, number] = [prev.hsl.h, prev.hsl.s, prev.hsl.l];
+    mirror[index] = CLAMPERS.hsl[index](value);
+    const rgb = hslToRgb({ h: mirror[0], s: mirror[1], l: mirror[2] });
+    return draftFromRgbChannels(rgb.r, rgb.g, rgb.b);
+  }
+  if (format === 'lch') {
+    const mirror: [number, number, number] = [prev.lch.l, prev.lch.c, prev.lch.h];
+    mirror[index] = CLAMPERS.lch[index](value);
+    const rgb = lchToRgb({ l: mirror[0], c: mirror[1], h: mirror[2] });
+    return draftFromRgbChannels(rgb.r, rgb.g, rgb.b);
+  }
+  const mirror: [number, number, number] = [prev.oklch.l, prev.oklch.c, prev.oklch.h];
+  // поле L — в процентах, зеркало хранит 0..1
+  mirror[index] = index === 0 ? CLAMPERS.oklch[0](value) / 100 : CLAMPERS.oklch[index](value);
+  const rgb = oklchToRgb({ l: mirror[0], c: mirror[1], h: mirror[2] });
+  return draftFromRgbChannels(rgb.r, rgb.g, rgb.b);
+}
+
+/** Универсальный пикер цвета: пресеты + SV + hue + 5 форматов полей. */
 export function ColorPicker({ value, presets, onChange, onDone }: ColorPickerProps) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<ColorDraft>(() => draftFromValue(value));
+  const [format, setFormat] = useState<PickerFormat>('hex');
   const hexInputRef = useRef<HTMLInputElement | null>(null);
 
   // Внешнее значение могло измениться, пока пикер открыт (другое окно,
@@ -144,54 +310,57 @@ export function ColorPicker({ value, presets, onChange, onDone }: ColorPickerPro
   };
 
   /**
-   * Коммит текста HEX-поля: parseColorText (в т.ч. rgb(...) и ввод
-   * без решётки); мусор помечает поле красной рамкой без применения.
+   * Коммит текста HEX-поля: parseColorText (hex, rgb(), hsl(),
+   * lch(), oklch() — с решёткой и без); мусор помечает поле
+   * красной рамкой без применения.
    */
   const commitHex = () => {
     setDraft((prev) => {
       const parsed = parseColorText(prev.hexText);
       if (parsed === null) return { ...prev, hexInvalid: true };
-      return draftFromRgb(hexToRgb(parsed) ?? { r: 100, g: 116, b: 139 });
+      const rgb = hexToRgb(parsed) ?? { r: 100, g: 116, b: 139 };
+      return draftFromRgbChannels(rgb.r, rgb.g, rgb.b);
     });
   };
 
   /**
-   * Коммит канала RGB: число клампится в 0..255 и применяется;
-   * пустой/нечисловой текст — просто текст (значение не меняется).
+   * Коммит поля трёхполевого формата: живое число применяется
+   * сразу (клампится), но текст редактируемого поля НЕ
+   * нормализуется — иначе ввод десятичных («0.» → «0») ломается.
    */
-  const commitChannel = (channel: 'r' | 'g' | 'b', raw: string) => {
+  const commitField = (fmt: TripleFormat, index: 0 | 1 | 2, raw: string) => {
     setDraft((prev) => {
-      const textOnly: ColorDraft =
-        channel === 'r'
-          ? { ...prev, rText: raw }
-          : channel === 'g'
-            ? { ...prev, gText: raw }
-            : { ...prev, bText: raw };
+      const texts = { ...prev.texts } as ColorDraft['texts'];
+      const triple = [...prev.texts[fmt]] as [string, string, string];
+      triple[index] = raw;
+      texts[fmt] = triple;
+      const textOnly: ColorDraft = { ...prev, texts };
       if (raw.trim() === '') return textOnly;
       const num = Number(raw);
       if (!Number.isFinite(num)) return textOnly;
-      // точные каналы драйфта — без HSV-круга
-      const next =
-        channel === 'r'
-          ? { ...prev, r: clampChannel(num) }
-          : channel === 'g'
-            ? { ...prev, g: clampChannel(num) }
-            : { ...prev, b: clampChannel(num) };
-      return draftFromRgb(next);
+      const next = applyFieldValue(prev, fmt, index, num);
+      // сохраняем пользовательский текст редактируемого поля
+      const nextTexts = { ...next.texts } as ColorDraft['texts'];
+      const nextTriple = [...next.texts[fmt]] as [string, string, string];
+      nextTriple[index] = raw;
+      nextTexts[fmt] = nextTriple;
+      return { ...next, texts: nextTexts };
     });
   };
 
   /**
-   * Blur канала: возвращает тексту каноническое значение (чинит
-   * пустой/нечисловой ввод, потерянный после onChange).
+   * Blur поля: возвращает тексту каноническое отображение из
+   * зеркал (чинит пустой/нечисловой ввод и округляет число).
    */
-  const normalizeChannelText = (channel: 'r' | 'g' | 'b') => {
+  const normalizeField = (fmt: TripleFormat, index: 0 | 1 | 2) => {
     setDraft((prev) => {
-      if (channel === 'r')
-        return prev.rText === String(prev.r) ? prev : { ...prev, rText: String(prev.r) };
-      if (channel === 'g')
-        return prev.gText === String(prev.g) ? prev : { ...prev, gText: String(prev.g) };
-      return prev.bText === String(prev.b) ? prev : { ...prev, bText: String(prev.b) };
+      const canonical = canonicalTextFor(prev, fmt)[index];
+      if (prev.texts[fmt][index] === canonical) return prev;
+      const texts = { ...prev.texts } as ColorDraft['texts'];
+      const triple = [...prev.texts[fmt]] as [string, string, string];
+      triple[index] = canonical;
+      texts[fmt] = triple;
+      return { ...prev, texts };
     });
   };
 
@@ -316,6 +485,16 @@ export function ColorPicker({ value, presets, onChange, onDone }: ColorPickerPro
 
   const valueIsCustom = value.startsWith('#');
 
+  /** Тултип HEX-поля: цвет во всех форматах (по строке на формат). */
+  const hexTooltip = [
+    formatRgb(draft.hex),
+    formatHsl(draft.hex),
+    formatLch(draft.hex),
+    formatOklch(draft.hex),
+  ]
+    .filter(Boolean)
+    .join('\n');
+
   return (
     <div className="cp">
       {/* Пресеты над областью выбора + индикатор «Свой цвет»:
@@ -338,14 +517,17 @@ export function ColorPicker({ value, presets, onChange, onDone }: ColorPickerPro
           />
         ))}
         {/* Кастомный свотч-индикатор: активен, когда value — hex;
-            клик фокусирует поле HEX (ввод своего цвета) */}
+            клик раскрывает формат HEX и фокусирует поле ввода */}
         <button
           type="button"
           className={`cp-preset cp-preset--custom${valueIsCustom ? ' cp-preset--active' : ''}`}
           aria-pressed={valueIsCustom}
           aria-label={t('color.custom')}
           title={t('color.custom')}
-          onClick={() => hexInputRef.current?.focus()}
+          onClick={() => {
+            setFormat('hex');
+            requestAnimationFrame(() => hexInputRef.current?.focus());
+          }}
         />
       </div>
 
@@ -389,97 +571,91 @@ export function ColorPicker({ value, presets, onChange, onDone }: ColorPickerPro
         />
       </div>
 
-      <div className="cp__fields">
-        {/* HEX-поле: префикс «#», моно-шрифт; Enter/blur коммитит,
-            мусор — красная рамка без применения */}
-        <label className={`cp__hex${draft.hexInvalid ? ' cp__hex--invalid' : ''}`}>
-          <span className="cp__hex-prefix" aria-hidden="true">
-            #
-          </span>
-          <input
-            ref={hexInputRef}
-            className="cp__hex-input"
-            type="text"
-            value={draft.hexText}
-            aria-label={t('colorPicker.hexLabel')}
-            title={formatRgb(draft.hex)}
-            spellCheck={false}
-            autoComplete="off"
-            maxLength={24}
-            onChange={(event) => {
-              // ввод сбрасывает прежнюю невалидность — проверим на коммите
-              setDraft((prev) => ({ ...prev, hexText: event.target.value, hexInvalid: false }));
-            }}
-            onBlur={commitHex}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                // внутри <form> Enter обязан коммитить поле, а не сабмитить
-                event.preventDefault();
-                commitHex();
-              }
-            }}
-          />
-        </label>
-        {draft.hexInvalid && <span className="cp__error">{t('colorPicker.invalid')}</span>}
-
-        {/* Три канала RGB: подпись внутри поля, ввод клампится */}
-        <div className="cp__rgb" role="group" aria-label={t('colorPicker.rgbLabel')}>
-          <label className="cp__rgb-field">
-            <span className="cp__rgb-label" aria-hidden="true">
-              R
-            </span>
-            <input
-              className="cp__rgb-input"
-              type="number"
-              min={0}
-              max={255}
-              value={draft.rText}
-              aria-label={t('colorPicker.red')}
-              onChange={(event) => commitChannel('r', event.target.value)}
-              onBlur={() => normalizeChannelText('r')}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') event.preventDefault();
-              }}
-            />
-          </label>
-          <label className="cp__rgb-field">
-            <span className="cp__rgb-label" aria-hidden="true">
-              G
-            </span>
-            <input
-              className="cp__rgb-input"
-              type="number"
-              min={0}
-              max={255}
-              value={draft.gText}
-              aria-label={t('colorPicker.green')}
-              onChange={(event) => commitChannel('g', event.target.value)}
-              onBlur={() => normalizeChannelText('g')}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') event.preventDefault();
-              }}
-            />
-          </label>
-          <label className="cp__rgb-field">
-            <span className="cp__rgb-label" aria-hidden="true">
-              B
-            </span>
-            <input
-              className="cp__rgb-input"
-              type="number"
-              min={0}
-              max={255}
-              value={draft.bText}
-              aria-label={t('colorPicker.blue')}
-              onChange={(event) => commitChannel('b', event.target.value)}
-              onBlur={() => normalizeChannelText('b')}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') event.preventDefault();
-              }}
-            />
-          </label>
-        </div>
+      {/* Переключатель формата полей */}
+      <div className="cp__formats" role="radiogroup" aria-label={t('colorPicker.formatLabel')}>
+        {FORMATS.map((fmt) => (
+          <button
+            key={fmt}
+            type="button"
+            role="radio"
+            aria-checked={format === fmt}
+            className={`cp-format${format === fmt ? ' cp-format--active' : ''}`}
+            onClick={() => setFormat(fmt)}
+          >
+            {fmt.toUpperCase()}
+          </button>
+        ))}
       </div>
+
+      {format === 'hex' ? (
+        <>
+          {/* HEX-поле: префикс «#», моно-шрифт; Enter/blur коммитит,
+              мусор — красная рамка без применения. Свободный текст
+              понимает и функциональные записи (rgb/hsl/lch/oklch) */}
+          <div className="cp__fields">
+            <label className={`cp__hex${draft.hexInvalid ? ' cp__hex--invalid' : ''}`}>
+              <span className="cp__hex-prefix" aria-hidden="true">
+                #
+              </span>
+              <input
+                ref={hexInputRef}
+                className="cp__hex-input"
+                type="text"
+                value={draft.hexText}
+                aria-label={t('colorPicker.hexLabel')}
+                title={hexTooltip}
+                spellCheck={false}
+                autoComplete="off"
+                maxLength={40}
+                onChange={(event) => {
+                  // ввод сбрасывает прежнюю невалидность — проверим на коммите
+                  setDraft((prev) => ({ ...prev, hexText: event.target.value, hexInvalid: false }));
+                }}
+                onBlur={commitHex}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    // внутри <form> Enter обязан коммитить поле, а не сабмитить
+                    event.preventDefault();
+                    commitHex();
+                  }
+                }}
+              />
+            </label>
+            {draft.hexInvalid && <span className="cp__error">{t('colorPicker.invalid')}</span>}
+          </div>
+        </>
+      ) : (
+        <div
+          className="cp__channels"
+          role="group"
+          aria-label={format === 'rgb' ? t('colorPicker.rgbLabel') : format === 'hsl' ? t('colorPicker.hslLabel') : format === 'lch' ? t('colorPicker.lchLabel') : t('colorPicker.oklchLabel')}
+        >
+          {FIELD_SPECS[format].map((spec, index) => {
+            const idx = index as 0 | 1 | 2;
+            return (
+              <label className="cp__channel" key={spec.label}>
+                <span className="cp__channel-label" aria-hidden="true">
+                  {spec.label}
+                </span>
+                <input
+                  className="cp__channel-input"
+                  type="number"
+                  min={spec.min}
+                  max={spec.max}
+                  step={spec.step}
+                  value={draft.texts[format][idx]}
+                  aria-label={t(spec.ariaKey)}
+                  onChange={(event) => commitField(format, idx, event.target.value)}
+                  onBlur={() => normalizeField(format, idx)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') event.preventDefault();
+                  }}
+                />
+              </label>
+            );
+          })}
+        </div>
+      )}
 
       <button type="button" className="btn btn--primary cp__apply" onClick={handleApply}>
         {t('colorPicker.apply')}
@@ -488,5 +664,5 @@ export function ColorPicker({ value, presets, onChange, onDone }: ColorPickerPro
   );
 }
 // ============================================================
-// [END: Color picker — визуальный выбор + HEX/RGB]
+// [END: Color picker — визуальный выбор + 5 форматов ввода]
 // ============================================================

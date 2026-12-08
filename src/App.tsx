@@ -100,6 +100,23 @@ export default function App() {
     if (settingsOnboarded) completeOnboarding();
   }, [settingsLoaded, settingsOnboarded, profile, profileOnboarded, completeOnboarding]);
 
+  // Splash-экран Electron (v1.17.0): сигнал «приложение готов»
+  // (window.taskApi.appReady() → IPC 'app-ready') отправляется после
+  // начальной загрузки данных — настройки, пользовательские темы,
+  // столбцы и, для восстановленного профиля, его задачи (доска).
+  // Без профиля задачи не ждём: экран входа статичен. Ошибки
+  // загрузки не блокируют показ: сторы выставляют флаги и в catch.
+  // В браузерном фолбэке window.taskApi нет — optional chaining
+  // просто пропускает вызов; StrictMode может вызвать его дважды —
+  // это безвредно (main слушает ipcMain.once).
+  const themesLoaded = useCustomThemesStore((s) => s.loaded);
+  const columnsLoading = useColumnsStore((s) => s.loading);
+  useEffect(() => {
+    if (!ready || !settingsLoaded || !themesLoaded || columnsLoading) return;
+    if (profile !== null && loading) return;
+    window.taskApi?.appReady?.();
+  }, [ready, settingsLoaded, themesLoaded, columnsLoading, profile, loading]);
+
   // Язык интерфейса отражается в <html lang> — для скринридеров
   // и системных подсказок браузера
   const language = useSettingsStore((s) => s.settings.language);

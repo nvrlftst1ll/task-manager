@@ -48,8 +48,12 @@ export function normalizeHexColor(value: unknown): HexColor | null {
 
 /**
  * Разбирает пользовательский текст поля HEX: всё, что умеет
- * normalizeHexColor, ПЛЮС строки вида `rgb(52, 168, 83)` и
- * `rgb(52 168 83)` (числа 0–255, допускаются пробелы).
+ * normalizeHexColor, ПЛЮС функциональные записи CSS — `rgb(...)`,
+ * `hsl(...)`, `lch(...)` и `oklch(...)` (регистр имени не важен,
+ * компоненты через запятую или пробел; оттенок — число или
+ * deg/grad/rad/turn; проценты и обычные числа принимаются
+ * по правилам CSS Color 4). Альфа-компонент (4-й аргумент)
+ * не поддерживается нигде — как и в rgb(): только 3 компонента.
  * @param text сырой текст из поля ввода
  * @returns канонический `#rrggbb` либо null
  */
@@ -57,15 +61,106 @@ export function parseColorText(text: string): HexColor | null {
   const hex = normalizeHexColor(text);
   if (hex !== null) return hex;
   if (typeof text !== 'string') return null;
-  const match = text
+  const rgbMatch = text
     .trim()
     .match(/^rgb\(\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*\)$/i);
+  if (rgbMatch) {
+    const r = Number(rgbMatch[1]);
+    const g = Number(rgbMatch[2]);
+    const b = Number(rgbMatch[3]);
+    if (r > 255 || g > 255 || b > 255) return null;
+    return rgbToHex(r, g, b);
+  }
+  const hslMatch = text.trim().match(makeFunctionPattern('hsl'));
+  if (hslMatch) {
+    const h = parseHueComponent(hslMatch[1]);
+    const s = parseScaleComponent(hslMatch[2], 100);
+    const l = parseScaleComponent(hslMatch[3], 100);
+    if (h === null || s === null || l === null) return null;
+    const rgb = hslToRgb({ h, s, l });
+    return rgbToHex(rgb.r, rgb.g, rgb.b);
+  }
+  const lchMatch = text.trim().match(makeFunctionPattern('lch'));
+  if (lchMatch) {
+    const lightness = parseScaleComponent(lchMatch[1], 100);
+    const chroma = parseScaleComponent(lchMatch[2], 150);
+    const hue = parseHueComponent(lchMatch[3]);
+    if (lightness === null || chroma === null || hue === null) return null;
+    const rgb = lchToRgb({ l: lightness, c: chroma, h: hue });
+    return rgbToHex(rgb.r, rgb.g, rgb.b);
+  }
+  const oklchMatch = text.trim().match(makeFunctionPattern('oklch'));
+  if (oklchMatch) {
+    const lightness = parseScaleComponent(oklchMatch[1], 1);
+    const chroma = parseScaleComponent(oklchMatch[2], 0.4);
+    const hue = parseHueComponent(oklchMatch[3]);
+    if (lightness === null || chroma === null || hue === null) return null;
+    const rgb = oklchToRgb({ l: lightness, c: chroma, h: hue });
+    return rgbToHex(rgb.r, rgb.g, rgb.b);
+  }
+  return null;
+}
+
+/** Основа числа: целое/дробное со знаком (для функциональных записей). */
+const FUNC_NUMBER = String.raw`-?\d*\.?\d+`;
+
+/**
+ * Строит регулярное выражение для функциональной записи цвета
+ * (3 компонента, разделитель — запятая или пробел). Каждая группа
+ * захватывает компонент ЦЕЛИКОМ (число + опциональные %/единицы
+ * угла) — разбор числа и единицы делают parseHueComponent /
+ * parseScaleComponent. Имя функции регистронезависимо.
+ */
+function makeFunctionPattern(name: 'hsl' | 'lch' | 'oklch'): RegExp {
+  const part = `((?:${FUNC_NUMBER})(?:%|deg|grad|rad|turn)?)`;
+  return new RegExp(
+    `^${name}\\(\\s*${part}\\s*[, ]\\s*${part}\\s*[, ]\\s*${part}\\s*\\)$`,
+    'i',
+  );
+}
+
+/**
+ * Разбирает компонент оттенка из функциональной записи: число
+ * с единицей deg (по умолчанию), grad (×0.9°), rad (×180/π°)
+ * или turn (×360°); результат приводится к диапазону 0..360.
+ * @returns градусы 0..360 либо null для мусора
+ */
+function parseHueComponent(raw: string | undefined): number | null {
+  if (raw === undefined) return null;
+  const match = raw.match(/^(-?\d*\.?\d+)(%|deg|grad|rad|turn)?$/);
   if (!match) return null;
-  const r = Number(match[1]);
-  const g = Number(match[2]);
-  const b = Number(match[3]);
-  if (r > 255 || g > 255 || b > 255) return null;
-  return rgbToHex(r, g, b);
+  const value = Number(match[1]);
+  if (!Number.isFinite(value)) return null;
+  let degrees = value;
+  switch (match[2]) {
+    case 'grad':
+      degrees = value * 0.9;
+      break;
+    case 'rad':
+      degrees = (value * 180) / Math.PI;
+      break;
+    case 'turn':
+      degrees = value * 360;
+      break;
+    default:
+      break;
+  }
+  return ((degrees % 360) + 360) % 360;
+}
+
+/**
+ * Разбирает скалярный компонент (светлота/насыщенность/хрома):
+ * проценты пересчитываются в долю от fullScale, обычные числа
+ * берутся как есть. Диапазон НЕ клампится (клампит конвертор).
+ * @returns число либо null для мусора
+ */
+function parseScaleComponent(raw: string | undefined, fullScale: number): number | null {
+  if (raw === undefined) return null;
+  const match = raw.match(/^(-?\d*\.?\d+)(%)?$/);
+  if (!match) return null;
+  const value = Number(match[1]);
+  if (!Number.isFinite(value)) return null;
+  return match[2] === '%' ? (value / 100) * fullScale : value;
 }
 
 /**
@@ -183,6 +278,370 @@ export function hsvToRgb({ h, s, v }: { h: number; s: number; v: number }): {
 export function formatRgb(hex: string): string {
   const rgb = hexToRgb(hex);
   return rgb ? `rgb(${rgb.r}, ${rgb.g}, ${rgb.b})` : '';
+}
+
+/* ---------- HSL (CSS hsl(); s/l — проценты 0..100) ---------- */
+
+/**
+ * Переводит RGB в HSL: h 0..360, s/l 0..100 (проценты).
+ * Ахроматические цвета дают h = 0. Обратный круг к hslToRgb
+ * с точностью ±1 на канал.
+ * @param rgb каналы 0..255 (клампятся)
+ * @returns { h, s, l } — h в градусах, s/l в процентах
+ */
+export function rgbToHsl({ r, g, b }: { r: number; g: number; b: number }): {
+  h: number;
+  s: number;
+  l: number;
+} {
+  const rr = clampChannel(r) / 255;
+  const gg = clampChannel(g) / 255;
+  const bb = clampChannel(b) / 255;
+  const max = Math.max(rr, gg, bb);
+  const min = Math.min(rr, gg, bb);
+  const delta = max - min;
+
+  let h = 0;
+  if (delta > 0) {
+    if (max === rr) {
+      h = 60 * (((gg - bb) / delta) % 6);
+    } else if (max === gg) {
+      h = 60 * ((bb - rr) / delta + 2);
+    } else {
+      h = 60 * ((rr - gg) / delta + 4);
+    }
+    if (h < 0) h += 360;
+  }
+
+  const l = (max + min) / 2;
+  const s = delta === 0 ? 0 : delta / (1 - Math.abs(2 * l - 1));
+  return { h, s: s * 100, l: l * 100 };
+}
+
+/**
+ * Переводит HSL в RGB (вход нормализуется: h — по модулю 360,
+ * s/l — в 0..100). Классический алгоритм с chroma/средним.
+ * @param hsl h в градусах, s/l в процентах
+ * @returns каналы r/g/b 0..255
+ */
+export function hslToRgb({ h, s, l }: { h: number; s: number; l: number }): {
+  r: number;
+  g: number;
+  b: number;
+} {
+  const hh = ((h % 360) + 360) % 360;
+  const ss = Math.min(100, Math.max(0, s)) / 100;
+  const ll = Math.min(100, Math.max(0, l)) / 100;
+
+  const c = (1 - Math.abs(2 * ll - 1)) * ss;
+  const x = c * (1 - Math.abs(((hh / 60) % 2) - 1));
+  const m = ll - c / 2;
+
+  let rgb: [number, number, number];
+  if (hh < 60) rgb = [c, x, 0];
+  else if (hh < 120) rgb = [x, c, 0];
+  else if (hh < 180) rgb = [0, c, x];
+  else if (hh < 240) rgb = [0, x, c];
+  else if (hh < 300) rgb = [x, 0, c];
+  else rgb = [c, 0, x];
+
+  return {
+    r: Math.round((rgb[0] + m) * 255),
+    g: Math.round((rgb[1] + m) * 255),
+    b: Math.round((rgb[2] + m) * 255),
+  };
+}
+
+/**
+ * Форматирует hex в строку `hsl(h, s%, l%)` с целыми компонентами
+ * (для тултипов). Невалидный hex даёт пустую строку.
+ * @param hex строка `#rgb`/`#rrggbb`
+ * @returns `hsl(132, 52%, 40%)` либо ''
+ */
+export function formatHsl(hex: string): string {
+  const rgb = hexToRgb(hex);
+  if (!rgb) return '';
+  const { h, s, l } = rgbToHsl(rgb);
+  return `hsl(${Math.round(h)}, ${Math.round(s)}%, ${Math.round(l)}%)`;
+}
+
+/* ---------- LCH (CIELAB D50, CSS Color 4 lch()) ---------- */
+
+/** Матрица lin sRGB → XYZ, D65 (CSS Color 4). */
+const MATRIX_RGB_TO_XYZ_D65: ReadonlyArray<readonly number[]> = [
+  [0.412390799265959, 0.357584339383877, 0.180480788401834],
+  [0.212639005871510, 0.715168678767755, 0.072192315360733],
+  [0.019330818715591, 0.119194779794625, 0.950532152249660],
+];
+
+/** Матрица XYZ D65 → lin sRGB (CSS Color 4). */
+const MATRIX_XYZ_TO_RGB_D65: ReadonlyArray<readonly number[]> = [
+  [3.240969941904521, -1.537383177570094, -0.498610760293003],
+  [-0.969243636280879, 1.875967501507720, 0.041555057407175],
+  [0.055630079696993, -0.203976958888976, 1.056971514242878],
+];
+
+/** Брэдфорд D65 → D50 (CSS Color 4): лабораторные lch/lab живут с D50. */
+const MATRIX_BRADFORD_D65_TO_D50: ReadonlyArray<readonly number[]> = [
+  [1.047929797633098, 0.022946789513114, -0.050192266379987],
+  [0.029627807535464, 0.990434426942689, -0.017073799185518],
+  [-0.009243055990559, 0.015055144553321, 0.751874285547665],
+];
+
+/** Брэдфорд D50 → D65 — точная обратная к D65→D50. */
+const MATRIX_BRADFORD_D50_TO_D65: ReadonlyArray<readonly number[]> = [
+  [0.955473415458641, -0.023098373599004, 0.063259244410400],
+  [-0.028369707652968, 1.009995396522450, 0.021041441314034],
+  [0.012314032417643, -0.020507585576051, 1.330365921570010],
+];
+
+/** Опорная точка белого D50 (CSS Color 4), масштаб 0..1. */
+const D50_WHITE: readonly number[] = [
+  0.3457 / 0.3585,
+  1.0,
+  (1.0 - 0.3457 - 0.3585) / 0.3585,
+];
+
+/** Умножает матрицу 3×3 на вектор-столбец. */
+function multiplyMatrix(
+  m: ReadonlyArray<readonly number[]>,
+  v: readonly number[],
+): [number, number, number] {
+  return [
+    m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2],
+    m[1][0] * v[0] + m[1][1] * v[1] + m[1][2] * v[2],
+    m[2][0] * v[0] + m[2][1] * v[1] + m[2][2] * v[2],
+  ];
+}
+
+/** Линейный канал sRGB: гамма-функция CSS (порог 0.04045). */
+function srgbToLinear(channel: number): number {
+  const c = channel / 255;
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+
+/** Обратная гамма: линейный канал sRGB → 0..255. */
+function linearToSrgb(channel: number): number {
+  const c = channel <= 0.0031308 ? channel * 12.92 : 1.055 * Math.pow(channel, 1 / 2.4) - 0.055;
+  return Math.round(Math.min(1, Math.max(0, c)) * 255);
+}
+
+/** Порог CIELAB (CSS Color 4): f(t) = t^(1/3) выше ε, иначе линейный кусок. */
+const LAB_EPSILON = 216 / 24389;
+/** Наклон линейного куска f(t) ниже ε. */
+const LAB_KAPPA = 24389 / 27;
+
+/** f(t) прямой ветки CIELAB. */
+function labForward(t: number): number {
+  return t > LAB_EPSILON ? Math.cbrt(t) : (LAB_KAPPA * t + 16) / 116;
+}
+
+/** f⁻¹(t) обратной ветки CIELAB. */
+function labInverse(t: number): number {
+  const t3 = t * t * t;
+  return t3 > LAB_EPSILON ? t3 : (116 * t - 16) / LAB_KAPPA;
+}
+
+/**
+ * Переводит RGB в LCH (CIELAB с D50, как CSS lch()): l 0..100,
+ * c 0..~150, h 0..360. Путь: lin sRGB → XYZ D65 → Брэдфорд →
+ * D50 → Lab → полярные координаты.
+ * @param rgb каналы 0..255 (клампятся)
+ * @returns { l, c, h }
+ */
+export function rgbToLch(rgb: { r: number; g: number; b: number }): {
+  l: number;
+  c: number;
+  h: number;
+} {
+  const linear: readonly number[] = [
+    srgbToLinear(clampChannel(rgb.r)),
+    srgbToLinear(clampChannel(rgb.g)),
+    srgbToLinear(clampChannel(rgb.b)),
+  ];
+  const xyzD65 = multiplyMatrix(MATRIX_RGB_TO_XYZ_D65, linear);
+  const xyzD50 = multiplyMatrix(MATRIX_BRADFORD_D65_TO_D50, xyzD65);
+
+  const fx = labForward(xyzD50[0] / D50_WHITE[0]);
+  const fy = labForward(xyzD50[1] / D50_WHITE[1]);
+  const fz = labForward(xyzD50[2] / D50_WHITE[2]);
+
+  // L = 116·fy − 16; a/b — стандартные разности
+  const L = 116 * fy - 16;
+  const a = 500 * (fx - fy);
+  const bb = 200 * (fy - fz);
+
+  const c = Math.sqrt(a * a + bb * bb);
+  let h = 0;
+  if (c > 1e-6) {
+    h = (Math.atan2(bb, a) * 180) / Math.PI;
+    if (h < 0) h += 360;
+  }
+  return { l: L, c, h };
+}
+
+/**
+ * Переводит LCH в RGB: полярные → Lab → XYZ D50 → Брэдфорд →
+ * D65 → lin sRGB. Вне гамыта sRGB каналы клампятся в 0..255
+ * (ближайший sRGB, как того требует хранение hex).
+ * @param lch l 0..100 (клампится), c ≥ 0, h в градусах
+ * @returns каналы r/g/b 0..255
+ */
+export function lchToRgb(lch: { l: number; c: number; h: number }): {
+  r: number;
+  g: number;
+  b: number;
+} {
+  const L = Math.min(100, Math.max(0, lch.l));
+  const C = Math.max(0, lch.c);
+  const hh = ((lch.h % 360) + 360) % 360;
+
+  const radians = (hh * Math.PI) / 180;
+  const a = C * Math.cos(radians);
+  const bb = C * Math.sin(radians);
+
+  const fy = (L + 16) / 116;
+  const fx = fy + a / 500;
+  const fz = fy - bb / 200;
+
+  const xyzD50: readonly number[] = [
+    labInverse(fx) * D50_WHITE[0],
+    labInverse(fy) * D50_WHITE[1],
+    labInverse(fz) * D50_WHITE[2],
+  ];
+  const xyzD65 = multiplyMatrix(MATRIX_BRADFORD_D50_TO_D65, xyzD50);
+  const linear = multiplyMatrix(MATRIX_XYZ_TO_RGB_D65, xyzD65);
+
+  return {
+    r: linearToSrgb(linear[0]),
+    g: linearToSrgb(linear[1]),
+    b: linearToSrgb(linear[2]),
+  };
+}
+
+/**
+ * Форматирует hex в строку `lch(l% c h)` с округлением до 2 знаков
+ * (для тултипов). Невалидный hex даёт пустую строку.
+ * @param hex строка `#rgb`/`#rrggbb`
+ * @returns `lch(62.28% 70.52 148.24)` либо ''
+ */
+export function formatLch(hex: string): string {
+  const rgb = hexToRgb(hex);
+  if (!rgb) return '';
+  const { l, c, h } = rgbToLch(rgb);
+  return `lch(${round2(l)}% ${round2(c)} ${round2(h)})`;
+}
+
+/* ---------- OKLCH (Oklab D65, CSS Color 4 oklch()) ---------- */
+
+/** Первая матрица Оклаба: lin sRGB → LMS. */
+const OKLAB_RGB_TO_LMS: ReadonlyArray<readonly number[]> = [
+  [0.4122214708, 0.5363325363, 0.0514459929],
+  [0.2119034982, 0.6806995451, 0.1073969566],
+  [0.0883024619, 0.2817188376, 0.6299787005],
+];
+
+/** Вторая матрица Оклаба: кубические корни LMS → Lab. */
+const OKLAB_LMS_TO_LAB: ReadonlyArray<readonly number[]> = [
+  [0.2104542553, 0.793617785, -0.0040720468],
+  [1.9779984951, -2.428592205, 0.4505937099],
+  [0.0259040371, 0.7827717662, -0.808675766],
+];
+
+/** Обратная вторая матрица: Oklab → (не кубированные) LMS. */
+const OKLAB_LAB_TO_LMS: ReadonlyArray<readonly number[]> = [
+  [1, 0.3963377774, 0.2158037573],
+  [1, -0.1055613458, -0.0638541728],
+  [1, -0.0894841775, -1.291485548],
+];
+
+/** Обратная первая матрица: LMS → lin sRGB. */
+const OKLAB_LMS_TO_RGB: ReadonlyArray<readonly number[]> = [
+  [4.0767416621, -3.3077115913, 0.2309699292],
+  [-1.2684380046, 2.6097574011, -0.3413193965],
+  [-0.0041960863, -0.7034186147, 1.707614701],
+];
+
+/**
+ * Переводит RGB в OKLCH (Oklab Б. Оттосона, D65): l 0..1,
+ * c 0..~0.4, h 0..360.
+ * @param rgb каналы 0..255 (клампятся)
+ * @returns { l, c, h }
+ */
+export function rgbToOklch(rgb: { r: number; g: number; b: number }): {
+  l: number;
+  c: number;
+  h: number;
+} {
+  const linear: readonly number[] = [
+    srgbToLinear(clampChannel(rgb.r)),
+    srgbToLinear(clampChannel(rgb.g)),
+    srgbToLinear(clampChannel(rgb.b)),
+  ];
+  const lms = multiplyMatrix(OKLAB_RGB_TO_LMS, linear);
+  const lmsRoots: readonly number[] = [Math.cbrt(lms[0]), Math.cbrt(lms[1]), Math.cbrt(lms[2])];
+  const lab = multiplyMatrix(OKLAB_LMS_TO_LAB, lmsRoots);
+
+  const c = Math.sqrt(lab[1] * lab[1] + lab[2] * lab[2]);
+  let h = 0;
+  if (c > 1e-6) {
+    h = (Math.atan2(lab[2], lab[1]) * 180) / Math.PI;
+    if (h < 0) h += 360;
+  }
+  return { l: lab[0], c, h };
+}
+
+/**
+ * Переводит OKLCH в RGB: Oklab → LMS → lin sRGB. Вне гамыта
+ * sRGB каналы клампятся в 0..255.
+ * @param oklch l 0..1 (клампится), c ≥ 0, h в градусах
+ * @returns каналы r/g/b 0..255
+ */
+export function oklchToRgb(oklch: { l: number; c: number; h: number }): {
+  r: number;
+  g: number;
+  b: number;
+} {
+  const L = Math.min(1, Math.max(0, oklch.l));
+  const C = Math.max(0, oklch.c);
+  const hh = ((oklch.h % 360) + 360) % 360;
+
+  const radians = (hh * Math.PI) / 180;
+  const a = C * Math.cos(radians);
+  const bb = C * Math.sin(radians);
+
+  const lab: readonly number[] = [L, a, bb];
+  const lmsRoots = multiplyMatrix(OKLAB_LAB_TO_LMS, lab);
+  const lms: readonly number[] = [
+    Math.max(0, lmsRoots[0]) ** 3,
+    Math.max(0, lmsRoots[1]) ** 3,
+    Math.max(0, lmsRoots[2]) ** 3,
+  ];
+  const linear = multiplyMatrix(OKLAB_LMS_TO_RGB, lms);
+
+  return {
+    r: linearToSrgb(linear[0]),
+    g: linearToSrgb(linear[1]),
+    b: linearToSrgb(linear[2]),
+  };
+}
+
+/**
+ * Форматирует hex в строку `oklch(l% c h)` — светлота в процентах,
+ * хрома/оттенок с 3/1 знаками (для тултипов).
+ * @param hex строка `#rgb`/`#rrggbb`
+ * @returns `oklch(68.7% 0.148 150)` либо ''
+ */
+export function formatOklch(hex: string): string {
+  const rgb = hexToRgb(hex);
+  if (!rgb) return '';
+  const { l, c, h } = rgbToOklch(rgb);
+  return `oklch(${(Math.round(l * 1000) / 10).toFixed(1)}% ${c.toFixed(3)} ${Math.round(h)})`;
+}
+
+/** Округление до 2 знаков (для formatLch). */
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
 }
 
 /**

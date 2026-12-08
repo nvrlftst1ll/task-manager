@@ -172,9 +172,13 @@ const ru = {
   'color.pink': 'Розовый',
   'color.custom': 'Свой цвет',
 
-  // Пикер кастомного цвета (HEX/RGB) в чипах тегов и столбцах
+  // Пикер кастомного цвета (HEX/RGB/HSL/LCH/OKLCH) в чипах тегов и столбцах
   'colorPicker.hexLabel': 'HEX',
   'colorPicker.rgbLabel': 'RGB',
+  'colorPicker.hslLabel': 'HSL',
+  'colorPicker.lchLabel': 'LCH',
+  'colorPicker.oklchLabel': 'OKLCH',
+  'colorPicker.formatLabel': 'Формат цвета',
   'colorPicker.hueAria': 'Оттенок',
   'colorPicker.svAria': 'Насыщенность и яркость',
   'colorPicker.apply': 'Выбрать',
@@ -182,6 +186,10 @@ const ru = {
   'colorPicker.red': 'Красный',
   'colorPicker.green': 'Зеленый',
   'colorPicker.blue': 'Синий',
+  'colorPicker.hueLabel': 'Оттенок',
+  'colorPicker.saturationLabel': 'Насыщенность',
+  'colorPicker.lightnessLabel': 'Светлота',
+  'colorPicker.chromaLabel': 'Хрома',
 
   // Цвета тегов (чипы деталей задачи)
   'tags.pickColor': 'Выберите цвет тега',
@@ -228,6 +236,15 @@ const ru = {
   'taskForm.addTag': 'Добавить тег',
   'taskForm.create': 'Создать задачу',
   'taskForm.saveFailed': 'Не удалось сохранить задачу',
+
+  // Пикер даты и времени (календарь дедлайна в форме задачи)
+  'dateTimePicker.placeholder': 'Выберите дату и время',
+  'dateTimePicker.prevMonth': 'Предыдущий месяц',
+  'dateTimePicker.nextMonth': 'Следующий месяц',
+  'dateTimePicker.hour': 'Час',
+  'dateTimePicker.minute': 'Мин',
+  'dateTimePicker.today': 'Сегодня',
+  'dateTimePicker.clear': 'Очистить',
 
   // Детали задачи
   'detail.title': 'Детали задачи',
@@ -537,9 +554,13 @@ const en: Record<TranslationKey, string> = {
   'color.pink': 'Pink',
   'color.custom': 'Custom color',
 
-  // Custom color picker (HEX/RGB) in tag chips and columns
+  // Custom color picker (HEX/RGB/HSL/LCH/OKLCH) in tag chips and columns
   'colorPicker.hexLabel': 'HEX',
   'colorPicker.rgbLabel': 'RGB',
+  'colorPicker.hslLabel': 'HSL',
+  'colorPicker.lchLabel': 'LCH',
+  'colorPicker.oklchLabel': 'OKLCH',
+  'colorPicker.formatLabel': 'Color format',
   'colorPicker.hueAria': 'Hue',
   'colorPicker.svAria': 'Saturation and brightness',
   'colorPicker.apply': 'Apply',
@@ -547,6 +568,10 @@ const en: Record<TranslationKey, string> = {
   'colorPicker.red': 'Red',
   'colorPicker.green': 'Green',
   'colorPicker.blue': 'Blue',
+  'colorPicker.hueLabel': 'Hue',
+  'colorPicker.saturationLabel': 'Saturation',
+  'colorPicker.lightnessLabel': 'Lightness',
+  'colorPicker.chromaLabel': 'Chroma',
 
   // Tag colors (chips in task details)
   'tags.pickColor': 'Pick tag color',
@@ -593,6 +618,15 @@ const en: Record<TranslationKey, string> = {
   'taskForm.addTag': 'Add tag',
   'taskForm.create': 'Create task',
   'taskForm.saveFailed': 'Failed to save the task',
+
+  // Date & time picker (deadline calendar in the task form)
+  'dateTimePicker.placeholder': 'Pick date and time',
+  'dateTimePicker.prevMonth': 'Previous month',
+  'dateTimePicker.nextMonth': 'Next month',
+  'dateTimePicker.hour': 'Hour',
+  'dateTimePicker.minute': 'Min',
+  'dateTimePicker.today': 'Today',
+  'dateTimePicker.clear': 'Clear',
 
   // Task details
   'detail.title': 'Task details',

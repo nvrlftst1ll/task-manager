@@ -26,6 +26,30 @@ async function launchApp(): Promise<ElectronApplication> {
 }
 
 /**
+ * Главное окно приложения — страница index.html, не окно заставки
+ * (splash.html, v1.17.0). firstWindow() здесь недетерминирован:
+ * при старте создаются два окна почти одновременно, и драйвер
+ * Playwright добавляет их в случайном порядке. Выбираем окно по
+ * URL (dev — localhost…/index.html, прод — file://…/dist/index.html),
+ * опрашивая список окон: у только что созданного окна url() ещё
+ * about:blank, поэтому подписка на событие 'window' могла бы
+ * повиснуть — опрос надёжнее.
+ * @param app запущенное приложение
+ */
+async function mainWindow(app: ElectronApplication): Promise<Page> {
+  const byUrl = (page: Page) => page.url().includes('index.html');
+  const deadline = Date.now() + 30_000;
+  for (;;) {
+    const found = app.windows().find(byUrl);
+    if (found) return found;
+    if (Date.now() > deadline) {
+      throw new Error('Главное окно приложения (index.html) не появилось за 30 с');
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+/**
  * Проходит локальную авторизацию и онбординг. Идемпотентен: если сессия
  * уже восстановлена из userData (повторный прогон в том же окружении),
  * регистрация пропускается; если онбординг для профиля уже пройден
@@ -80,7 +104,7 @@ function taskFormSubmitButton(window: Page) {
 
 test('приложение запускается и показывает кастомный title bar', async () => {
   const app = await launchApp();
-  const window = await app.firstWindow();
+  const window = await mainWindow(app);
   await window.waitForLoadState('domcontentloaded');
 
   await expect(window.locator('.titlebar__title')).toHaveText('Task Manager');
@@ -90,7 +114,7 @@ test('приложение запускается и показывает кас
 
 test('регистрация нового профиля с уникальной почтой открывает доску', async () => {
   const app = await launchApp();
-  const window = await app.firstWindow();
+  const window = await mainWindow(app);
   await window.waitForLoadState('domcontentloaded');
 
   await signInAndOnboard(window);
@@ -104,7 +128,7 @@ test('регистрация нового профиля с уникальной
 
 test('онбординг (первый запуск) → создание задачи → карточка в To Do', async () => {
   const app = await launchApp();
-  const window = await app.firstWindow();
+  const window = await mainWindow(app);
   await window.waitForLoadState('domcontentloaded');
 
   await signInAndOnboard(window);
@@ -131,7 +155,7 @@ test('онбординг (первый запуск) → создание зад
 
 test('FAB открывает форму создания задачи', async () => {
   const app = await launchApp();
-  const window = await app.firstWindow();
+  const window = await mainWindow(app);
   await window.waitForLoadState('domcontentloaded');
 
   await signInAndOnboard(window);
@@ -160,7 +184,7 @@ test('FAB открывает форму создания задачи', async ()
 
 test('поиск фильтрует доску', async () => {
   const app = await launchApp();
-  const window = await app.firstWindow();
+  const window = await mainWindow(app);
   await window.waitForLoadState('domcontentloaded');
 
   await signInAndOnboard(window);
@@ -181,7 +205,7 @@ test('поиск фильтрует доску', async () => {
 
 test('создание пользовательского столбца через плитку «Добавить столбец»', async () => {
   const app = await launchApp();
-  const window = await app.firstWindow();
+  const window = await mainWindow(app);
   await window.waitForLoadState('domcontentloaded');
 
   await signInAndOnboard(window);
@@ -210,7 +234,7 @@ test('создание пользовательского столбца чер�
 
 test('архивация выполненной задачи и возврат из архива', async () => {
   const app = await launchApp();
-  const window = await app.firstWindow();
+  const window = await mainWindow(app);
   await window.waitForLoadState('domcontentloaded');
 
   await signInAndOnboard(window);
@@ -255,7 +279,7 @@ test('архивация выполненной задачи и возврат �
 
 test('массовая архивация выполненных из меню столбца', async () => {
   const app = await launchApp();
-  const window = await app.firstWindow();
+  const window = await mainWindow(app);
   await window.waitForLoadState('domcontentloaded');
 
   await signInAndOnboard(window);
@@ -295,7 +319,7 @@ test('массовая архивация выполненных из меню �
 
 test('markdown-описание рендерится в деталях как разметка, а не сырой текст', async () => {
   const app = await launchApp();
-  const window = await app.firstWindow();
+  const window = await mainWindow(app);
   await window.waitForLoadState('domcontentloaded');
 
   await signInAndOnboard(window);
@@ -341,7 +365,7 @@ test('markdown-описание рендерится в деталях как р
 
 test('цвет тега из палитры в деталях и цвет столбца из меню «⋮»', async () => {
   const app = await launchApp();
-  const window = await app.firstWindow();
+  const window = await mainWindow(app);
   await window.waitForLoadState('domcontentloaded');
   await signInAndOnboard(window);
 
@@ -392,7 +416,7 @@ test('цвет тега из палитры в деталях и цвет сто
 
 test('шестерёнка открывает модал настроек, смена темы применяется сразу', async () => {
   const app = await launchApp();
-  const window = await app.firstWindow();
+  const window = await mainWindow(app);
   await window.waitForLoadState('domcontentloaded');
 
   await signInAndOnboard(window);
@@ -417,7 +441,7 @@ test('шестерёнка открывает модал настроек, см�
 
 test('полноэкранный режим: F11 скрывает шапку, кнопка выхода возвращает', async () => {
   const app = await launchApp();
-  const window = await app.firstWindow();
+  const window = await mainWindow(app);
   await window.waitForLoadState('domcontentloaded');
   await signInAndOnboard(window);
 
@@ -436,13 +460,24 @@ test('полноэкранный режим: F11 скрывает шапку, к
   expect(menuContract.accelerator).toBe('F11');
 
   // Вход в полноэкранный режим (эквивалент F11/меню): main рассылает
-  // window:state → renderer прячет шапку и показывает кнопку выхода
+  // window:state → renderer прячет шапку и показывает кнопку выхода.
+  // Окно выбираем по URL: при старте есть и окно заставки (splash.html,
+  // v1.17.0), а getAllWindows()[0] недетерминирован (какое из двух окон
+  // окажется нулевым в списке Electron — случайное между запусками).
   await app.evaluate(({ BrowserWindow }) => {
-    BrowserWindow.getAllWindows()[0].setFullScreen(true);
+    const main = BrowserWindow.getAllWindows().find((w) =>
+      w.webContents.getURL().includes('index.html'),
+    );
+    main?.setFullScreen(true);
   });
   await expect
     .poll(() =>
-      app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen()),
+      app.evaluate(({ BrowserWindow }) => {
+        const main = BrowserWindow.getAllWindows().find((w) =>
+          w.webContents.getURL().includes('index.html'),
+        );
+        return main?.isFullScreen() ?? false;
+      }),
     )
     .toBe(true);
 
@@ -455,7 +490,12 @@ test('полноэкранный режим: F11 скрывает шапку, к
   await window.locator('.fullscreen-exit').click();
   await expect
     .poll(() =>
-      app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen()),
+      app.evaluate(({ BrowserWindow }) => {
+        const main = BrowserWindow.getAllWindows().find((w) =>
+          w.webContents.getURL().includes('index.html'),
+        );
+        return main?.isFullScreen() ?? false;
+      }),
     )
     .toBe(false);
   await expect(window.locator('.titlebar')).toBeVisible();
@@ -465,7 +505,7 @@ test('полноэкранный режим: F11 скрывает шапку, к
 
 test('колесо мыши прокручивает столбцы доски по горизонтали', async () => {
   const app = await launchApp();
-  const window = await app.firstWindow();
+  const window = await mainWindow(app);
   await window.waitForLoadState('domcontentloaded');
   await signInAndOnboard(window);
 
@@ -522,7 +562,7 @@ test('колесо мыши прокручивает столбцы доски �
 
 test('выход из профиля возвращает на экран входа', async () => {
   const app = await launchApp();
-  const window = await app.firstWindow();
+  const window = await mainWindow(app);
   await window.waitForLoadState('domcontentloaded');
 
   const email = await signInAndOnboard(window);

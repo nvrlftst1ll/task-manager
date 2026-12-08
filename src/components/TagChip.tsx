@@ -14,11 +14,12 @@
 //    выбора. Кастомный hex рендерится классом tag-chip--custom
 //    с инлайновой переменной --chip-color (color-mix в CSS).
 // ============================================================
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import type { TagColorValue } from '../types';
 import { TAG_COLORS } from '../lib/tags';
 import { isCustomColor } from '../lib/color';
 import { useTranslation } from '../lib/i18n';
+import { usePopoverFlip } from '../hooks/usePopoverFlip';
 import { ColorPicker } from './ColorPicker';
 import { IconX } from './icons';
 
@@ -39,7 +40,13 @@ interface TagChipProps {
 export function TagChip({ tag, color, onPickColor, onRemove, removeLabel }: TagChipProps) {
   const { t } = useTranslation();
   const [pickerOpen, setPickerOpen] = useState(false);
-  const wrapRef = useRef<HTMLSpanElement | null>(null);
+  // Флип попапа: у правого края/низа видимой области палитра
+  // раскрывается влево/вверх (side → класс-модификатор),
+  // остаток выхода добирается сдвигом (shift → transform)
+  const { wrapRef, popRef, side, shift } = usePopoverFlip<HTMLSpanElement, HTMLDivElement>(
+    pickerOpen,
+    'bl',
+  );
 
   // Клик вне палитры или Esc закрывают её (только пока открыта).
   // Esc с stopPropagation: обработчик Esc модала слушает window,
@@ -64,7 +71,7 @@ export function TagChip({ tag, color, onPickColor, onRemove, removeLabel }: TagC
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [pickerOpen]);
+  }, [pickerOpen, wrapRef]);
 
   // Интерактивен только чип с палитрой (onPickColor передан)
   const interactive = onPickColor !== undefined;
@@ -115,9 +122,20 @@ export function TagChip({ tag, color, onPickColor, onRemove, removeLabel }: TagC
       )}
 
       {/* Пикер цвета тега под чипом (детали задачи): пресеты + свой hex.
-          Панель .cp сама рисует рамку/фон — обёртка только позиционирует */}
+          Панель .cp сама рисует рамку/фон — обёртка только позиционирует;
+          сторона раскрытия — по месту на экране (флип у краёв) */}
       {interactive && pickerOpen && (
-        <div className="tag-chip__palette" role="group" aria-label={t('tags.pickColor')}>
+        <div
+          className={`tag-chip__palette${side !== 'bl' ? ` tag-chip__palette--${side}` : ''}`}
+          ref={popRef}
+          role="group"
+          aria-label={t('tags.pickColor')}
+          style={
+            shift.x !== 0 || shift.y !== 0
+              ? { transform: `translate(${shift.x}px, ${shift.y}px)` }
+              : undefined
+          }
+        >
           <ColorPicker
             value={color}
             presets={TAG_COLORS}

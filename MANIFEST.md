@@ -24,6 +24,7 @@
 | `.prettierrc` | Конфиг Prettier | 1 |
 | `vite.config.ts` | Сборка renderer (Vite; define `__APP_VERSION__` из package.json) | 1 |
 | `public/theme-bootstrap.js` | Тема/шрифт до первого пейнта: слепок `tm:theme-cache` применяется до CSS-бандла (ERR-021) | 1 |
+| `public/splash.html` | Статическая страница заставки: пульсирующий градиентный логотип (чистый CSS, без ассетов); в dev отдаётся Vite как /splash.html, в проде копируется в dist/ и грузится loadFile (v1.17.0) | 1 |
 | `src/lib/palettes.ts` | Единый источник палитр-превью (профили + подсказки редактора тем) | 1 |
 | `src/lib/appInfo.ts` | Версия/лицензия/автор из сборки + диагностика для баг-репорта | 1 |
 | `vitest.config.ts` | Unit/integration/regression-прогоны Vitest; порог покрытия 80% (ADR-005) | 1, 5 |

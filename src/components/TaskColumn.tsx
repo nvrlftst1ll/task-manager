@@ -12,7 +12,7 @@
 // — «все выполненные» и по тегу, у остальных — отключённый пункт
 // с подсказкой. Меню закрывается по клику вне и Esc.
 // ============================================================
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { COLUMN_COLORS, type BoardColumn, type ColumnColorValue, type Task } from '../types';
@@ -24,6 +24,7 @@ import { resolveTagColor } from '../lib/tags';
 import { useColumnsStore } from '../store/columnsStore';
 import { useTagsStore } from '../store/tagsStore';
 import { useTasksStore } from '../store/tasksStore';
+import { usePopoverFlip } from '../hooks/usePopoverFlip';
 import { ColorPicker } from './ColorPicker';
 import { TaskCard } from './TaskCard';
 import { TagChip } from './TagChip';
@@ -67,7 +68,11 @@ export function TaskColumn({ column, tasks, onRename, onDelete }: TaskColumnProp
   const [menuOpen, setMenuOpen] = useState(false);
   // ColorPicker «Свой цвет» развёрнут внутри дропдауна (меню не закрывается)
   const [customColorOpen, setCustomColorOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement | null>(null);
+  // Флип дропдауна: с раскрытым пикером меню высокое — у низа
+  // вьюпорта оно раскрывается вверх, у левого края — вправо;
+  // остаток добирается сдвигом (shift → transform)
+  const { wrapRef: menuRef, popRef: dropdownRef, side: menuSide, shift: menuShift } =
+    usePopoverFlip<HTMLDivElement, HTMLDivElement>(menuOpen, 'br');
 
   // Клик вне меню или Esc закрывают дропдаун (только пока он открыт)
   useEffect(() => {
@@ -86,7 +91,7 @@ export function TaskColumn({ column, tasks, onRename, onDelete }: TaskColumnProp
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [menuOpen]);
+  }, [menuOpen, menuRef]);
 
   // Закрытие меню сворачивает и встроенный пикер (следующее
   // открытие меню начинает с чистого состояния секции «Цвет»)
@@ -191,8 +196,14 @@ export function TaskColumn({ column, tasks, onRename, onDelete }: TaskColumnProp
             <div
               className={`board-col__dropdown board-col__dropdown--archive${
                 customColorOpen ? ' board-col__dropdown--color' : ''
-              }`}
+              }${menuSide !== 'br' ? ` board-col__dropdown--${menuSide}` : ''}`}
+              ref={dropdownRef}
               role="menu"
+              style={
+                menuShift.x !== 0 || menuShift.y !== 0
+                  ? { transform: `translate(${menuShift.x}px, ${menuShift.y}px)` }
+                  : undefined
+              }
             >
               {/* Пункты с иконками (как в shadcn dropdown-menu):
                   иконка muted + текст; у удаления — danger-цвет текста */}

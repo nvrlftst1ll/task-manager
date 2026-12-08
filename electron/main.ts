@@ -10,7 +10,13 @@ import { createSettingsReader, registerSettingsIpc } from './ipc/settings';
 import { registerCustomThemesIpc } from './ipc/customThemes';
 import { createDeadlineWatcher, type DeadlineWatcher } from './ipc/notifications';
 import { buildAppMenu } from './ipc/menu';
-import { createMainWindow, getMainWindow, registerWindowIpc } from './ipc/windows';
+import {
+  createMainWindow,
+  createSplashWindow,
+  getMainWindow,
+  registerWindowIpc,
+  revealMainWindow,
+} from './ipc/windows';
 
 // ==========================================
 // [START: ЭТАП 1.1 - Single instance lock]
@@ -22,11 +28,11 @@ if (!gotSingleInstanceLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    const win = getMainWindow();
-    if (win) {
-      win.show();
-      win.focus();
-    }
+    // Повторный запуск фокусирует уже открытое окно. Если заставка
+    // ещё на экране — revealMainWindow закрывает её (идемпотентен:
+    // уже раскрытое окно повторно не трогает)
+    revealMainWindow();
+    getMainWindow()?.focus();
   });
   void app.whenReady().then(bootstrap);
 }
@@ -80,9 +86,15 @@ function bootstrap(): void {
   // ==========================================
 
   // ==========================================
-  // [START: ЭТАП 1.3 - Окно, меню, наблюдатель дедлайнов]
+  // [START: ЭТАП 1.3 - Окно, заставка, меню, наблюдатель дедлайнов]
+  // Главное окно создаётся ПЕРВЫМ (скрытым — show:false в windows.ts):
+  // его страница грузится параллельно с заставкой, а e2e-тесты
+  // (Playwright firstWindow) получают именно его, а не окно заставки.
+  // Заставка вторым: пока renderer грузит данные, она закрывает экран;
+  // раскрывает главное окно revealMainWindow() по 'app-ready'.
   // ==========================================
   const win = createMainWindow();
+  createSplashWindow();
   buildAppMenu(win);
 
   watcher = createDeadlineWatcher({
@@ -92,7 +104,7 @@ function bootstrap(): void {
   });
   watcher.start();
   // ==========================================
-  // [END: ЭТАП 1.3 - Окно, меню, наблюдатель дедлайнов]
+  // [END: ЭТАП 1.3 - Окно, заставка, меню, наблюдатель дедлайнов]
   // ==========================================
 }
 

@@ -22,6 +22,7 @@ import { useColumnsStore } from '../store/columnsStore';
 import { useTagsStore } from '../store/tagsStore';
 import { useTasksStore } from '../store/tasksStore';
 import { useUiStore } from '../store/uiStore';
+import { DateTimePicker } from './DateTimePicker';
 import { MarkdownView } from './Markdown';
 import { Modal } from './Modal';
 import { Select, ColumnDot, type SelectOption } from './Select';
@@ -235,17 +236,30 @@ function TaskForm({ mode, task }: TaskFormProps) {
       */}
 
       <div className="form__row">
-        <label className="field">
+        {/*
+        ============================================================
+        [START: Поле дедлайна — пикер даты и времени]
+        Замена нативному <input type="datetime-local">: системный
+        попап Chrome не перекрашивается под темы приложения.
+        DateTimePicker держит тот же формат значения ('' |
+        'ГГГГ-ММ-ДДTЧЧ:ММ') — валидация и IPC не меняются.
+        ============================================================
+        */}
+        <div className="field">
           <span className="field__label">{t('taskForm.deadline')}</span>
-          <input
-            type="datetime-local"
-            className={`input${errors.deadline ? ' input--error' : ''}`}
+          <DateTimePicker
             value={values.deadline}
-            onChange={(e) => setField({ deadline: e.target.value })}
-            aria-invalid={Boolean(errors.deadline)}
+            onChange={(deadline) => setField({ deadline })}
+            ariaLabel={t('taskForm.deadline')}
+            error={Boolean(errors.deadline)}
           />
           {errors.deadline && <span className="field__error">{errors.deadline}</span>}
-        </label>
+        </div>
+        {/*
+        ============================================================
+        [END: Поле дедлайна]
+        ============================================================
+        */}
 
         <div className="field">
           <span className="field__label">{t('taskForm.priority')}</span>

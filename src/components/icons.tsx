@@ -215,6 +215,24 @@ export function IconChevronDown({ size = 16, ...rest }: IconProps) {
   );
 }
 
+/** Шеврон влево — «предыдущий месяц» в календаре пикера даты. */
+export function IconChevronLeft({ size = 16, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <path d="m15 18-6-6 6-6" />
+    </svg>
+  );
+}
+
+/** Шеврон вправо — «следующий месяц» в календаре пикера даты. */
+export function IconChevronRight({ size = 16, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <path d="m9 18 6-6-6-6" />
+    </svg>
+  );
+}
+
 /** Часы: «сегодня»/ближайшие часы в фильтрах и настройках. */
 export function IconClock({ size = 16, ...rest }: IconProps) {
   return (

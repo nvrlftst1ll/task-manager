@@ -8,6 +8,41 @@ import path from 'node:path';
 
 let mainWindow: BrowserWindow | null = null;
 
+// ==========================================
+// [START: Экран заставки и показ главного окна]
+// Главное окно создаётся скрытым (show: false) и показывается
+// только после готовности renderer-приложения: пока React грузит
+// начальные данные, пользователь видит отдельное маленькое окно
+// заставки (public/splash.html). Заставка закрывается, а главное
+// окно показывается по IPC-сигналу 'app-ready' из renderer
+// (эффект в App.tsx после начальной загрузки), но не раньше
+// SPLASH_MIN_MS от старта заставки. Аварийный таймаут
+// SPLASH_TIMEOUT_MS показывает окно даже без сигнала;
+// did-fail-load главного окна раскрывает его тоже. Флаг revealed
+// делает reveal идемпотентным (несколько источников вызова).
+// ==========================================
+
+/**
+ * Фон окна до первого пейнта: общий у заставки и главного окна.
+ * Равен --bg тёмной темы (global.css) — вспышек при показе окон
+ * и при смене «заставка → приложение» нет.
+ */
+const WINDOW_BACKGROUND = '#0f172a';
+/** Минимальное время показа заставки, мс. */
+const SPLASH_MIN_MS = 1000;
+/** Аварийный таймаут: если 'app-ready' не пришёл, показываем окно всё равно. */
+const SPLASH_TIMEOUT_MS = 15_000;
+
+let splashWindow: BrowserWindow | null = null;
+/** Date.now() в момент создания окна заставки — старт отсчёта минимума. */
+let splashStartedAt = 0;
+let splashFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+/** true после первого показа главного окна: повторные reveal игнорируются. */
+let revealed = false;
+// ==========================================
+// [END: Экран заставки и показ главного окна — константы]
+// ==========================================
+
 // ============================================================
 // [START: Иконка приложения]
 // Источник для сборщиков установщиков (ico/icns/AppImage) —
@@ -114,6 +149,58 @@ function secureExternalLinks(contents: WebContents): void {
 // ============================================================
 
 /**
+ * Возвращает проверенный URL dev-сервера либо null (прод-сборка).
+ * security-check SEC-008: dev-URL только http(s) на loopback —
+ * иначе скомпрометированное окружение подменит источник кода
+ * (и заодно молча раскроет DevTools на чужой странице).
+ * @throws Error если VITE_DEV_SERVER_URL задан, но не loopback http(s)
+ */
+function resolveDevServerUrl(): string | null {
+  const devServerUrl = process.env.VITE_DEV_SERVER_URL;
+  if (!devServerUrl) return null;
+  const parsed = (() => {
+    try {
+      return new URL(devServerUrl);
+    } catch {
+      return null;
+    }
+  })();
+  const isLoopback =
+    parsed !== null &&
+    (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+    (parsed.hostname === 'localhost' ||
+      parsed.hostname === '127.0.0.1' ||
+      parsed.hostname === '[::1]');
+  if (!isLoopback) {
+    throw new Error(
+      `[windows] VITE_DEV_SERVER_URL должен быть http(s)://localhost — получено: ${devServerUrl}`,
+    );
+  }
+  return devServerUrl;
+}
+
+/**
+ * Загружает страницу renderer ('index.html' приложения или
+ * 'splash.html' заставки): dev — с Vite-сервера (файлы public/
+ * отдаются по корневому пути), прод — из dist/ по file://
+ * (base './' у Vite критичен для file://).
+ * @param win целевое окно
+ * @param page имя html-файла в корне renderer
+ * @returns URL dev-сервера (dev-режим) либо null (прод)
+ */
+function loadRendererPage(win: BrowserWindow, page: string): string | null {
+  const devServerUrl = resolveDevServerUrl();
+  if (devServerUrl) {
+    // new URL корректно склеивает и 'http://host', и 'http://host/'
+    void win.loadURL(new URL(page, devServerUrl).href);
+  } else {
+    // dist-electron/main.js → соседний каталог dist/
+    void win.loadFile(path.join(__dirname, '../dist', page));
+  }
+  return devServerUrl;
+}
+
+/**
  * Создаёт главное окно приложения.
  * В dev-режиме загружает URL Vite-сервера (VITE_DEV_SERVER_URL),
  * в проде — собранный dist/index.html по file://.
@@ -128,8 +215,10 @@ export function createMainWindow(): BrowserWindow {
     show: false,
     // иконка окна/таскбара (Linux/Windows); macOS берёт её из .icns
     icon: resolveAppIconPath(),
-    // тёмная заглушка: окно не мигает белым до применения темы
-    backgroundColor: '#0f172a',
+    // Фон до первого пейнта: WINDOW_BACKGROUND — общий с заставкой
+    // и равный --bg тёмной темы. Окно не мигает белым до применения
+    // темы и не вспыхивает при переходе «заставка → приложение»
+    backgroundColor: WINDOW_BACKGROUND,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, // включён по умолчанию, но фиксируем явно
@@ -138,36 +227,32 @@ export function createMainWindow(): BrowserWindow {
     },
   });
 
-  // Показываем окно только когда оно готово — без «серого» мигания
-  mainWindow.once('ready-to-show', () => mainWindow?.show());
+  // Показываем окно, когда оно готово, — без «серого» мигания.
+  // Пока активна заставка, показ отложен: окно раскрывает
+  // revealMainWindow() по 'app-ready' (секция «Окно заставки»).
+  // Без заставки (её нет или она уже закрыта — например,
+  // пересоздание окна по activate на macOS) показываем сразу,
+  // как раньше.
+  mainWindow.once('ready-to-show', () => {
+    if (!splashWindow) mainWindow?.show();
+  });
 
-  const devServerUrl = process.env.VITE_DEV_SERVER_URL;
-  if (devServerUrl) {
-    // security-check SEC-008: dev-URL только http(s) на loopback —
-    // иначе скомпрометированное окружение подменит источник кода
-    // (и заодно молча раскроет DevTools на чужой странице)
-    const parsed = (() => {
-      try {
-        return new URL(devServerUrl);
-      } catch {
-        return null;
-      }
-    })();
-    const isLoopback =
-      parsed !== null &&
-      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
-      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '[::1]');
-    if (!isLoopback) {
-      throw new Error(
-        `[windows] VITE_DEV_SERVER_URL должен быть http(s)://localhost — получено: ${devServerUrl}`,
-      );
-    }
-    void mainWindow.loadURL(devServerUrl);
+  // Страница приложения; в dev — Detached DevTools
+  // (проверка dev-URL — SEC-008 — внутри resolveDevServerUrl)
+  if (loadRendererPage(mainWindow, 'index.html')) {
     mainWindow.webContents.openDevTools({ mode: 'detach' });
-  } else {
-    // dist-electron/main.js → соседний каталог dist/
-    void mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
   }
+
+  // Защита от «зависшего скрытого окна»: если страница не загрузилась,
+  // показываем окно принудительно (и закрываем заставку) — иначе
+  // приложение выглядело бы зависшим: тёмный экран без интерфейса.
+  // isMainFrame: ошибки субфреймов не должны раскрывать окно раньше
+  mainWindow.webContents.on(
+    'did-fail-load',
+    (_event, _errorCode, _errorDescription, _validatedURL, isMainFrame) => {
+      if (isMainFrame) revealMainWindow();
+    },
+  );
 
   // Ссылки из Markdown-описаний открываются в системном браузере,
   // окно приложения остаётся на месте (см. блок «Внешние ссылки»)
@@ -195,8 +280,100 @@ export function createMainWindow(): BrowserWindow {
   return mainWindow;
 }
 
+// ==========================================
+// [START: Окно заставки + reveal главного окна]
+// ==========================================
+
+/**
+ * Создаёт окно заставки: маленькое, по центру, без рамки, всегда
+ * поверх, не в таскбаре, не ресайзится. Показывается на
+ * 'ready-to-show' (backgroundColor совпадает с фоном страницы
+ * public/splash.html — вспышки до первого пейнта нет). Здесь же
+ * стартуют отсчёт минимума (splashStartedAt) и аварийный таймаут.
+ */
+export function createSplashWindow(): BrowserWindow {
+  splashStartedAt = Date.now();
+
+  splashWindow = new BrowserWindow({
+    width: 460,
+    height: 300,
+    frame: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    resizable: false,
+    center: true,
+    show: false,
+    backgroundColor: WINDOW_BACKGROUND,
+    webPreferences: {
+      // Статической странице не нужен ни preload, ни какой-либо API:
+      // песочница и изоляция контекста остаются включёнными по умолчанию
+    },
+  });
+
+  splashWindow.once('ready-to-show', () => {
+    splashWindow?.show();
+  });
+  splashWindow.on('closed', () => {
+    splashWindow = null;
+  });
+
+  loadRendererPage(splashWindow, 'splash.html');
+
+  // Аварийный fallback: если renderer не пришлёт 'app-ready'
+  // (ошибка загрузки, зависание) — показать окно всё равно
+  splashFallbackTimer = setTimeout(revealMainWindow, SPLASH_TIMEOUT_MS);
+
+  return splashWindow;
+}
+
+/**
+ * Показывает главное окно, фокусирует его и закрывает заставку.
+ * Идемпотентна: повторные вызовы ('app-ready', аварийный таймаут,
+ * did-fail-load, second-instance) игнорируются по флагу revealed —
+ * reveal не срабатывает повторно.
+ */
+export function revealMainWindow(): void {
+  if (revealed) return;
+  revealed = true;
+
+  if (splashFallbackTimer !== null) {
+    clearTimeout(splashFallbackTimer);
+    splashFallbackTimer = null;
+  }
+
+  const win = getMainWindow();
+  if (win && !win.isDestroyed()) {
+    win.show();
+    win.focus();
+  }
+
+  closeSplashWindow();
+}
+
+/** Закрывает окно заставки, если оно ещё живо. */
+function closeSplashWindow(): void {
+  if (!splashWindow) return;
+  const splash = splashWindow;
+  splashWindow = null;
+  if (!splash.isDestroyed()) splash.close();
+}
+// ==========================================
+// [END: Окно заставки + reveal главного окна]
+// ==========================================
+
 /** Регистрирует IPC-каналы кнопок кастомного title bar. */
 export function registerWindowIpc(): void {
+  // Renderer готов (эффект в App.tsx после начальной загрузки
+  // данных): закрываем заставку и показываем окно. ipcMain.once:
+  // повторные вызовы appReady() (двойной эффект StrictMode)
+  // не создают новых подписок и безвредны.
+  ipcMain.once('app-ready', () => {
+    // Заставка держится не меньше SPLASH_MIN_MS: если renderer
+    // был готов быстрее, досылаем остаток задержки
+    const delay = Math.max(0, SPLASH_MIN_MS - (Date.now() - splashStartedAt));
+    setTimeout(revealMainWindow, delay);
+  });
+
   ipcMain.on('window:minimize', () => mainWindow?.minimize());
   ipcMain.on('window:toggle-maximize', () => {
     if (!mainWindow) return;

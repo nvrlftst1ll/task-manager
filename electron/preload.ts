@@ -37,6 +37,14 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
 const api = {
   platform: process.platform,
 
+  /**
+   * Сигнал «renderer готов» для splash-экрана: main закрывает
+   * заставку и показывает главное окно (IPC-канал 'app-ready';
+   * main слушает через ipcMain.once — повторные вызовы безвредны).
+   * Отправляется эффектом в App.tsx после начальной загрузки данных.
+   */
+  appReady: () => ipcRenderer.send('app-ready'),
+
   tasks: {
     list: (ownerId: string): Promise<Task[]> => ipcRenderer.invoke('tasks:list', ownerId),
     create: (input: TaskInput, ownerId: string): Promise<Task> =>

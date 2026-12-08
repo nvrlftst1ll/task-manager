@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<!-- ============================================================
+     [START: Экран заставки (splash screen)]
+     Отдельная статическая страница для маленького frameless-окна,
+     которое показывается на время загрузки renderer-приложения.
+     Локация: public/ — в dev Vite отдаёт файл как /splash.html,
+     в проде он копируется в dist/ и загружается main-процессом
+     через loadFile('../dist/splash.html') (см. electron/ipc/windows.ts).
+
+     Требования к анимации (запрос пользователя): только пульсация
+     логотипа — короткое fade/scale-появление ~350 мс при старте,
+     дальше бесконечная пульсация масштаба ~1.2 с на цикл,
+     ease-in-out. Без спиннеров, прогресс-баров, внешних библиотек
+     и ассетов: логотип — градиентный квадрат со скруглёнными
+     углами и мягким box-shadow, нарисован чистым CSS.
+
+     Фон #0f172a — то же значение, что backgroundColor у окон
+     заставки и главного окна (и --bg тёмной темы): между фоном
+     окна до первого пейнта и фоном страницы нет вспышек.
+     ============================================================ -->
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <!-- CSP — как у index.html: только локальные ресурсы; inline-стили
+         разрешены блоку <style> ниже. Скриптов на странице нет вообще. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+    />
+    <title>Task Manager</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+
+      body {
+        /* Совпадает с backgroundColor BrowserWindow (см. windows.ts):
+           окно не «мигает» другим цветом до первого пейнта */
+        background: #0f172a;
+        /* Зеркало токена --font-sans из global.css — страницу нельзя
+           связать с бандлом приложения, она полностью автономна */
+        font-family:
+          'Segoe UI',
+          system-ui,
+          -apple-system,
+          Roboto,
+          'Helvetica Neue',
+          Arial,
+          sans-serif;
+      }
+
+      .splash {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 28px;
+        /* Заставку нельзя выделить или «потянуть» — это не интерактив */
+        user-select: none;
+        cursor: default;
+      }
+
+      /* Появление логотипа: fade + scale ~350 мс, ease-out.
+         Вешается на обёртку, а пульсация — на сам логотип:
+         два transform не конфликтуют на одном элементе. */
+      .logo-entrance {
+        animation: splash-logo-entrance 350ms ease-out both;
+      }
+
+      .logo {
+        width: 88px;
+        height: 88px;
+        /* Скруглённый градиентный квадрат: мятный → изумрудный
+           (акцент приложения #059669) → тил; смежные оттенки акцента,
+           без синего */
+        border-radius: 22px;
+        background: linear-gradient(140deg, #34d399 0%, #059669 48%, #0d9488 100%);
+        /* Мягкая тень: цветное свечение акцента + нейтральная глубина */
+        box-shadow:
+          0 24px 64px -20px rgba(5, 150, 105, 0.55),
+          0 12px 32px -12px rgba(0, 0, 0, 0.55);
+        /* Бесконечная пульсация: 1.2 с на цикл, ease-in-out */
+        animation: splash-logo-pulse 1.2s ease-in-out infinite;
+      }
+
+      /* Статичный вордмарк (не анимируется — по ТЗ движется только логотип) */
+      .wordmark {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        /* slate-400 на #0f172a — контраст ~6.8:1 */
+        color: #94a3b8;
+      }
+
+      @keyframes splash-logo-entrance {
+        from {
+          opacity: 0;
+          transform: scale(0.82);
+        }
+        to {
+          opacity: 1;
+          transform: scale(1);
+        }
+      }
+
+      @keyframes splash-logo-pulse {
+        0%,
+        100% {
+          transform: scale(1);
+        }
+        50% {
+          transform: scale(1.055);
+        }
+      }
+
+      /* Доступность: без анимации по системной настройке */
+      @media (prefers-reduced-motion: reduce) {
+        .logo-entrance,
+        .logo {
+          animation: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="splash" aria-label="Загрузка Task Manager">
+      <div class="logo-entrance">
+        <div class="logo" aria-hidden="true"></div>
+      </div>
+      <p class="wordmark">Task Manager</p>
+    </main>
+  </body>
+</html>
+<!-- ============================================================
+     [END: Экран заставки (splash screen)]
+     ============================================================ -->
