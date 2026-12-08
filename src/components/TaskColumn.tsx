@@ -148,16 +148,22 @@ export function TaskColumn({ column, tasks, onRename, onDelete }: TaskColumnProp
       data-column-id={column.id}
       className={`board-col board-col--${colorMod}${isOver ? ' board-col--over' : ''}${isDragging ? ' board-col--dragging' : ''}`}
       style={{
+        // Кастомный hex столбца: переменная нужна на САМОМ разделе —
+        // полоска-псевдоэлемент ::before читает её отсюда (класс
+        // board-col--custom разворачивает в --strip-color), точка
+        // заголовка берёт её наследованием
+        ...colorVars,
         // Сдвиг смещаемых столбцов во время сортировки (translateX)
         transform: CSS.Translate.toString(transform),
         transition: transition ?? undefined,
       }}
       aria-label={t('column.aria', { title: column.title })}
     >
-      {/* Цвет столбца маркирует только точка в заголовке: прежняя
-          полноширинная полоса сверху (board-col__strip) на тёмных
-          и кастомных темах читалась как чужеродная яркая линия
-          («полоски» из репорта пользователя) и дублировала точку */}
+      {/* Цвет столбца маркируют полоска сверху и точка в заголовке.
+          Полоска — CSS-псевдоэлемент .board-col::before (v1.18.1):
+          её фон клипается собственным border-radius, поэтому она
+          всегда ВНУТРИ верхнего края столбца и повторяет его
+          скругление — прежний div-вариант торчал углами за край */}
 
       <header className="board-col__head">
         <button

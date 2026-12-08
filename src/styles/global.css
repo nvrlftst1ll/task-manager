@@ -1502,6 +1502,8 @@ kbd {
   display: flex;
   flex-direction: column;
   min-height: 160px;
+  /* relative — якорь для цветной полоски ::before (верхний край) */
+  position: relative;
   border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--column-bg);
@@ -1585,10 +1587,56 @@ kbd {
   cursor: grabbing;
 }
 
-/* Цвет столбца маркирует точка в заголовке (.board-col__dot).
-   Прежняя полноширинная полоса сверху (.board-col__strip) убрана:
-   на тёмных и кастомных темах яркая линия читалась как дефект
-   («полоски»), а её цвет дублировал точку заголовка */
+/* Цветная полоска сверху столбца — цвет из палитры столбцов.
+   v1.18.1: возвращена как ::before-псевдоэлемент. Прежний вариант
+   (дочерний div 3px с углами radius-xs) торчал прямыми углами
+   за скругление столбца: border-radius родителя без overflow:
+   hidden не клипует детей, и на краях полоса выходила за пределы
+   верхнего края (репорт пользователя). Теперь полоса — фон
+   псевдоэлемента размером со весь столбец, клипанный его СОБСТВЕННЫМ
+   border-radius = var(--radius) - 1px (минус рамка 1px): линия 3px
+   в точности повторяет скругление верхнего края изнутри — в любой
+   теме и при любом --radius, без overflow:hidden (он резал бы
+   дропдаун меню столбца). Цвет — через --strip-color классов
+   board-col--{color}; кастомный hex приходит инлайном
+   (--custom-color) на самом разделе столбца */
+.board-col::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: calc(var(--radius) - 1px);
+  background: linear-gradient(
+    to bottom,
+    var(--strip-color, transparent) 0,
+    var(--strip-color, transparent) 3px,
+    transparent 3px
+  );
+}
+
+.board-col--emerald {
+  --strip-color: var(--col-emerald);
+}
+
+.board-col--amber {
+  --strip-color: var(--col-amber);
+}
+
+.board-col--rose {
+  --strip-color: var(--col-rose);
+}
+
+.board-col--teal {
+  --strip-color: var(--col-teal);
+}
+
+.board-col--slate {
+  --strip-color: var(--col-slate);
+}
+
+/* Кастомный hex столбца: цвет приходит инлайном (--custom-color) */
+.board-col--custom {
+  --strip-color: var(--custom-color, var(--col-slate));
+}
 
 .board-col__head {
   flex: none;
@@ -1600,15 +1648,14 @@ kbd {
 }
 
 .board-col__dot {
-  /* Точка — единственный маркер цвета столбца (полоса сверху
-     убрана), поэтому чуть крупнее прежней и с мягким ореолом
-     своего же цвета: на тёмных темах серый slate без кольца
-     терялся, а ореол делает маркер заметным на любом фоне */
-  width: 10px;
-  height: 10px;
+  /* Точка в заголовке — парный (полоске сверху) маркер цвета.
+   v1.18.0 на время отсутствия полоски раздувала точку до 10px
+   с ореолом; с возвращением полоски (v1.18.1) точка снова
+   компактная 9px без ореола, как в исходном дизайне */
+  width: 9px;
+  height: 9px;
   border-radius: 999px;
   background: var(--dot-color, var(--col-slate));
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dot-color, var(--col-slate)) 28%, transparent);
 }
 
 .board-col__dot--emerald {
