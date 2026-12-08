@@ -470,6 +470,56 @@ export function signIn(email: string, password: string): UserProfile {
   return profile;
 }
 
+/**
+ * Меняет пароль АКТИВНОГО профиля после подтверждения старого.
+ * Старый пароль сверяется тем же constant-time-сравнением, что и
+ * при входе; при смене генерируется НОВАЯ соль (ротация соли —
+ * хэш нового пароля не связан со старым). Сессия остаётся
+ * открытой, остальные поля профиля не трогаются.
+ * @param oldPassword текущий пароль профиля
+ * @param newPassword новый пароль (минимум 6 символов)
+ * @returns обновлённый профиль (новые salt/passwordHash)
+ * @throws Error с сообщением на текущем языке интерфейса при
+ *               неверном старом пароле, слабом новом или
+ *               отсутствии активной сессии
+ */
+export function changePassword(oldPassword: string, newPassword: string): UserProfile {
+  const sessionId = getAuthStorage().getItem(SESSION_KEY);
+  if (sessionId === null) {
+    throw new Error(t(getCurrentLanguage(), 'auth.errorNoSession'));
+  }
+
+  const users = readUsers();
+  const index = users.findIndex((user) => user.id === sessionId);
+  if (index === -1) {
+    // сессия указывает на удалённый профиль — чиним хвост и выходим
+    getAuthStorage().removeItem(SESSION_KEY);
+    throw new Error(t(getCurrentLanguage(), 'auth.errorNoSession'));
+  }
+
+  const profile = users[index];
+  if (
+    !constantTimeEquals(profile.passwordHash, sha256Hex(profile.salt + oldPassword))
+  ) {
+    throw new Error(t(getCurrentLanguage(), 'auth.errorWrongOldPassword'));
+  }
+
+  const passwordError = validatePassword(newPassword);
+  if (passwordError) throw new Error(passwordError);
+
+  // Ротация соли: новый пароль хэшируется с новой солью
+  const salt = makeSaltHex();
+  const updated: UserProfile = {
+    ...profile,
+    salt,
+    passwordHash: sha256Hex(salt + newPassword),
+  };
+  const next = [...users];
+  next[index] = updated;
+  writeUsers(next);
+  return { ...updated, avatarColor: getAvatarColor(updated.id) };
+}
+
 /** Закрывает активную сессию (профиль остаётся в tm:users). */
 export function signOut(): void {
   getAuthStorage().removeItem(SESSION_KEY);

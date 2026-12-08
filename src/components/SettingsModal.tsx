@@ -25,6 +25,7 @@ import {
 import { APP_AUTHOR, APP_LICENSE, APP_VERSION, diagnosticsReport } from '../lib/appInfo';
 import { PROFILE_SWATCHES } from '../lib/palettes';
 import { useTranslation, type TranslationKey } from '../lib/i18n';
+import { validatePassword } from '../lib/auth';
 import { useSettingsStore } from '../store/settingsStore';
 import { useSessionStore } from '../store/sessionStore';
 import { useTasksStore } from '../store/tasksStore';
@@ -40,6 +41,7 @@ import {
   IconDatabase,
   IconDownload,
   IconInfo,
+  IconLock,
   IconMoon,
   IconPencil,
   IconPlus,
@@ -112,6 +114,132 @@ function DeleteAllConfirm({
         </footer>
       </div>
     </Modal>
+  );
+}
+
+/**
+ * Секция «Безопасность»: смена пароля активного профиля.
+ * Локальное состояние полей — паттерн AuthScreen: ошибки
+ * валидации показываются у полей, ошибка старого пароля —
+ * у его поля (сообщение приходит из lib/auth локализованным).
+ */
+function PasswordChangeSection({ disabled }: { disabled: boolean }) {
+  const { t } = useTranslation();
+  const changePassword = useSessionStore((s) => s.changePassword);
+  const [oldPassword, setOldPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [repeat, setRepeat] = useState('');
+  const [errors, setErrors] = useState<{ old?: string; next?: string; repeat?: string }>({});
+  const [saving, setSaving] = useState(false);
+
+  /** Сброс полей и ошибок к исходному состоянию. */
+  const resetForm = () => {
+    setOldPassword('');
+    setNewPassword('');
+    setRepeat('');
+    setErrors({});
+  };
+
+  /** Отправка: локальная валидация → lib/auth (проверка старого
+   *  пароля constant-time + ротация соли) → сброс полей. */
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (saving || disabled) return;
+
+    // Повтор должен совпадать; длина нового — как в AuthScreen
+    const nextErrors: typeof errors = {};
+    if (repeat !== newPassword) nextErrors.repeat = t('auth.passwordsMismatch');
+    const lengthError = validatePassword(newPassword);
+    if (lengthError) nextErrors.next = lengthError;
+    if (Object.keys(nextErrors).length > 0) {
+      setErrors(nextErrors);
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await changePassword(oldPassword, newPassword);
+      resetForm();
+    } catch (error) {
+      // Сообщения lib/auth уже локализованы; ошибка старого пароля
+      // относится к его полю, прочее (нет сессии) — тоже туда
+      setErrors({ old: error instanceof Error ? error.message : String(error) });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section className="settings__section">
+      <h3 className="settings__section-title">
+        <IconLock size={15} />
+        {t('settings.security')}
+      </h3>
+      <p className="settings__hint">{t('settings.securityHint')}</p>
+      <form className="form" onSubmit={submit} noValidate>
+        <label className="field">
+          <span className="field__label">{t('settings.passwordOld')}</span>
+          <input
+            className={`input${errors.old ? ' input--error' : ''}`}
+            type="password"
+            value={oldPassword}
+            onChange={(e) => setOldPassword(e.target.value)}
+            autoComplete="current-password"
+            disabled={disabled || saving}
+            aria-invalid={Boolean(errors.old)}
+          />
+          {errors.old && (
+            <span className="field__error" role="alert">
+              {errors.old}
+            </span>
+          )}
+        </label>
+        <label className="field">
+          <span className="field__label">{t('settings.passwordNew')}</span>
+          <input
+            className={`input${errors.next ? ' input--error' : ''}`}
+            type="password"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            placeholder={t('auth.passwordPlaceholder')}
+            autoComplete="new-password"
+            disabled={disabled || saving}
+            aria-invalid={Boolean(errors.next)}
+          />
+          {errors.next && (
+            <span className="field__error" role="alert">
+              {errors.next}
+            </span>
+          )}
+        </label>
+        <label className="field">
+          <span className="field__label">{t('settings.passwordRepeat')}</span>
+          <input
+            className={`input${errors.repeat ? ' input--error' : ''}`}
+            type="password"
+            value={repeat}
+            onChange={(e) => setRepeat(e.target.value)}
+            autoComplete="new-password"
+            disabled={disabled || saving}
+            aria-invalid={Boolean(errors.repeat)}
+          />
+          {errors.repeat && (
+            <span className="field__error" role="alert">
+              {errors.repeat}
+            </span>
+          )}
+        </label>
+        <button
+          type="submit"
+          className="btn"
+          disabled={
+            disabled || saving || oldPassword === '' || newPassword === '' || repeat === ''
+          }
+        >
+          {saving ? t('settings.passwordChanging') : t('settings.passwordSubmit')}
+        </button>
+      </form>
+    </section>
   );
 }
 
@@ -508,6 +636,12 @@ export function SettingsModal() {
             </label>
             <p className="settings__hint">{t('settings.notificationsHint')}</p>
           </section>
+
+          {/* ---------- Безопасность: смена пароля профиля ---------- */}
+          {/* Без активного профиля секция не имеет смысла (модал
+              открыт только внутри приложения — блок теоретически
+              недостижим, как у сброса данных) */}
+          <PasswordChangeSection disabled={profile === null} />
 
           {/* ---------- Данные: экспорт ---------- */}
           <section className="settings__section">

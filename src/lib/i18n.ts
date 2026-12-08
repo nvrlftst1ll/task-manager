@@ -78,6 +78,8 @@ const ru = {
   'auth.errorName': 'Имя: не больше {max} символов',
   'auth.errorEmailTaken': 'Профиль с такой почтой уже существует',
   'auth.errorInvalidCredentials': 'Неверная почта или пароль',
+  'auth.errorWrongOldPassword': 'Старый пароль неверен',
+  'auth.errorNoSession': 'Нет активного профиля',
 
   // Онбординг
   'onboarding.title': 'Добро пожаловать в Task Manager',
@@ -318,6 +320,17 @@ const ru = {
   'settings.dataHint':
     'Задачи хранятся локально: SQLite в main-процессе (в браузере — localStorage).',
   'settings.export': 'Экспортировать задачи в JSON',
+
+  // Смена пароля профиля (секция «Безопасность»)
+  'settings.security': 'Безопасность',
+  'settings.securityHint':
+    'Смена пароля текущего профиля: подтвердите старый пароль и введите новый дважды. Остальные данные профиля не меняются.',
+  'settings.passwordOld': 'Старый пароль',
+  'settings.passwordNew': 'Новый пароль',
+  'settings.passwordRepeat': 'Повторите новый пароль',
+  'settings.passwordSubmit': 'Изменить пароль',
+  'settings.passwordChanging': 'Меняем пароль…',
+  'settings.passwordChangedHint': 'Пароль обновлён — при следующем входе используйте новый.',
   'settings.dangerZone': 'Опасная зона',
   'settings.deleteAll': 'Удалить все задачи',
   'settings.resetSettings': 'Восстановить настройки по умолчанию',
@@ -386,6 +399,7 @@ const ru = {
   'toast.welcome': 'Добро пожаловать в Task Manager',
   'toast.exportDone': 'Экспорт готов: {file}',
   'toast.exportFailed': 'Не удалось выполнить экспорт',
+  'toast.passwordChanged': 'Пароль обновлён',
   'toast.customThemeSaved': 'Тема «{name}» сохранена и применена',
   'toast.customThemeDeleted': 'Тема удалена',
   'toast.settingsReset': 'Настройки восстановлены по умолчанию',
@@ -461,6 +475,8 @@ const en: Record<TranslationKey, string> = {
   'auth.errorName': 'Name: no more than {max} characters',
   'auth.errorEmailTaken': 'A profile with this email already exists',
   'auth.errorInvalidCredentials': 'Incorrect email or password',
+  'auth.errorWrongOldPassword': 'Current password is incorrect',
+  'auth.errorNoSession': 'No active profile',
 
   // Onboarding
   'onboarding.title': 'Welcome to Task Manager',
@@ -700,6 +716,17 @@ const en: Record<TranslationKey, string> = {
   'settings.dataHint':
     'Tasks are stored locally: SQLite in the main process (localStorage in the browser).',
   'settings.export': 'Export tasks to JSON',
+
+  // Profile password change ("Security" section)
+  'settings.security': 'Security',
+  'settings.securityHint':
+    'Change the current profile password: confirm the old one and type the new password twice. Other profile data stays intact.',
+  'settings.passwordOld': 'Current password',
+  'settings.passwordNew': 'New password',
+  'settings.passwordRepeat': 'Repeat new password',
+  'settings.passwordSubmit': 'Change password',
+  'settings.passwordChanging': 'Changing password…',
+  'settings.passwordChangedHint': 'Password updated — use the new one at the next sign-in.',
   'settings.dangerZone': 'Danger zone',
   'settings.deleteAll': 'Delete all tasks',
   'settings.resetSettings': 'Reset settings to defaults',
@@ -768,6 +795,7 @@ const en: Record<TranslationKey, string> = {
   'toast.welcome': 'Welcome to Task Manager',
   'toast.exportDone': 'Export ready: {file}',
   'toast.exportFailed': 'Export failed',
+  'toast.passwordChanged': 'Password updated',
   'toast.customThemeSaved': 'Theme “{name}” saved and applied',
   'toast.customThemeDeleted': 'Theme deleted',
   'toast.settingsReset': 'Settings restored to defaults',

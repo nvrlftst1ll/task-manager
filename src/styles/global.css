@@ -1585,37 +1585,10 @@ kbd {
   cursor: grabbing;
 }
 
-/* Цветная полоска сверху столбца (цвет — из палитры столбцов) */
-.board-col__strip {
-  flex: none;
-  height: 3px;
-  border-radius: var(--radius-xs) var(--radius-xs) 0 0;
-}
-
-.board-col__strip--emerald {
-  background: var(--col-emerald);
-}
-
-.board-col__strip--amber {
-  background: var(--col-amber);
-}
-
-.board-col__strip--rose {
-  background: var(--col-rose);
-}
-
-.board-col__strip--teal {
-  background: var(--col-teal);
-}
-
-.board-col__strip--slate {
-  background: var(--col-slate);
-}
-
-/* Кастомный hex столбца: цвет приходит инлайном (--custom-color) */
-.board-col__strip--custom {
-  background: var(--custom-color, var(--col-slate));
-}
+/* Цвет столбца маркирует точка в заголовке (.board-col__dot).
+   Прежняя полноширинная полоса сверху (.board-col__strip) убрана:
+   на тёмных и кастомных темах яркая линия читалась как дефект
+   («полоски»), а её цвет дублировал точку заголовка */
 
 .board-col__head {
   flex: none;
@@ -1627,34 +1600,40 @@ kbd {
 }
 
 .board-col__dot {
-  width: 9px;
-  height: 9px;
+  /* Точка — единственный маркер цвета столбца (полоса сверху
+     убрана), поэтому чуть крупнее прежней и с мягким ореолом
+     своего же цвета: на тёмных темах серый slate без кольца
+     терялся, а ореол делает маркер заметным на любом фоне */
+  width: 10px;
+  height: 10px;
   border-radius: 999px;
+  background: var(--dot-color, var(--col-slate));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dot-color, var(--col-slate)) 28%, transparent);
 }
 
 .board-col__dot--emerald {
-  background: var(--col-emerald);
+  --dot-color: var(--col-emerald);
 }
 
 .board-col__dot--amber {
-  background: var(--col-amber);
+  --dot-color: var(--col-amber);
 }
 
 .board-col__dot--rose {
-  background: var(--col-rose);
+  --dot-color: var(--col-rose);
 }
 
 .board-col__dot--teal {
-  background: var(--col-teal);
+  --dot-color: var(--col-teal);
 }
 
 .board-col__dot--slate {
-  background: var(--col-slate);
+  --dot-color: var(--col-slate);
 }
 
 /* Кастомный hex: точка (в т.ч. «призрак» при drag) красится инлайном */
 .board-col__dot--custom {
-  background: var(--custom-color, var(--col-slate));
+  --dot-color: var(--custom-color, var(--col-slate));
 }
 
 .board-col__title {

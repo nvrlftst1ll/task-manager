@@ -9,6 +9,7 @@
 // ============================================================
 import { create } from 'zustand';
 import {
+  changePassword as changePasswordLib,
   getSession,
   isProfileOnboarded,
   markProfileOnboarded,
@@ -31,6 +32,8 @@ interface SessionState {
   ready: boolean;
   signUp: (email: string, password: string, name?: string) => Promise<UserProfile>;
   signIn: (email: string, password: string) => Promise<UserProfile>;
+  /** Смена пароля активного профиля (подтверждается старым). */
+  changePassword: (oldPassword: string, newPassword: string) => Promise<UserProfile>;
   /** Выход: чистит сессию, списки задач и оверлеи интерфейса. */
   signOut: () => void;
   /** Помечает онбординг текущего профиля пройденным. */
@@ -60,6 +63,15 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
     useUiStore
       .getState()
       .showToast(t(getCurrentLanguage(), 'toast.welcomeBack', { name: profile.name }));
+    return profile;
+  },
+
+  changePassword: async (oldPassword, newPassword) => {
+    // Ошибки (неверный старый пароль, слабый новый) бросаются
+    // как есть — UI настроек показывает их у поля; успех — тост
+    const profile = changePasswordLib(oldPassword, newPassword);
+    set({ profile });
+    useUiStore.getState().showToast(t(getCurrentLanguage(), 'toast.passwordChanged'));
     return profile;
   },
 

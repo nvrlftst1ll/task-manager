@@ -154,11 +154,10 @@ export function TaskColumn({ column, tasks, onRename, onDelete }: TaskColumnProp
       }}
       aria-label={t('column.aria', { title: column.title })}
     >
-      <div
-        className={`board-col__strip board-col__strip--${colorMod}`}
-        style={colorVars}
-        aria-hidden="true"
-      />
+      {/* Цвет столбца маркирует только точка в заголовке: прежняя
+          полноширинная полоса сверху (board-col__strip) на тёмных
+          и кастомных темах читалась как чужеродная яркая линия
+          («полоски» из репорта пользователя) и дублировала точку */}
 
       <header className="board-col__head">
         <button
