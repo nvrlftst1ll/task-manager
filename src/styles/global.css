@@ -665,6 +665,38 @@ kbd {
   overflow: hidden;
 }
 
+/* ---------- Скруглённые углы окна (v1.23.0) ---------- */
+/* Windows 10: frameless-окно без системного скругления — main создаёт
+   его прозрачным, а радиус и обрезку контента рисует body. Класс
+   window-rounded на <html> вешает useWindowShape и снимает в
+   maximized/fullscreen — развёрнутое окно заполняет экран без
+   прозрачных вырезов по краям. Win11 и macOS скругляют frameless-окна
+   сами (+ системная тень), Linux остаётся с прямыми углами — класса
+   нет вовсе. Радиус и overflow заданы ПАРОЙ на html и body: одиночный
+   overflow у body «уезжает» на viewport (правило распространения
+   CSS Overflow) и перестаёт обрезать детей в углах — шапка и столбцы
+   закрашивали бы скругление */
+html.window-rounded,
+html.window-rounded body {
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+/* Окантовка окна: у прозрачного окна нет системной рамки — тонкое
+   кольцо в 1px цвета границ темы отделяет окно от рабочего стола в
+   любой теме (включая светлую на светлых обоях). Fixed-псевдоэлемент
+   над всеми слоями приложения, клики сквозь него проходят;
+   радиус наследуется от body */
+html.window-rounded body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 2147483647;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
 /* ---------- Кастомный title bar ---------- */
 .titlebar {
   flex: none;

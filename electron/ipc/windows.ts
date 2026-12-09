@@ -4,6 +4,7 @@
 // (компонент TitleBar), а управление окном идёт по IPC.
 // ============================================================
 import { app, BrowserWindow, ipcMain, shell, type WebContents } from 'electron';
+import os from 'node:os';
 import path from 'node:path';
 
 let mainWindow: BrowserWindow | null = null;
@@ -32,6 +33,36 @@ const WINDOW_BACKGROUND = '#0f172a';
 const SPLASH_MIN_MS = 1000;
 /** Аварийный таймаут: если 'app-ready' не пришёл, показываем окно всё равно. */
 const SPLASH_TIMEOUT_MS = 15_000;
+
+// ==========================================
+// [START: Скруглённые углы окна]
+// ==========================================
+
+/**
+ * Порог сборки Windows 11 (10.0.22000): начиная с неё DWM сам
+ * скругляет углы frameless-окон и даёт системную тень — прозрачность
+ * со CSS-радиусом там не нужна и лишь отнимала бы тень.
+ */
+const WINDOWS_11_BUILD = 22_000;
+
+/**
+ * Скругление через CSS (v1.23.0): единственная платформа с прямыми
+ * углами у frameless-окон — Windows 10. Там main создаёт окно
+ * прозрачным (transparent: true), а радиус рисует renderer: класс
+ * window-rounded на <html> (хук useWindowShape) + правила в
+ * global.css; в maximized/fullscreen класс снимается — развёрнутое
+ * окно заполняет экран без прозрачных вырезов по краям. macOS
+ * скругляет frameless системно (roundedCorners: true), Windows 11 —
+ * через DWM. Linux остаётся с прямыми углами: без композитора
+ * прозрачность отображается чёрным (Xvfb в e2e), а ресайз
+ * прозрачного окна на многих WM не работает.
+ */
+const WINDOW_CSS_ROUNDED =
+  process.platform === 'win32' &&
+  Number.parseInt(os.release().split('.')[2] ?? '0', 10) < WINDOWS_11_BUILD;
+// ==========================================
+// [END: Скруглённые углы окна]
+// ==========================================
 
 /** Подписчики 'app-ready' (выстреливают вместе с reveal окна). */
 const appReadyListeners: Array<() => void> = [];
@@ -229,10 +260,15 @@ export function createMainWindow(): BrowserWindow {
     show: false,
     // иконка окна/таскбара (Linux/Windows); macOS берёт её из .icns
     icon: resolveAppIconPath(),
-    // Фон до первого пейнта: WINDOW_BACKGROUND — общий с заставкой
-    // и равный --bg тёмной темы. Окно не мигает белым до применения
-    // темы и не вспыхивает при переходе «заставка → приложение»
-    backgroundColor: WINDOW_BACKGROUND,
+    // Скруглённые углы окна (v1.23.0). Windows 10 — прозрачное окно:
+    // углы рисует CSS (класс window-rounded, см. useWindowShape и
+    // global.css). Win11/macOS — системное скругление frameless-окон
+    // (+ тень), Linux — прямые углы. Прозрачное окно не может иметь
+    // непрозрачный backgroundColor — его задаёт только вторая ветка
+    // (фон до первого пейнта там по-прежнему без вспышек)
+    ...(WINDOW_CSS_ROUNDED
+      ? { transparent: true }
+      : { backgroundColor: WINDOW_BACKGROUND, roundedCorners: true }),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, // включён по умолчанию, но фиксируем явно
@@ -272,12 +308,15 @@ export function createMainWindow(): BrowserWindow {
   // окно приложения остаётся на месте (см. блок «Внешние ссылки»)
   secureExternalLinks(mainWindow.webContents);
 
-  // Рассылаем состояние окна для иконки «развернуть/восстановить»
-  // и скрытия шапки в полноэкранном режиме (F11)
+  // Рассылаем состояние окна для иконки «развернуть/восстановить»,
+  // скрытия шапки в полноэкранном режиме (F11) и скруглённых углов
+  // (v1.23.0: rounded сообщает renderer, что окно прозрачное и
+  // нужен класс window-rounded; в maximized/fullscreen он снимается)
   const sendState = () => {
     mainWindow?.webContents.send('window:state', {
       maximized: mainWindow?.isMaximized() ?? false,
       fullscreen: mainWindow?.isFullScreen() ?? false,
+      rounded: WINDOW_CSS_ROUNDED,
     });
   };
   mainWindow.on('maximize', sendState);
@@ -317,7 +356,12 @@ export function createSplashWindow(): BrowserWindow {
     resizable: false,
     center: true,
     show: false,
-    backgroundColor: WINDOW_BACKGROUND,
+    // Скругление заставки — как у главного окна (v1.23.0): Win10 —
+    // прозрачное окно, радиус в самом splash.html; Win11/macOS —
+    // система, Linux — прямые углы
+    ...(WINDOW_CSS_ROUNDED
+      ? { transparent: true }
+      : { backgroundColor: WINDOW_BACKGROUND }),
     webPreferences: {
       // Статической странице не нужен ни preload, ни какой-либо API:
       // песочница и изоляция контекста остаются включёнными по умолчанию
@@ -377,6 +421,18 @@ function closeSplashWindow(): void {
 
 /** Регистрирует IPC-каналы кнопок кастомного title bar. */
 export function registerWindowIpc(): void {
+  // Начальное состояние окна (v1.23.0): useWindowShape запрашивает
+  // его при монтировании — класс window-rounded применяется до
+  // первого paint прозрачного окна, без мигания прямых углов
+  ipcMain.handle('window:get-state', () => {
+    const win = getMainWindow();
+    return {
+      maximized: win?.isMaximized() ?? false,
+      fullscreen: win?.isFullScreen() ?? false,
+      rounded: WINDOW_CSS_ROUNDED,
+    };
+  });
+
   // Renderer готов (эффект в App.tsx после начальной загрузки
   // данных): закрываем заставку и показываем окно. ipcMain.once:
   // повторные вызовы appReady() (двойной эффект StrictMode)

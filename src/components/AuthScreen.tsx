@@ -125,7 +125,7 @@ export function AuthScreen() {
     <section className="auth-screen">
       <div className="auth-card">
         {/* Фирменная иконка приложения (public/icon.png) — тот же ассет,
-            что в title bar, установщиках и витрине (v1.12.0) */}
+            что в title bar, установщиках и витрине (v1.22.1) */}
         <img
           className="auth-card__logo"
           src="icon.png"

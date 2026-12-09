@@ -25,6 +25,7 @@ import { useUiStore } from './store/uiStore';
 import { useTheme } from './hooks/useTheme';
 import { useHotkeys } from './hooks/useHotkeys';
 import { useDeadlineToast } from './hooks/useDeadlineToast';
+import { useWindowShape } from './hooks/useWindowShape';
 import { TitleBar } from './components/TitleBar';
 import { ToastStack } from './components/Toast';
 import { TaskFormModal } from './components/TaskFormModal';
@@ -128,6 +129,10 @@ export default function App() {
 
   useTheme();
   useHotkeys();
+  // Скруглённые углы окна (v1.23.0): класс window-rounded на <html>
+  // для прозрачного окна Windows 10 (снимается в maximized/fullscreen;
+  // в браузерном фолбэке хук бездействует)
+  useWindowShape();
   // Внутренние уведомления о дедлайнах (v1.22.0): тост в текущей
   // цветовой теме рядом с системным уведомлением ОС (в браузерном
   // фолбэке notifications нет — подписка пропускается)

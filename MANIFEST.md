@@ -1,9 +1,9 @@
-# MANIFEST — Task Manager (v1.14.0)
+# MANIFEST — Task Manager (v1.23.0)
 
 > Назначение: таблица «файл / папка → назначение → этап» для проверки полноты
 > поставки за 10 секунд (методология Based v1.1.5, Этап 7). Столбец «Этап» —
 > этап методологии, на котором артефакт появляется. Существование каждого пути
-> проверено `ls` по факту (2026-12-02, актуализация 2026-12-08).
+> проверено `ls` по факту (2026-12-02, актуализация 2026-12-09).
 
 > **Чек-лист использования скиллов (Based v1.1.5, гейт 7.5):** заполнен в
 > `handoff.md`, раздел «Использованные скиллы» — 5/5 применены
@@ -32,11 +32,11 @@
 | `playwright.config.ts` | E2E-конфиг Playwright (Electron) | 5 |
 | `tsconfig.json`, `tsconfig.electron.json` | TypeScript: renderer и electron-код | 1 |
 | `electron/` | Main-процесс: `main.ts`, `preload.ts` (contextBridge, sandbox), `ipc/` (database, settings, repositories, notifications, menu, windows) | 1–5 |
-| `src/` | Renderer (React 18): `components/` (включая AppSidebar — v1.22.0), `store/` (Zustand), `lib/` (чистая логика), `pages/`, `hooks/` (useHotkeys, usePopoverFlip, useTheme, useClosing — v1.21.0, useDeadlineToast — v1.22.0), `styles/global.css`, `types/`, `assets/fonts/` (19 вариативных woff2: Roboto/Inter/JetBrains Mono/Monaspace Neon, v1.21.0), `App.tsx`, `main.tsx` | 1–5 |
+| `src/` | Renderer (React 18): `components/` (включая AppSidebar — v1.22.0), `store/` (Zustand), `lib/` (чистая логика), `pages/`, `hooks/` (useHotkeys, usePopoverFlip, useTheme, useClosing — v1.21.0, useDeadlineToast — v1.22.0, useWindowShape — v1.23.0), `styles/global.css`, `types/`, `assets/fonts/` (19 вариативных woff2: Roboto/Inter/JetBrains Mono/Monaspace Neon, v1.21.0), `App.tsx`, `main.tsx` | 1–5 |
 | `index.html` | Точка входа renderer для Vite | 1 |
-| `tests/unit/` | Unit-тесты: 13 файлов, 393 теста (последний прогон — ERR-018) | 5 |
-| `tests/integration/` | Integration-тесты SQLite-репозиториев: 109 тестов (in-memory, ABI Node) | 5 |
-| `tests/e2e/` | E2E-сценарии Playwright: 16 тестов (Xvfb + CI=true) | 5 |
+| `tests/unit/` | Unit-тесты: 14 файлов (последний прогон v1.23.0: unit+регрессия 438/438) | 5 |
+| `tests/integration/` | Integration-тесты SQLite-репозиториев: 111 тестов (in-memory, ABI Node) | 5 |
+| `tests/e2e/` | E2E-сценарии Playwright: 18 тестов (Xvfb + CI=true) | 5 |
 | `tests/fuzz/` | Property-тесты fast-check: 37 свойств (format, color, validation, markdown, columns, tags, boardScroll) + `fuzz.setup.ts` | 6 |
 | `tests/regression/` | Контрпримеры фаззинга: `tags-prototype-key.spec.ts` (3 теста, ERR-017) | 6 |
 | `fixtures/` | Тестовые данные и seed (`.gitkeep`; наполняется по мере необходимости) | 1–6 |
@@ -44,9 +44,9 @@
 | `user-flow.html` | Блок-схема user flow, 10 сценариев (HTML + CSS, адаптив, accessibility-расшифровка) | 4 |
 | `user-flow.drawio` | Та же схема в формате draw.io / diagrams.net (обновлена до v1.21.0: узел «Свои темы» в настройках) | 4 |
 | `task manager.fig` | Бинарный экспорт макета Figma v1.22.0: 13 экранов (темы, профили, сайдбар, пикеры, настройки, редактор темы, полноэкранный, онбординг, UI-кит), 2 675 узлов; регенерируется `npm run build` в `figma/export/` или реэкспортом из Figma Desktop | 4 |
-| `context/` | Журналы и архитектура поставки: `devlog.md` (версии 0.1.0 → 1.21.0), `context.md` (Mermaid-архитектура, места доработок), `dialog.md` (append-only аудит), `errors.md` (ERR-001…ERR-018), `testlog.md` (прогоны), `architecture-decisions.md` (ADR-001…ADR-009), `handoff.md` (передача проекта) | 1–7 |
+| `context/` | Журналы и архитектура поставки: `devlog.md` (версии 0.1.0 → 1.23.0), `context.md` (Mermaid-архитектура, места доработок), `dialog.md` (append-only аудит), `errors.md` (ERR-001…ERR-018), `testlog.md` (прогоны), `architecture-decisions.md` (ADR-001…ADR-009), `handoff.md` (передача проекта) | 1–7 |
 | `readme.md` | Описание, быстрый старт, команды, нюанс двойного ABI, CI/CD, структура | 4 |
-| `CHANGELOG.md` | История релизов 1.0.0 → 1.21.0 (Keep a Changelog 1.1.0) | 1, 4 |
+| `CHANGELOG.md` | История релизов 1.0.0 → 1.23.0 (Keep a Changelog 1.1.0) | 1, 4 |
 | `MANIFEST.md` | Полнота поставки (этот файл) | 7 |
 | `LICENSE` | Лицензия MIT | 1 |
 | `CONTRIBUTING.md` | Правила контрибьюции | 1 |
@@ -75,9 +75,9 @@ for p in .github/workflows/build.yml .github/workflows/fuzz-nightly.yml \
   CONTRIBUTING.md; do [ -e "$p" ] || echo "ОТСУТСТВУЕТ: $p"; done
 ```
 
-**Счётчик:** 40 путей в таблице существуют (проверено `ls`, 2026-12-02);
+**Счётчик:** 40 путей в таблице существуют (проверено `ls`, 2026-12-02, перепроверено 2026-12-09);
 4 условные строки не созданы (api.md, scripts/, .husky/, docs/design-tokens.md).
 Внутренности папок: `ls electron src tests figma` — файлы соответствуют колонке
-«Назначение» (electron: 8; src: 49; tests: 24; figma: 4; fixtures: `.gitkeep`).
+«Назначение» (electron: 9; src: 80; tests: 27; figma: 4; fixtures: `.gitkeep`).
 Генерируемые каталоги `node_modules/`, `dist/`, `dist-electron/`, `coverage/`
 (и `release/` после `make dist`) в поставку не входят — исключены `.gitignore`.

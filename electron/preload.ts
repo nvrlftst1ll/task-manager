@@ -126,6 +126,10 @@ const api = {
 
   window: {
     minimize: () => ipcRenderer.send('window:minimize'),
+    // Начальное состояние окна (v1.23.0): useWindowShape применяет
+    // класс скругления window-rounded до первого paint прозрачного
+    // окна, не дожидаясь первых событий maximize/unmaximize
+    getState: (): Promise<WindowState> => ipcRenderer.invoke('window:get-state'),
     toggleMaximize: () => ipcRenderer.send('window:toggle-maximize'),
     // выход из полноэкранного режима (кнопка .fullscreen-exit)
     toggleFullscreen: () => ipcRenderer.send('window:toggle-fullscreen'),

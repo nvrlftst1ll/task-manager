@@ -355,6 +355,13 @@ export interface WindowState {
   maximized: boolean;
   /** Окно в полноэкранном режиме (F11): шапка скрыта, доска занимает весь экран. */
   fullscreen: boolean;
+  /**
+   * Углы окна скругляет CSS (v1.23.0): main создал прозрачное окно
+   * (Windows 10 — единственная платформа с прямыми углами у frameless).
+   * Win11/macOS скругляет система, Linux остаётся с прямыми углами —
+   * тогда false, и класс window-rounded не вешается вовсе.
+   */
+  rounded: boolean;
 }
 
 /** Действия меню приложения, приходящие в renderer по IPC. */
@@ -593,6 +600,13 @@ export interface TaskApi {
   };
   window?: {
     minimize(): void;
+    /**
+     * Текущее состояние окна (v1.23.0): начальное значение для
+     * useWindowShape (класс скругления window-rounded) до первых
+     * событий maximize/unmaximize. Реализуется только preload'ом
+     * Electron; браузерный фолбэк объекта window не имеет вовсе.
+     */
+    getState(): Promise<WindowState>;
     toggleMaximize(): void;
     /** Переключает полноэкранный режим окна (F11, кнопка .fullscreen-exit). */
     toggleFullscreen(): void;
