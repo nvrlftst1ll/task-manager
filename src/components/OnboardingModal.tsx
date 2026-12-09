@@ -33,13 +33,17 @@ export function OnboardingModal() {
   const update = useSettingsStore((s) => s.update);
   const { t } = useTranslation();
   const showToast = useUiStore((s) => s.showToast);
-  // Онбординг привязан к профилю, а не к глобальным настройкам;
-  // ждём загрузки настроек, чтобы выбор темы стартовал с актуального
-  // значения (как и раньше)
   const profile = useSessionStore((s) => s.profile);
   const profileOnboarded = useSessionStore((s) => s.onboarded);
   const completeOnboarding = useSessionStore((s) => s.completeOnboarding);
-  const open = loaded && profile !== null && !profileOnboarded;
+  // Онбординг привязан к профилю, а не к глобальным настройкам;
+  // ждём загрузки настроек, чтобы выбор темы стартовал с актуального
+  // значения (как и раньше). Глобальный settings.onboarded (флаг
+  // старых версий) сразу исключает показ: миграционный эффект в App
+  // всё равно пометит профиль онбордингнутым в следующем кадре —
+  // без этой проверки модал успевал смонтироваться на один кадр
+  // и мигал при закрытии (стало заметно с выходной анимацией v1.21.0)
+  const open = loaded && profile !== null && !profileOnboarded && !settings.onboarded;
   const [theme, setTheme] = useState<ThemeMode>(settings.theme);
 
   // Если настройки догружаются после монтирования — подтягиваем тему

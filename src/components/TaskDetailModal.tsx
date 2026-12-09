@@ -86,7 +86,7 @@ export function TaskDetailModal() {
   );
 
   return (
-    <Modal open={Boolean(task)} title={t('detail.title')} onClose={closeDetail}>
+    <Modal open={Boolean(task)} title={t('detail.title')} onClose={closeDetail} className="modal--task-detail">
       {task && (
         <div className="detail">
           <h4 className="detail__title">{task.title}</h4>

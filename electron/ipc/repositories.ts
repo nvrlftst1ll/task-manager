@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import {
   COLOR_PROFILES,
   CUSTOM_THEME_COLOR_KEYS,
+  CUSTOM_THEME_SLOT_KEYS,
   DEADLINE_THRESHOLDS,
   DEFAULT_COLUMNS,
   DEFAULT_SETTINGS,
@@ -991,6 +992,13 @@ function rowToCustomTheme(row: CustomThemeRow): CustomTheme | null {
       const hex = normalizeHexColor(source[key]);
       if (hex === null) return null;
       colors[key] = hex;
+    }
+    // v1.22.0: опциональные слоты тонкой настройки — мягкая
+    // нормализация, как у эффектов: темы до v1.22.0 и записи с
+    // повреждёнными полями грузятся со слотами в «Авто» (поля нет)
+    for (const key of CUSTOM_THEME_SLOT_KEYS) {
+      const hex = normalizeHexColor(source[key]);
+      if (hex !== null) colors[key] = hex;
     }
     const theme: CustomTheme = { id: row.id, name: row.name, colors, createdAt: row.created_at };
     // Эффекты/градиенты (v1.19.0): мягкая нормализация — темы,

@@ -25,6 +25,7 @@ import { useColumnsStore } from '../store/columnsStore';
 import { useTagsStore } from '../store/tagsStore';
 import { useTasksStore } from '../store/tasksStore';
 import { usePopoverFlip } from '../hooks/usePopoverFlip';
+import { useClosing } from '../hooks/useClosing';
 import { ColorPicker } from './ColorPicker';
 import { TaskCard } from './TaskCard';
 import { TagChip } from './TagChip';
@@ -33,13 +34,15 @@ import { IconGrip, IconMoreVertical, IconPencil, IconTrash } from './icons';
 interface TaskColumnProps {
   column: BoardColumn;
   tasks: Task[];
+  /** Фаза «раскрытия» после броска (v1.22.0): класс board-col--dropped. */
+  dropping?: boolean;
   /** Открыть модал переименования столбца. */
   onRename: () => void;
   /** Открыть диалог удаления столбца. */
   onDelete: () => void;
 }
 
-export function TaskColumn({ column, tasks, onRename, onDelete }: TaskColumnProps) {
+export function TaskColumn({ column, tasks, dropping = false, onRename, onDelete }: TaskColumnProps) {
   // useSortable = useDraggable + useDroppable: столбец и принимает
   // карточки, и сам перетаскивается за грип. data.type отличает
   // drag столбца от drag карточки в KanbanBoard
@@ -71,8 +74,16 @@ export function TaskColumn({ column, tasks, onRename, onDelete }: TaskColumnProp
   // Флип дропдауна: с раскрытым пикером меню высокое — у низа
   // вьюпорта оно раскрывается вверх, у левого края — вправо;
   // остаток добирается сдвигом (shift → transform)
-  const { wrapRef: menuRef, popRef: dropdownRef, side: menuSide, shift: menuShift } =
-    usePopoverFlip<HTMLDivElement, HTMLDivElement>(menuOpen, 'br');
+  const {
+    wrapRef: menuRef,
+    popRef: dropdownRef,
+    side: menuSide,
+    shift: menuShift,
+  } = usePopoverFlip<HTMLDivElement, HTMLDivElement>(menuOpen, 'br');
+
+  // Выходная анимация (v1.21.0): меню доигрывает fade-out
+  // (130 мс) и размонтируется после неё
+  const menuAnim = useClosing(menuOpen, 130);
 
   // Клик вне меню или Esc закрывают дропдаун (только пока он открыт)
   useEffect(() => {
@@ -93,11 +104,13 @@ export function TaskColumn({ column, tasks, onRename, onDelete }: TaskColumnProp
     };
   }, [menuOpen, menuRef]);
 
-  // Закрытие меню сворачивает и встроенный пикер (следующее
-  // открытие меню начинает с чистого состояния секции «Цвет»)
+  // После полного размонтирования меню (включая фазу выхода)
+  // сворачиваем и встроенный пикер — следующее открытие меню
+  // начинает с чистого состояния секции «Цвет»; во время fade-out
+  // содержимое остаётся как есть (меню не схлопывается)
   useEffect(() => {
-    if (!menuOpen) setCustomColorOpen(false);
-  }, [menuOpen]);
+    if (!menuAnim.mounted) setCustomColorOpen(false);
+  }, [menuAnim.mounted]);
 
   // Ограничения удаления: Done защищён семантикой, последний столбец — инвариантом доски
   const deleteDisabled = column.isDone || columnsCount <= 1;
@@ -146,7 +159,7 @@ export function TaskColumn({ column, tasks, onRename, onDelete }: TaskColumnProp
     <section
       ref={setNodeRef}
       data-column-id={column.id}
-      className={`board-col board-col--${colorMod}${isOver ? ' board-col--over' : ''}${isDragging ? ' board-col--dragging' : ''}`}
+      className={`board-col board-col--${colorMod}${isOver ? ' board-col--over' : ''}${isDragging ? ' board-col--dragging' : ''}${dropping ? ' board-col--dropped' : ''}`}
       style={{
         // Кастомный hex столбца: переменная нужна на САМОМ разделе —
         // полоска-псевдоэлемент ::before читает её отсюда (класс
@@ -197,11 +210,13 @@ export function TaskColumn({ column, tasks, onRename, onDelete }: TaskColumnProp
             <IconMoreVertical size={14} />
           </button>
 
-          {menuOpen && (
+          {menuAnim.mounted && (
             <div
               className={`board-col__dropdown board-col__dropdown--archive${
                 customColorOpen ? ' board-col__dropdown--color' : ''
-              }${menuSide !== 'br' ? ` board-col__dropdown--${menuSide}` : ''}`}
+              }${menuSide !== 'br' ? ` board-col__dropdown--${menuSide}` : ''}${
+                menuAnim.closing ? ' board-col__dropdown--out' : ''
+              }`}
               ref={dropdownRef}
               role="menu"
               style={

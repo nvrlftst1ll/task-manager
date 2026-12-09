@@ -206,26 +206,32 @@
         <mxCell id="c6-exit" value="возврат на Главный экран" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#f8fafc;strokeColor=#94a3b8;fontColor=#475569;fontSize=10;" vertex="1" parent="1">
           <mxGeometry x="1865" y="826" width="250" height="40" as="geometry" />
         </mxCell>
-        <mxCell id="c7-chip" value="из Главного экрана · шестерёнка в title bar или Ctrl+," style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#60a5fa;fontColor=#1e40af;fontSize=10;" vertex="1" parent="1">
+        <mxCell id="c7-chip" value="из Главного экрана · шестерёнка в сайдбаре (на экране входа — в шапке) или Ctrl+, — v1.22.0" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#60a5fa;fontColor=#1e40af;fontSize=10;" vertex="1" parent="1">
           <mxGeometry x="2225" y="136" width="250" height="40" as="geometry" />
         </mxCell>
-        <mxCell id="c7-screen" value="Модал настроек&lt;br&gt;&lt;font style=&quot;font-size:10px&quot; color=&quot;#bfdbfe&quot;&gt;поверх доски · закрывается по Esc&lt;/font&gt;" style="rounded=1;arcSize=20;whiteSpace=wrap;html=1;fillColor=#3b82f6;gradientColor=#2563eb;gradientDirection=east;strokeColor=none;fontColor=#ffffff;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+        <mxCell id="c7-screen" value="Модал настроек&lt;br&gt;&lt;font style=&quot;font-size:10px&quot; color=&quot;#bfdbfe&quot;&gt;80% экрана · сайдбар-вкладки (v1.20) · закрывается по Esc&lt;/font&gt;" style="rounded=1;arcSize=20;whiteSpace=wrap;html=1;fillColor=#3b82f6;gradientColor=#2563eb;gradientDirection=east;strokeColor=none;fontColor=#ffffff;fontSize=12;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry x="2235" y="206" width="230" height="64" as="geometry" />
         </mxCell>
-        <mxCell id="c7-theme" value="Тема и язык&lt;br&gt;&lt;font style=&quot;font-size:10px&quot; color=&quot;#64748b&quot;&gt;светлая / тёмная / системная · Русский / English&lt;/font&gt;" style="rounded=1;arcSize=20;whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#93c5fd;fontColor=#1e40af;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+        <mxCell id="c7-theme" value="Тема и язык&lt;br&gt;&lt;font style=&quot;font-size:10px&quot; color=&quot;#64748b&quot;&gt;светлая / тёмная / системная · режим снимает профиль (v1.21) · язык · 7 встроенных шрифтов&lt;/font&gt;" style="rounded=1;arcSize=20;whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#93c5fd;fontColor=#1e40af;fontSize=12;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry x="2235" y="300" width="230" height="72" as="geometry" />
         </mxCell>
-        <mxCell id="c7-notif" value="Уведомления дедлайнов&lt;br&gt;&lt;font style=&quot;font-size:10px&quot; color=&quot;#64748b&quot;&gt;вкл/выкл · порог 1–24 часа&lt;/font&gt;" style="rounded=1;arcSize=20;whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#93c5fd;fontColor=#1e40af;fontSize=12;fontStyle=1;" vertex="1" parent="1">
-          <mxGeometry x="2235" y="504" width="230" height="64" as="geometry" />
+                <mxCell id="c7-custom" value="Свои темы&lt;br&gt;&lt;font style=&quot;font-size:10px&quot; color=&quot;#64748b&quot;&gt;создание с текущего вида · эффекты/градиенты · применение кликом по карточке (v1.21)&lt;/font&gt;" style="rounded=1;arcSize=20;whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#93c5fd;fontColor=#1e40af;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="2235" y="504" width="230" height="72" as="geometry" />
         </mxCell>
-        <mxCell id="c7-hotkeys" value="Экспорт данных&lt;br&gt;&lt;font style=&quot;font-size:10px&quot; color=&quot;#64748b&quot;&gt;выгрузка всех задач в JSON&lt;/font&gt;" style="rounded=1;arcSize=20;whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#93c5fd;fontColor=#1e40af;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+                <mxCell id="e7g2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#64748b;strokeWidth=2;endArrow=blockThin;endFill=1;fontSize=10;fontColor=#334155;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="c7-custom" target="c7-notif">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c7-notif" value="Уведомления дедлайнов&lt;br&gt;&lt;font style=&quot;font-size:10px&quot; color=&quot;#64748b&quot;&gt;вкл/выкл · порог 1–24 часа&lt;/font&gt;" style="rounded=1;arcSize=20;whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#93c5fd;fontColor=#1e40af;fontSize=12;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry x="2235" y="598" width="230" height="64" as="geometry" />
         </mxCell>
+        <mxCell id="c7-hotkeys" value="Экспорт данных&lt;br&gt;&lt;font style=&quot;font-size:10px&quot; color=&quot;#64748b&quot;&gt;выгрузка всех задач в JSON&lt;/font&gt;" style="rounded=1;arcSize=20;whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#93c5fd;fontColor=#1e40af;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="2235" y="692" width="230" height="64" as="geometry" />
+        </mxCell>
         <mxCell id="c7-save" value="Настройки применены&lt;br&gt;&lt;font style=&quot;font-size:10px&quot; color=&quot;#bfdbfe&quot;&gt;SQLite · мгновенно&lt;/font&gt;" style="rounded=1;arcSize=20;whiteSpace=wrap;html=1;fillColor=#3b82f6;gradientColor=#2563eb;gradientDirection=east;strokeColor=none;fontColor=#ffffff;fontSize=12;fontStyle=1;" vertex="1" parent="1">
-          <mxGeometry x="2235" y="794" width="230" height="64" as="geometry" />
+          <mxGeometry x="2235" y="888" width="230" height="64" as="geometry" />
         </mxCell>
         <mxCell id="c7-exit" value="возврат на Главный экран" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#f8fafc;strokeColor=#94a3b8;fontColor=#475569;fontSize=10;" vertex="1" parent="1">
-          <mxGeometry x="2225" y="888" width="250" height="40" as="geometry" />
+          <mxGeometry x="2225" y="982" width="250" height="40" as="geometry" />
         </mxCell>
         <mxCell id="c8-chip" value="меню File → Quit или кнопка закрытия окна" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#60a5fa;fontColor=#1e40af;fontSize=10;" vertex="1" parent="1">
           <mxGeometry x="2585" y="136" width="250" height="40" as="geometry" />
@@ -698,13 +704,13 @@
         <mxCell id="e4q" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#64748b;strokeWidth=2;endArrow=blockThin;endFill=1;fontSize=10;fontColor=#334155;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="c4-detail" target="c4-save">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="c7-profile" value="Цветовой профиль&lt;br&gt;&lt;font style=&quot;font-size:10px&quot; color=&quot;#64748b&quot;&gt;Графит (светлый) · Лес (тёмный) · Океан (тёмный) · применяется сразу&lt;/font&gt;" style="rounded=1;arcSize=20;whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#93c5fd;fontColor=#1e40af;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+        <mxCell id="c7-profile" value="Цветовой профиль&lt;br&gt;&lt;font style=&quot;font-size:10px&quot; color=&quot;#64748b&quot;&gt;графит · лес · океан · ледник · песчаник · применяется сразу&lt;/font&gt;" style="rounded=1;arcSize=20;whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#93c5fd;fontColor=#1e40af;fontSize=12;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry x="2235" y="402" width="230" height="72" as="geometry" />
         </mxCell>
         <mxCell id="c7-wipe" value="Удалить все задачи профиля&lt;br&gt;&lt;font style=&quot;font-size:10px&quot; color=&quot;#fecaca&quot;&gt;красная зона · подтверждение действия&lt;/font&gt;" style="rounded=1;arcSize=20;whiteSpace=wrap;html=1;fillColor=#ef4444;gradientColor=#dc2626;gradientDirection=east;strokeColor=none;fontColor=#ffffff;fontSize=12;fontStyle=1;" vertex="1" parent="1">
-          <mxGeometry x="2235" y="692" width="230" height="72" as="geometry" />
+          <mxGeometry x="2235" y="786" width="230" height="72" as="geometry" />
         </mxCell>
-        <mxCell id="e7g" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#64748b;strokeWidth=2;endArrow=blockThin;endFill=1;fontSize=10;fontColor=#334155;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="c7-profile" target="c7-notif">
+        <mxCell id="e7g" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#64748b;strokeWidth=2;endArrow=blockThin;endFill=1;fontSize=10;fontColor=#334155;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="c7-profile" target="c7-custom">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="e7h" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#64748b;strokeWidth=2;endArrow=blockThin;endFill=1;fontSize=10;fontColor=#334155;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="c7-wipe" target="c7-save">
@@ -779,7 +785,7 @@
         <mxCell id="c10-arch" value="Архивирование выполненных&lt;br&gt;&lt;font style=&quot;font-size:10px&quot; color=&quot;#64748b&quot;&gt;все задачи столбца или по тегу&lt;/font&gt;" style="rounded=1;arcSize=20;whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#93c5fd;fontColor=#1e40af;fontSize=12;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry x="3295" y="206" width="230" height="64" as="geometry" />
         </mxCell>
-        <mxCell id="c10-win" value="Окно архива&lt;br&gt;&lt;font style=&quot;font-size:10px&quot; color=&quot;#bfdbfe&quot;&gt;группировка по тегам · поиск по архиву&lt;/font&gt;" style="rounded=1;arcSize=20;whiteSpace=wrap;html=1;fillColor=#3b82f6;gradientColor=#2563eb;gradientDirection=east;strokeColor=none;fontColor=#ffffff;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+        <mxCell id="c10-win" value="Окно архива&lt;br&gt;&lt;font style=&quot;font-size:10px&quot; color=&quot;#bfdbfe&quot;&gt;открытие из сайдбара (v1.22.0) · группировка по тегам · поиск по архиву&lt;/font&gt;" style="rounded=1;arcSize=20;whiteSpace=wrap;html=1;fillColor=#3b82f6;gradientColor=#2563eb;gradientDirection=east;strokeColor=none;fontColor=#ffffff;fontSize=12;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry x="3295" y="300" width="230" height="64" as="geometry" />
         </mxCell>
         <mxCell id="c10-q1" value="Возвратить задачу?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fbbf24;gradientColor=#f59e0b;gradientDirection=east;strokeColor=none;fontColor=#78350f;fontSize=11;fontStyle=1;" vertex="1" parent="1">

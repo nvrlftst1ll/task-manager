@@ -7,8 +7,14 @@
 // цвет сразу попадает в драйфт. Драйфт живёт в preview стора тем:
 // useTheme применяет его к <html> пока редактор открыт — доска за
 // модалкой перекрашивается в реальном времени. «Сохранить» пишет
-// тему (create/update) и делает её активной; «Отмена»/закрытие
-// сбрасывают preview — интерфейс возвращается к прежним цветам.
+// тему в библиотеку, НЕ активируя её (v1.21.0): оформление
+// меняется только явным выбором карточки в сетке своих тем —
+// исключение — правка уже активной темы (она остаётся активной,
+// изменения применяются сразу). «Отмена»/закрытие сбрасывают
+// preview — интерфейс возвращается к прежним цветам.
+// v1.21.0: стартовые значения создания — снимок текущего
+// оформления (initial из SettingsModal): активная своя тема
+// целиком либо клон текущего профиля/базовой темы.
 //
 // v1.19.0 — два новых блока помимо цветов:
 //  * «Эффекты столбцов»: слайдеры прозрачности (0–100%) и
@@ -26,6 +32,7 @@ import {
   type ColumnBackgroundEffects,
   type CustomTheme,
   type CustomThemeColors,
+  type CustomThemeSlotKey,
   type HexColor,
   type SurfaceGradient,
 } from '../types';
@@ -37,14 +44,15 @@ import {
   MAX_CUSTOM_THEME_NAME_LENGTH,
   validateCustomThemeName,
 } from '../lib/validation';
-import { COLOR_SUGGESTIONS, NEW_THEME_COLORS } from '../lib/palettes';
+import { COLOR_SUGGESTIONS, NEW_THEME_COLORS, SLOT_SUGGESTIONS } from '../lib/palettes';
+import { customThemeCssVars } from '../lib/theme';
 import { isDarkColor, mixHex } from '../lib/color';
-import { useTranslation } from '../lib/i18n';
+import { useTranslation, type TranslationKey } from '../lib/i18n';
 import { useCustomThemesStore } from '../store/customThemesStore';
-import { useSettingsStore } from '../store/settingsStore';
 import { useUiStore } from '../store/uiStore';
 import { ColorPicker } from './ColorPicker';
 import { Modal } from './Modal';
+import { IconRotateCcw } from './icons';
 
 interface CustomThemeEditorModalProps {
   open: boolean;
@@ -52,16 +60,70 @@ interface CustomThemeEditorModalProps {
   theme: CustomTheme | null;
   onClose: () => void;
   /**
-   * Стартовые значения режима создания (v1.20.0, клонирование
-   * встроенной темы): имя-подсказка и цвета, с которыми открывается
-   * форма. Используется только при theme === null; null — прежнее
-   * поведение (NEW_THEME_COLORS + пустое имя).
+   * Стартовые значения режима создания: клон встроенной темы
+   * (v1.20.0) либо снимок текущего оформления (v1.21.0 — цвета
+   * + эффекты + градиенты). Используется только при theme ===
+   * null; null — нейтральная светлая база NEW_THEME_COLORS
+   * (страховочный путь, из UI не встречается).
    */
-  initial?: { name: string; colors: CustomThemeColors } | null;
+  initial?: {
+    name: string;
+    colors: CustomThemeColors;
+    columnEffects?: ColumnBackgroundEffects;
+    appBgGradient?: SurfaceGradient;
+    columnGradient?: SurfaceGradient;
+  } | null;
 }
 
-/** Ключ слота с развёрнутым пикером: цвет поверхности или второй цвет градиента. */
+/** Ключ слота с развёрнутым пикером: цвет поверхности, слот тонкой настройки или второй цвет градиента. */
 type PickerSlot = keyof CustomThemeColors | 'appGradientTo' | 'columnGradientTo';
+
+/** Группы опциональных слотов (v1.22.0) — порядок в редакторе. */
+const SLOT_GROUPS: ReadonlyArray<{
+  labelKey: TranslationKey;
+  keys: readonly CustomThemeSlotKey[];
+}> = [
+  {
+    labelKey: 'themeEditor.groupWindows',
+    keys: ['taskDetail', 'cardForm', 'settingsWindow', 'windowOutline'],
+  },
+  {
+    labelKey: 'themeEditor.groupButtons',
+    keys: ['buttons', 'buttonOutline', 'columnOutline', 'cardOutline'],
+  },
+  {
+    labelKey: 'themeEditor.groupExtras',
+    keys: ['toast', 'titleBar'],
+  },
+];
+
+/** Слот тонкой настройки → переменная customThemeCssVars (для «Авто»-значения). */
+const SLOT_VAR: Record<CustomThemeSlotKey, string> = {
+  buttons: 'btn-bg',
+  taskDetail: 'task-detail-bg',
+  cardForm: 'card-form-bg',
+  settingsWindow: 'settings-bg',
+  windowOutline: 'outline-window',
+  columnOutline: 'outline-column',
+  buttonOutline: 'outline-btn',
+  cardOutline: 'outline-card',
+  toast: 'toast-bg',
+  titleBar: 'titlebar-bg',
+};
+
+/** Ключи i18n названий слотов. */
+const SLOT_LABELS: Record<CustomThemeSlotKey, TranslationKey> = {
+  buttons: 'themeEditor.slot.buttons',
+  taskDetail: 'themeEditor.slot.taskDetail',
+  cardForm: 'themeEditor.slot.cardForm',
+  settingsWindow: 'themeEditor.slot.settingsWindow',
+  windowOutline: 'themeEditor.slot.windowOutline',
+  columnOutline: 'themeEditor.slot.columnOutline',
+  buttonOutline: 'themeEditor.slot.buttonOutline',
+  cardOutline: 'themeEditor.slot.cardOutline',
+  toast: 'themeEditor.slot.toast',
+  titleBar: 'themeEditor.slot.titleBar',
+};
 
 /** Стартовый градиент поверхности: лёгкий сдвиг базового цвета по яркости, диагональ. */
 function defaultGradient(base: string): SurfaceGradient {
@@ -78,33 +140,39 @@ function CustomThemeEditor({
   onClose,
 }: {
   theme: CustomTheme | null;
-  initial?: { name: string; colors: CustomThemeColors } | null;
+  initial?: {
+    name: string;
+    colors: CustomThemeColors;
+    columnEffects?: ColumnBackgroundEffects;
+    appBgGradient?: SurfaceGradient;
+    columnGradient?: SurfaceGradient;
+  } | null;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const themes = useCustomThemesStore((s) => s.themes);
   const setPreview = useCustomThemesStore((s) => s.setPreview);
   const saveCustomTheme = useCustomThemesStore((s) => s.save);
-  const updateSettings = useSettingsStore((s) => s.update);
   const showToast = useUiStore((s) => s.showToast);
 
-  // Создание: стартовые значения — клон встроенной темы (initial,
-  // v1.20.0) либо нейтральная светлая база NEW_THEME_COLORS
+  // Создание: стартовые значения — снимок текущего оформления
+  // (initial, v1.21.0) либо нейтральная светлая база
   const [name, setName] = useState(theme?.name ?? initial?.name ?? '');
   const [colors, setColors] = useState<CustomThemeColors>(
     theme?.colors ?? initial?.colors ?? NEW_THEME_COLORS,
   );
   // Эффекты столбцов: у тем до v1.19.0 поля нет — нейтральные
-  // значения (непрозрачно, без размытия)
+  // значения (непрозрачно, без размытия); в режиме создания
+  // переносятся из снимка текущего оформления (v1.21.0)
   const [effects, setEffects] = useState<ColumnBackgroundEffects>(
-    theme?.columnEffects ?? DEFAULT_COLUMN_EFFECTS,
+    theme?.columnEffects ?? initial?.columnEffects ?? DEFAULT_COLUMN_EFFECTS,
   );
   // Градиенты: null = выключен (в тему не пишется)
   const [appGradient, setAppGradient] = useState<SurfaceGradient | null>(
-    theme?.appBgGradient ?? null,
+    theme?.appBgGradient ?? initial?.appBgGradient ?? null,
   );
   const [columnGradient, setColumnGradient] = useState<SurfaceGradient | null>(
-    theme?.columnGradient ?? null,
+    theme?.columnGradient ?? initial?.columnGradient ?? null,
   );
   /** Слот с развёрнутым пикером (null — все свёрнуты). */
   const [openColor, setOpenColor] = useState<PickerSlot | null>(null);
@@ -115,7 +183,12 @@ function CustomThemeEditor({
   // через preview стора (useTheme), снятие — при размонтировании
   // (Отмена/закрытие/сохранение)
   useEffect(() => {
-    setPreview({ colors, columnEffects: effects, appBgGradient: appGradient, columnGradient: columnGradient });
+    setPreview({
+      colors,
+      columnEffects: effects,
+      appBgGradient: appGradient,
+      columnGradient: columnGradient,
+    });
     return () => setPreview(null);
   }, [colors, effects, appGradient, columnGradient, setPreview]);
 
@@ -148,24 +221,25 @@ function CustomThemeEditor({
         // Нейтральные настройки не пишутся: тема без эффектов
         // совпадает с созданной до v1.19.0 (и наоборот)
         columnEffects:
-          effects.opacity === DEFAULT_COLUMN_EFFECTS.opacity && effects.blur === DEFAULT_COLUMN_EFFECTS.blur
+          effects.opacity === DEFAULT_COLUMN_EFFECTS.opacity &&
+          effects.blur === DEFAULT_COLUMN_EFFECTS.blur
             ? undefined
             : effects,
         appBgGradient: appGradient ?? undefined,
         columnGradient: columnGradient ?? undefined,
       });
-      // Сохранённая тема сразу становится активной — пользователь
-      // видит именно её; preview снимается после применения настроек
-      await updateSettings({ activeCustomThemeId: saved.id });
+      // v1.21.0: сохранённая тема НЕ активируется автоматически —
+      // оформление меняется только явным выбором карточки в сетке
+      // своих тем. Правка уже активной темы применяется сама:
+      // activeCustomThemeId остаётся на ней, стор тем обновился,
+      // и useTheme перекрасит интерфейс после снятия preview
       setPreview(null);
       showToast(t('toast.customThemeSaved', { name: saved.name }));
       onClose();
     } catch (submitError) {
       // Ошибка API (гонка с другим окном и т.п.) — инлайн у поля
       console.error('[theme-editor] ошибка сохранения:', submitError);
-      setError(
-        submitError instanceof Error ? submitError.message : t('themeEditor.saveFailed'),
-      );
+      setError(submitError instanceof Error ? submitError.message : t('themeEditor.saveFailed'));
     } finally {
       setSaving(false);
     }
@@ -173,6 +247,25 @@ function CustomThemeEditor({
 
   const applyColor = (key: keyof CustomThemeColors, color: string) => {
     setColors((prev) => (prev[key] === color ? prev : { ...prev, [key]: color }));
+  };
+
+  /** «Авто»-значение слота: что бы эмитила customThemeCssVars для
+   *  текущего драйфта базовых шести (кнопки → карточки, окна →
+   *  модалки, обводки → производные границы) — им же сидируется
+   *  пикер при раскрытии слота в «Авто». */
+  const autoValueOf = (slot: CustomThemeSlotKey): string =>
+    customThemeCssVars(colors)[SLOT_VAR[slot]] ?? '#ffffff';
+
+  /** Сброс слота в «Авто»: поле удаляется из драйфта — в тему не
+   *  пишется, значение выводится из базовых шести. */
+  const resetSlot = (slot: CustomThemeSlotKey) => {
+    setColors((prev) => {
+      if (prev[slot] === undefined) return prev;
+      const next = { ...prev };
+      delete next[slot];
+      return next;
+    });
+    setOpenColor((prev) => (prev === slot ? null : prev));
   };
 
   /** Развёрнутый пикер второго цвета градиента поверхности (null — выключен). */
@@ -219,7 +312,11 @@ function CustomThemeEditor({
                 aria-expanded={openColor === key}
                 onClick={() => setOpenColor((prev) => (prev === key ? null : key))}
               >
-                <span className="ct-row__dot" style={{ background: colors[key] }} aria-hidden="true" />
+                <span
+                  className="ct-row__dot"
+                  style={{ background: colors[key] }}
+                  aria-hidden="true"
+                />
                 <span className="ct-row__label">{t(`themeEditor.color.${key}`)}</span>
                 <span className="ct-row__hex">{colors[key]}</span>
               </button>
@@ -238,6 +335,67 @@ function CustomThemeEditor({
         </div>
       </div>
 
+      {/* v1.22.0 — группы слотов тонкой настройки. Каждый слот имеет
+          состояние «Авто» (пунктирная точка + курсив): значение не
+          задано и выводится из базовых цветов; кнопка-сброс рядом
+          со строкой возвращает слот в «Авто». Пикер в «Авто» сидируется
+          производным значением — предпросмотр показывает его как есть */}
+      {SLOT_GROUPS.map((group) => (
+        <div className="field" key={group.labelKey}>
+          <span className="field__label">{t(group.labelKey)}</span>
+          <div className="ct-rows" role="group" aria-label={t(group.labelKey)}>
+            {group.keys.map((slot) => {
+              const value = colors[slot];
+              const isAuto = value === undefined;
+              const autoValue = autoValueOf(slot);
+              return (
+                <div key={slot} className="ct-slot">
+                  <div className="ct-slot__line">
+                    <button
+                      type="button"
+                      className={`ct-row${openColor === slot ? ' ct-row--open' : ''}`}
+                      aria-expanded={openColor === slot}
+                      onClick={() => setOpenColor((prev) => (prev === slot ? null : slot))}
+                    >
+                      <span
+                        className={`ct-row__dot${isAuto ? ' ct-row__dot--auto' : ''}`}
+                        style={isAuto ? undefined : { background: value }}
+                        aria-hidden="true"
+                      />
+                      <span className="ct-row__label">{t(SLOT_LABELS[slot])}</span>
+                      <span className={`ct-row__hex${isAuto ? ' ct-row__hex--auto' : ''}`}>
+                        {isAuto ? `${t('themeEditor.auto')} · ${autoValue}` : value}
+                      </span>
+                    </button>
+                    {!isAuto && (
+                      <button
+                        type="button"
+                        className="icon-btn ct-slot__reset"
+                        aria-label={t('themeEditor.autoReset')}
+                        title={t('themeEditor.autoReset')}
+                        onClick={() => resetSlot(slot)}
+                      >
+                        <IconRotateCcw size={13} />
+                      </button>
+                    )}
+                  </div>
+                  {openColor === slot && (
+                    <div className="ct-row__picker">
+                      <ColorPicker
+                        value={isAuto ? autoValue : value}
+                        presets={SLOT_SUGGESTIONS[slot]}
+                        onChange={(color) => applyColor(slot, color)}
+                        onDone={() => setOpenColor(null)}
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+
       {/* Эффекты столбцов: прозрачность + размытие (glassmorphism) */}
       <div className="field">
         <span className="field__label">{t('themeEditor.effects')}</span>
@@ -254,9 +412,7 @@ function CustomThemeEditor({
               max={COLUMN_OPACITY_RANGE.max}
               step={1}
               value={effects.opacity}
-              onChange={(e) =>
-                setEffects((prev) => ({ ...prev, opacity: Number(e.target.value) }))
-              }
+              onChange={(e) => setEffects((prev) => ({ ...prev, opacity: Number(e.target.value) }))}
               aria-label={t('themeEditor.columnOpacity')}
             />
           </label>
@@ -322,7 +478,11 @@ function CustomThemeEditor({
                         aria-expanded={openColor === slot}
                         onClick={() => setOpenColor((prev) => (prev === slot ? null : slot))}
                       >
-                        <span className="ct-row__dot" style={{ background: to }} aria-hidden="true" />
+                        <span
+                          className="ct-row__dot"
+                          style={{ background: to }}
+                          aria-hidden="true"
+                        />
                         <span className="ct-row__label">{t('themeEditor.gradientTo')}</span>
                         <span className="ct-row__hex">{to}</span>
                       </button>
@@ -354,7 +514,9 @@ function CustomThemeEditor({
                           if (key === 'app') {
                             setAppGradient((prev) => (prev === null ? prev : { ...prev, angle }));
                           } else {
-                            setColumnGradient((prev) => (prev === null ? prev : { ...prev, angle }));
+                            setColumnGradient((prev) =>
+                              prev === null ? prev : { ...prev, angle },
+                            );
                           }
                         }}
                         aria-label={t('themeEditor.gradientAngle')}

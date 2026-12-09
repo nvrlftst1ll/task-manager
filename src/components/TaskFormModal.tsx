@@ -372,7 +372,7 @@ export function TaskFormModal() {
   const title = mode === 'create' ? t('taskForm.newTitle') : t('taskForm.editTitle');
 
   return (
-    <Modal open={open} title={title} onClose={closeForm}>
+    <Modal open={open} title={title} onClose={closeForm} className="modal--card-form">
       {open && <TaskForm key={formTaskId ?? 'create'} mode={mode} task={task} />}
     </Modal>
   );

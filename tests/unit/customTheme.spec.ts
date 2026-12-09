@@ -6,6 +6,8 @@
 // resolveThemeMode/resolveProfileAttr и границы API-входа
 // (assertCustomThemeInput). Смешение цветов — mixHex/isDarkColor
 // из lib/color.
+// v1.22.0: слоты тонкой настройки — «Авто»-производные, явные
+// значения и их нормализация на границе API.
 // ============================================================
 import { describe, expect, it } from 'vitest';
 import {
@@ -152,6 +154,54 @@ describe('customThemeCssVars — CSS-переменные темы', () => {
       customThemeCssVars(DARK_COLORS, 'dark')['titlebar-bg'],
     );
   });
+
+  // -------- v1.22.0: слоты тонкой настройки --------
+  it('слоты «Авто» эмитятся производными от базовых шести', () => {
+    const vars = customThemeCssVars(LIGHT_COLORS);
+    // кнопки → карточки; окна/тост → модалки
+    expect(vars['btn-bg']).toBe(LIGHT_COLORS.cards);
+    expect(vars['task-detail-bg']).toBe(LIGHT_COLORS.modals);
+    expect(vars['card-form-bg']).toBe(LIGHT_COLORS.modals);
+    expect(vars['settings-bg']).toBe(LIGHT_COLORS.modals);
+    expect(vars['toast-bg']).toBe(LIGHT_COLORS.modals);
+    // обводки → производные границы
+    expect(vars['outline-window']).toBe(mixHex(LIGHT_COLORS.appBg, LIGHT_COLORS.font, 0.16));
+    expect(vars['outline-column']).toBe(vars['outline-window']);
+    expect(vars['outline-card']).toBe(vars['outline-window']);
+    expect(vars['outline-btn']).toBe(mixHex(LIGHT_COLORS.appBg, LIGHT_COLORS.font, 0.32));
+  });
+
+  it('явные значения слотов перекрывают «Авто»-производные', () => {
+    const colors: CustomThemeColors = {
+      ...LIGHT_COLORS,
+      buttons: '#123456',
+      taskDetail: '#234567',
+      toast: '#345678',
+      windowOutline: '#456789',
+      buttonOutline: '#567890',
+      titleBar: '#678901',
+    };
+    const vars = customThemeCssVars(colors);
+    expect(vars['btn-bg']).toBe('#123456');
+    expect(vars['task-detail-bg']).toBe('#234567');
+    expect(vars['toast-bg']).toBe('#345678');
+    expect(vars['outline-window']).toBe('#456789');
+    expect(vars['outline-btn']).toBe('#567890');
+    expect(vars['titlebar-bg']).toBe('#678901');
+    // незаданные слоты остаются «Авто»
+    expect(vars['card-form-bg']).toBe(LIGHT_COLORS.modals);
+    expect(vars['outline-card']).toBe(mixHex(LIGHT_COLORS.appBg, LIGHT_COLORS.font, 0.16));
+  });
+
+  it('toast-fg контрастен toast-bg по яркости', () => {
+    // светлый toast-слот → тёмный текст = цвет шрифта темы
+    const light = customThemeCssVars({ ...LIGHT_COLORS, toast: '#ffffff' });
+    expect(light['toast-bg']).toBe('#ffffff');
+    expect(light['toast-fg']).toBe(LIGHT_COLORS.font);
+    // тёмный toast-слот → белый текст
+    const dark = customThemeCssVars({ ...DARK_COLORS, toast: '#0f172a' });
+    expect(dark['toast-fg']).toBe('#ffffff');
+  });
 });
 
 describe('resolveThemeMode — приоритет своей темы', () => {
@@ -230,6 +280,43 @@ describe('assertCustomThemeInput — граница API', () => {
     expect(assertCustomThemeInput(valid).id).toBeUndefined();
     expect(() => assertCustomThemeInput({ ...valid, id: '' })).toThrow();
     expect(() => assertCustomThemeInput({ ...valid, id: 'x'.repeat(65) })).toThrow();
+  });
+});
+
+describe('assertCustomThemeInput — опциональные слоты v1.22.0', () => {
+  const valid = { name: 'Тема со слотами', colors: LIGHT_COLORS };
+
+  it('валидные слоты нормализуются и проходят насквозь', () => {
+    const result = assertCustomThemeInput({
+      ...valid,
+      colors: {
+        ...LIGHT_COLORS,
+        buttons: '#ABCDEF',
+        toast: '#0f172a',
+        windowOutline: 'e5e5e2', // без решётки — нормализуется
+      },
+    });
+    expect(result.colors.buttons).toBe('#abcdef');
+    expect(result.colors.toast).toBe('#0f172a');
+    expect(result.colors.windowOutline).toBe('#e5e5e2');
+    // неназванные слоты в результате отсутствуют («Авто»)
+    expect(result.colors.taskDetail).toBeUndefined();
+    expect(result.colors.titleBar).toBeUndefined();
+  });
+
+  it('null/undefined — «Авто»: поле не пишется', () => {
+    const result = assertCustomThemeInput({
+      ...valid,
+      colors: { ...LIGHT_COLORS, buttons: null, toast: undefined },
+    });
+    expect(result.colors.buttons).toBeUndefined();
+    expect(result.colors.toast).toBeUndefined();
+  });
+
+  it('мусорное значение слота отклоняется', () => {
+    expect(() => assertCustomThemeInput({ ...valid, colors: { ...LIGHT_COLORS, buttons: 'nope' } })).toThrow();
+    expect(() => assertCustomThemeInput({ ...valid, colors: { ...LIGHT_COLORS, toast: 42 } })).toThrow();
+    expect(() => assertCustomThemeInput({ ...valid, colors: { ...LIGHT_COLORS, cardOutline: [] } })).toThrow();
   });
 });
 

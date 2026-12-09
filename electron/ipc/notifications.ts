@@ -5,7 +5,7 @@
 // (create/update/delete) память сбрасывается через forget().
 // ============================================================
 import { Notification, type BrowserWindow } from 'electron';
-import type { Settings, Task } from '../../src/types';
+import type { DeadlineNotification, Settings, Task } from '../../src/types';
 import type { TaskRepository } from './repositories';
 
 /** Публичный интерфейс наблюдателя. */
@@ -24,7 +24,20 @@ export interface DeadlineWatcher {
    * смене активного профиля (IPC-канал 'session:owner').
    */
   setOwner(ownerId: string): void;
+  /**
+   * Повторно отправляет renderer недавние уведомления (v1.22.0).
+   * Первый тик стартует вместе с окном — страница ещё грузится,
+   * подписки useDeadlineToast нет, и событие теряется. Вызов по
+   * 'app-ready' (renderer смонтирован и подписан) доносит тосты
+   * пользователю; очередь живёт PENDING_TTL_MS и ограничена.
+   */
+  replayPending(): void;
 }
+
+/** Горизонт жизни записи в очереди повтора, мс. */
+const PENDING_TTL_MS = 120_000;
+/** Потолок очереди повтора (защита от массива на длинных сессиях). */
+const PENDING_MAX = 10;
 
 /** Параметры создания наблюдателя (все зависимости — снаружи). */
 export interface DeadlineWatcherOptions {
@@ -58,9 +71,30 @@ export function createDeadlineWatcher(options: DeadlineWatcherOptions): Deadline
   let timer: ReturnType<typeof setInterval> | null = null;
   // Владелец по умолчанию — задачи «до входа» до первого session:owner
   let currentOwnerId = 'local';
+  // Очередь повтора для replayPending (v1.22.0): [payload, момент]
+  const pending: Array<{ payload: DeadlineNotification; at: number }> = [];
 
-  /** Показывает системное уведомление Electron. */
+  /** Показывает системное уведомление Electron + дублирует событие в renderer (v1.22.0). */
   function notify(task: Task, isOverdue: boolean): void {
+    // Внутренний тост приложения (стилизуется текущей темой):
+    // отправляется независимо от поддержки системных уведомлений —
+    // на машинах без libnotify это единственный канал. Дубль рядом
+    // с уведомлением ОС подчёркивает событие внутри приложения
+    const win = options.getWindow();
+    if (task.deadline !== null) {
+      const payload: DeadlineNotification = {
+        taskId: task.id,
+        title: task.title,
+        deadline: task.deadline,
+        isOverdue,
+      };
+      if (win && !win.isDestroyed()) {
+        win.webContents.send('deadline:notify', payload);
+      }
+      // и в очередь повтора — страница могла ещё не подписаться
+      pending.push({ payload, at: Date.now() });
+      while (pending.length > PENDING_MAX) pending.shift();
+    }
     if (!Notification.isSupported()) return;
     const notification = new Notification({
       title: isOverdue ? 'Просрочен дедлайн' : 'Приближается дедлайн',
@@ -69,10 +103,10 @@ export function createDeadlineWatcher(options: DeadlineWatcherOptions): Deadline
     });
     // Клик по уведомлению возвращает пользователя к приложению
     notification.on('click', () => {
-      const win = options.getWindow();
-      if (win) {
-        win.show();
-        win.focus();
+      const w = options.getWindow();
+      if (w) {
+        w.show();
+        w.focus();
       }
     });
     notification.show();
@@ -128,6 +162,22 @@ export function createDeadlineWatcher(options: DeadlineWatcherOptions): Deadline
       // Память уведомлений привязана к владельцу: новый профиль
       // начинает с чистого листа (его задачи ещё не «зазвучали»)
       notifiedTaskIds.clear();
+    },
+
+    replayPending() {
+      // renderer сигнализирует 'app-ready' — подписка useDeadlineToast
+      // уже стоит; доносим всё, что не старше PENDING_TTL_MS
+      const now = Date.now();
+      while (pending.length > 0 && now - pending[0].at > PENDING_TTL_MS) pending.shift();
+      const win = options.getWindow();
+      if (win === null || win.isDestroyed()) {
+        pending.length = 0;
+        return;
+      }
+      for (const item of pending) {
+        win.webContents.send('deadline:notify', item.payload);
+      }
+      pending.length = 0;
     },
   };
 }

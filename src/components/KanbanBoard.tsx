@@ -10,13 +10,24 @@
 // В конце доски — плитка «Добавить столбец» (вне сортировки);
 // меню «⋮» в заголовке столбца открывает переименование и удаление.
 //
-// Прокрутка столбцов КОЛЕСОМ МЫШИ: пока курсор над списком карточек
-// и список может промотаться по вертикали — колесо скроллит задачи
-// (нативное поведение); когда вертикака недоступна (список исчерпан
-// или курсор вне списка — заголовки, зазоры) — дельта колеса
-// перенаправляется в горизонтальную прокрутку доски. Слушатель —
-// нативный addEventListener с passive: false (React-синтетика
-// регистрирует wheel как passive и не даёт preventDefault).
+// Прокрутка столбцов КОЛЕСОМ МЫШИ: пока курсор над СТОЛБЦОМ (в любом
+// его месте — заголовок, зазоры, карточки) и список карточек может
+// промотаться по вертикали — колесо скроллит задачи (нативное
+// поведение); вертикаль исчерпана (или курсор вне столбцов) —
+// дельта колеса перенаправляется в горизонтальную прокрутку доски.
+// v1.22.0: раньше «зоной списка» был только .board-col__list —
+// наведение на заголовок столбца сразу прокручивало ДОКУ по
+// горизонтали, даже когда список под ним мог скроллиться: оба
+// скроллбара реагировали на одно движение (репорт пользователя).
+// Слушатель — нативный addEventListener с passive: false (React-
+// синтетика регистрирует wheel как passive и не даёт preventDefault).
+//
+// v1.22.0: бросок столбца — плавное «раскрытие»: пока идёт drag,
+// оригинал полупрозрачен (0.45, пунктир), призрак — в DragOverlay;
+// при отпускании кнопки ghost исчезает мгновенно и без анимации
+// столбец «вщёлкивался» скачком. handleDragEnd ставит droppedId на
+// 260 мс — TaskColumn добавляет board-col--dropped (keyframe
+// col-drop-in: проявление + расширение из 0.94).
 // ============================================================
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
@@ -79,6 +90,27 @@ export function KanbanBoard({ tasks }: { tasks: Task[] }) {
   const [columnForm, setColumnForm] = useState<ColumnFormState>(null);
   const [deleteTarget, setDeleteTarget] = useState<BoardColumn | null>(null);
   const boardRef = useRef<HTMLDivElement>(null);
+  /** id столбца в фазе «раскрытия» после броска (v1.22.0). */
+  const [droppedColumnId, setDroppedColumnId] = useState<string | null>(null);
+  const dropTimerRef = useRef<number | null>(null);
+
+  // Снятие класса «раскрытия»: таймер 260 мс (240 — анимация + запас),
+  // очистка при размонтировании и перед новым запуском
+  useEffect(() => {
+    return () => {
+      if (dropTimerRef.current !== null) window.clearTimeout(dropTimerRef.current);
+    };
+  }, []);
+
+  /** Запускает фазу «раскрытия» брошенного столбца. */
+  const playDropAnimation = (columnId: string) => {
+    if (dropTimerRef.current !== null) window.clearTimeout(dropTimerRef.current);
+    setDroppedColumnId(columnId);
+    dropTimerRef.current = window.setTimeout(() => {
+      dropTimerRef.current = null;
+      setDroppedColumnId(null);
+    }, 260);
+  };
 
   // Перенаправление вертикального колеса в горизонтальную прокрутку
   // столбцов. Слушатель живёт на .board (не на документе): события из
@@ -94,16 +126,22 @@ export function KanbanBoard({ tasks }: { tasks: Task[] }) {
       // и так скроллит .board по deltaX — не вмешиваемся
       if (event.deltaY === 0) return;
 
-      // Колесо над списком карточек: пока задачи могут промотаться
-      // по вертикали — отдаём дельту им (нативный скролл)
+      // v1.22.0: курсор над столбцом (карточки, заголовок, зазоры) —
+      // вертикаль отдаётся списку этого столбца, пока ему есть куда
+      // скроллиться (нативный скролл); раньше «зоной» был только
+      // .board-col__list, и колесо над заголовком сразу уезжало в
+      // горизонтальную прокрутку доски — оба скроллбара реагировали
+      // на одно движение (репорт о двух скроллбарах)
       const target = event.target;
+      const column =
+        target instanceof Element ? target.closest('.board-col') : null;
       const list =
-        target instanceof Element ? target.closest('.board-col__list') : null;
+        column instanceof HTMLElement ? column.querySelector('.board-col__list') : null;
       if (list instanceof HTMLElement && canScrollVertically(list, event.deltaY)) {
         return;
       }
 
-      // Вертикаль исчерпана (или курсор вне списков): дельта колеса
+      // Вертикаль исчерпана (или курсор вне столбцов): дельта колеса
       // едет в горизонтальную прокрутку доски, если ей есть куда
       const delta = horizontalDeltaFrom(event.deltaY, event.deltaX);
       if (delta === 0 || !canScrollHorizontally(board, delta)) return;
@@ -180,6 +218,7 @@ export function KanbanBoard({ tasks }: { tasks: Task[] }) {
 
   const handleDragEnd = (event: DragEndEvent) => {
     const isColumnDrag = event.active.data.current?.type === 'column';
+    const droppedId = activeColumnId;
     if (isColumnDrag) setActiveColumnId(null);
     else setActiveTaskId(null);
 
@@ -190,11 +229,19 @@ export function KanbanBoard({ tasks }: { tasks: Task[] }) {
       const dragId = String(event.active.id);
       const overId = String(over.id);
       // бросили на место — порядок не менялся
-      if (overId === dragId) return;
+      if (overId === dragId) {
+        if (droppedId !== null) playDropAnimation(dragId);
+        return;
+      }
       const reordered = moveColumn(columns, dragId, overId);
-      if (reordered === columns) return;
+      if (reordered === columns) {
+        if (droppedId !== null) playDropAnimation(dragId);
+        return;
+      }
       // тост и откат уже выполнены в сторе; проброс погашен здесь
       void reorderColumns(orderedIdsFrom(reordered)).catch(() => undefined);
+      // Плавное «раскрытие» брошенного столбца (v1.22.0)
+      if (droppedId !== null) playDropAnimation(dragId);
       return;
     }
 
@@ -234,6 +281,7 @@ export function KanbanBoard({ tasks }: { tasks: Task[] }) {
               key={column.id}
               column={column}
               tasks={tasksByColumn.get(column.id) ?? EMPTY_TASKS}
+              dropping={droppedColumnId === column.id}
               onRename={() => setColumnForm({ mode: 'rename', column })}
               onDelete={() => setDeleteTarget(column)}
             />

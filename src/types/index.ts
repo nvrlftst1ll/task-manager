@@ -50,10 +50,16 @@ export type ColorProfile =
   | 'sandstone';
 
 /**
- * Цвета пользовательской темы: шесть настраиваемых поверхностей,
+ * Цвета пользовательской темы: шесть обязательных поверхностей,
  * остальные переменные (границы, вторичный текст, акцент, оверлей)
  * вычисляются из них (см. customThemeCssVars в src/lib/theme.ts).
  * Все значения — канонические `#rrggbb` (нормализуются при записи).
+ *
+ * v1.22.0 — десять опциональных слотов «тонкой настройки»: их
+ * отсутствие (undefined) означает «Авто» — слот выводится из
+ * базовых шести (кнопки = карточки, окна = модалки, обводки =
+ * производные границы). Темы, сохранённые до v1.22.0, открываются
+ * со всеми слотами в «Авто» — вид неотличим от прежнего.
  */
 export interface CustomThemeColors {
   /** Фон приложения (CSS-переменная --bg). */
@@ -68,6 +74,26 @@ export interface CustomThemeColors {
   modals: HexColor;
   /** Списки/дропдауны (--list-bg). */
   lists: HexColor;
+  /** Кнопки (--btn-bg); «Авто» — цвет карточек. */
+  buttons?: HexColor;
+  /** Окно деталей задачи (--task-detail-bg); «Авто» — цвет модалок. */
+  taskDetail?: HexColor;
+  /** Окно создания/правки карточки (--card-form-bg); «Авто» — модалки. */
+  cardForm?: HexColor;
+  /** Окно настроек (--settings-bg); «Авто» — модалки. */
+  settingsWindow?: HexColor;
+  /** Обводки модальных окон (--outline-window); «Авто» — производная граница. */
+  windowOutline?: HexColor;
+  /** Обводка столбцов (--outline-column); «Авто» — производная граница. */
+  columnOutline?: HexColor;
+  /** Обводка кнопок (--outline-btn); «Авто» — производная сильная граница. */
+  buttonOutline?: HexColor;
+  /** Обводка карточек (--outline-card); «Авто» — производная граница. */
+  cardOutline?: HexColor;
+  /** Тост уведомлений (--toast-bg); «Авто» — цвет модалок. */
+  toast?: HexColor;
+  /** Title bar (--titlebar-bg); «Авто» — прежняя производная фона. */
+  titleBar?: HexColor;
 }
 
 /** Пользовательская тема оформления (создаётся в настройках). */
@@ -140,8 +166,12 @@ export interface CustomThemeInput {
   columnGradient?: SurfaceGradient;
 }
 
-/** Порядок ключей цвета пользовательской темы (для форм и тестов). */
-export const CUSTOM_THEME_COLOR_KEYS: readonly (keyof CustomThemeColors)[] = [
+/**
+ * Порядок ключей БАЗОВЫХ (обязательных) цветов темы. Тип — узкое
+ * объединение литералов (без опциональных слотов v1.22.0): формы
+ * и словари красят ровно эти шесть строк.
+ */
+export const CUSTOM_THEME_COLOR_KEYS = [
   'appBg',
   'columns',
   'cards',
@@ -149,6 +179,29 @@ export const CUSTOM_THEME_COLOR_KEYS: readonly (keyof CustomThemeColors)[] = [
   'modals',
   'lists',
 ] as const;
+
+/** Тип ключа базового цвета (six required surfaces). */
+export type CustomThemeBaseColorKey = (typeof CUSTOM_THEME_COLOR_KEYS)[number];
+
+/**
+ * Порядок опциональных слотов v1.22.0 (редактор тем, группы):
+ * окна → кнопки и обводки → уведомления и шапка.
+ */
+export const CUSTOM_THEME_SLOT_KEYS = [
+  'taskDetail',
+  'cardForm',
+  'settingsWindow',
+  'windowOutline',
+  'buttons',
+  'buttonOutline',
+  'columnOutline',
+  'cardOutline',
+  'toast',
+  'titleBar',
+] as const;
+
+/** Тип ключа опционального слота (для форм и подсказок). */
+export type CustomThemeSlotKey = (typeof CUSTOM_THEME_SLOT_KEYS)[number];
 
 /** Язык интерфейса (перевод строк словарём src/lib/i18n.ts). */
 export type Language = 'ru' | 'en';
@@ -549,6 +602,28 @@ export interface TaskApi {
   menu?: {
     onAction(cb: (action: MenuAction) => void): () => void;
   };
+  /**
+   * Внутренние уведомления о дедлайнах (v1.22.0): наблюдатель
+   * main-процесса при срабатывании дублирует событие в renderer —
+   * приложение показывает тост в текущей цветовой теме рядом с
+   * системным уведомлением ОС. Реализуется только preload'ом
+   * Electron; в браузерном фолбэке наблюдателя нет — поле опционально.
+   */
+  notifications?: {
+    onDeadline(cb: (info: DeadlineNotification) => void): () => void;
+  };
+}
+
+/** Полезная нагрузка внутреннего уведомления о дедлайне (v1.22.0). */
+export interface DeadlineNotification {
+  /** id задачи — для перехода/диагностики. */
+  taskId: string;
+  /** Название задачи. */
+  title: string;
+  /** Дедлайн в ISO 8601. */
+  deadline: string;
+  /** Дедлайн уже просрочен (против «скоро наступит»). */
+  isOverdue: boolean;
 }
 
 declare global {

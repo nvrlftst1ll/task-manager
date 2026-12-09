@@ -13,6 +13,11 @@
 //    Esc (без закрытия самого модала — stopPropagation) и после
 //    выбора. Кастомный hex рендерится классом tag-chip--custom
 //    с инлайновой переменной --chip-color (color-mix в CSS).
+//    v1.21.0: закрытие палитры — выходная анимация (fade-out
+//    130 мс, доигрывает на прежнем месте).
+//    v1.22.0: решётка больше не добавляется к имени тега — на
+//    карточках теги писались как «#Важное»; цвет/подложка/рамка
+//    чипа вычисляются из оттенка точки (см. .tag-chip в global.css).
 // ============================================================
 import { useEffect, useState, type CSSProperties } from 'react';
 import type { TagColorValue } from '../types';
@@ -20,11 +25,12 @@ import { TAG_COLORS } from '../lib/tags';
 import { isCustomColor } from '../lib/color';
 import { useTranslation } from '../lib/i18n';
 import { usePopoverFlip } from '../hooks/usePopoverFlip';
+import { useClosing } from '../hooks/useClosing';
 import { ColorPicker } from './ColorPicker';
 import { IconX } from './icons';
 
 interface TagChipProps {
-  /** Текст тега (без решётки — она добавляется при рендере). */
+  /** Текст тега (рендерится как есть, без решётки). */
   tag: string;
   /** Итоговый цвет чипа: именованный пресет либо кастомный `#rrggbb`. */
   color: TagColorValue;
@@ -36,7 +42,7 @@ interface TagChipProps {
   removeLabel?: string;
 }
 
-/** Чип тега: `#тег` с цветной точкой, подложкой и текстом. */
+/** Чип тега: точка + имя тега с тонированной подложкой. */
 export function TagChip({ tag, color, onPickColor, onRemove, removeLabel }: TagChipProps) {
   const { t } = useTranslation();
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -47,6 +53,10 @@ export function TagChip({ tag, color, onPickColor, onRemove, removeLabel }: TagC
     pickerOpen,
     'bl',
   );
+
+  // Выходная анимация (v1.21.0): палитра доигрывает fade-out
+  // (130 мс) и размонтируется после неё
+  const paletteAnim = useClosing(pickerOpen, 130);
 
   // Клик вне палитры или Esc закрывают её (только пока открыта).
   // Esc с stopPropagation: обработчик Esc модала слушает window,
@@ -82,11 +92,12 @@ export function TagChip({ tag, color, onPickColor, onRemove, removeLabel }: TagC
   const chipClassName = isCustom ? 'tag-chip tag-chip--custom' : `tag-chip tag-chip--${color}`;
   const chipStyle = isCustom ? ({ '--chip-color': color } as CSSProperties) : undefined;
 
-  /** Точка + текст тега — общее содержимое всех режимов. */
+  /** Точка + имя тега — общее содержимое всех режимов (v1.22.0:
+   *  без решётки — тег пишется своим именем, цвет несёт точка). */
   const label = (
     <>
       <span className="tag-chip__dot" aria-hidden="true" />
-      {`#${tag}`}
+      {tag}
     </>
   );
 
@@ -113,7 +124,7 @@ export function TagChip({ tag, color, onPickColor, onRemove, removeLabel }: TagC
               type="button"
               className="tag-chip__x"
               onClick={onRemove}
-              aria-label={removeLabel ?? `#${tag}`}
+              aria-label={removeLabel ?? tag}
             >
               <IconX size={11} />
             </button>
@@ -124,9 +135,11 @@ export function TagChip({ tag, color, onPickColor, onRemove, removeLabel }: TagC
       {/* Пикер цвета тега под чипом (детали задачи): пресеты + свой hex.
           Панель .cp сама рисует рамку/фон — обёртка только позиционирует;
           сторона раскрытия — по месту на экране (флип у краёв) */}
-      {interactive && pickerOpen && (
+      {interactive && paletteAnim.mounted && (
         <div
-          className={`tag-chip__palette${side !== 'bl' ? ` tag-chip__palette--${side}` : ''}`}
+          className={`tag-chip__palette${side !== 'bl' ? ` tag-chip__palette--${side}` : ''}${
+            paletteAnim.closing ? ' tag-chip__palette--out' : ''
+          }`}
           ref={popRef}
           role="group"
           aria-label={t('tags.pickColor')}

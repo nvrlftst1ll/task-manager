@@ -28,11 +28,13 @@ import {
   FONT_FAMILIES,
   FONT_STACKS,
   LANGUAGES,
+  type ColumnBackgroundEffects,
   type ColorProfile,
   type CustomTheme,
   type CustomThemeColors,
   type FontFamily,
   type Language,
+  type SurfaceGradient,
   type ThemeMode,
 } from '../types';
 import { APP_AUTHOR, APP_LICENSE, APP_VERSION, diagnosticsReport } from '../lib/appInfo';
@@ -93,8 +95,70 @@ const PROFILE_LABELS: Record<ColorProfile, TranslationKey> = {
   sandstone: 'profile.sandstone',
 };
 
-/** Вкладка сайдбара настроек (v1.20.0). */
-type SettingsTab = 'appearance' | 'notifications' | 'profile' | 'backup' | 'about';
+/** Вкладка сайдбара настроек (v1.20.0; v1.22.0 — + горячие клавиши). */
+type SettingsTab = 'appearance' | 'notifications' | 'hotkeys' | 'profile' | 'backup' | 'about';
+
+/** Описание одного хоткея для вкладки (v1.22.0). */
+interface HotkeyRow {
+  actionKey: TranslationKey;
+  descKey: TranslationKey;
+  keys: readonly string[];
+}
+
+/** Список хоткеев: единая точка с useHotkeys/меню Electron. */
+const HOTKEYS: readonly HotkeyRow[] = [
+  {
+    actionKey: 'hotkeys.newTask',
+    descKey: 'hotkeys.newTaskDesc',
+    keys: ['Ctrl', 'N'],
+  },
+  {
+    actionKey: 'hotkeys.search',
+    descKey: 'hotkeys.searchDesc',
+    keys: ['Ctrl', 'F'],
+  },
+  {
+    actionKey: 'hotkeys.settings',
+    descKey: 'hotkeys.settingsDesc',
+    keys: ['Ctrl', ','],
+  },
+  {
+    actionKey: 'hotkeys.fullscreen',
+    descKey: 'hotkeys.fullscreenDesc',
+    keys: ['F11'],
+  },
+  {
+    actionKey: 'hotkeys.openDetails',
+    descKey: 'hotkeys.openDetailsDesc',
+    keys: ['Enter'],
+  },
+  {
+    actionKey: 'hotkeys.kbdDrag',
+    descKey: 'hotkeys.kbdDragDesc',
+    keys: ['Space', '→ ←'],
+  },
+  {
+    actionKey: 'hotkeys.closeWindows',
+    descKey: 'hotkeys.closeWindowsDesc',
+    keys: ['Esc'],
+  },
+];
+
+/**
+ * Стартовые значения редактора тем в режиме создания (v1.21.0
+ * расширено эффектами/градиентами): снимок ТЕКУЩЕГО оформления —
+ * активная своя тема целиком либо клон текущего профиля/базовой
+ * темы (clonePaletteFor). Новый драйфт стартует с того, что
+ * пользователь видит сейчас, — живой предпросмотр не «слетает»
+ * на стандартную палитру при открытии редактора.
+ */
+interface EditorInitial {
+  name: string;
+  colors: CustomThemeColors;
+  columnEffects?: ColumnBackgroundEffects;
+  appBgGradient?: SurfaceGradient;
+  columnGradient?: SurfaceGradient;
+}
 
 /**
  * Вложенный диалог подтверждения сброса данных (локальное состояние
@@ -253,9 +317,7 @@ function PasswordChangeSection({ disabled }: { disabled: boolean }) {
         <button
           type="submit"
           className="btn"
-          disabled={
-            disabled || saving || oldPassword === '' || newPassword === '' || repeat === ''
-          }
+          disabled={disabled || saving || oldPassword === '' || newPassword === '' || repeat === ''}
         >
           {saving ? t('settings.passwordChanging') : t('settings.passwordSubmit')}
         </button>
@@ -360,19 +422,27 @@ function AppearancePreview() {
               влезает в видимую высоту панели без скролла предпросмотра.
               Дропдаун показывает --list-bg (настраивается своими темами) */}
           <div className="pv__row">
-            <div className="select-menu pv__menu" role="listbox" aria-label={t('settings.remindBefore')}>
+            <div
+              className="select-menu pv__menu"
+              role="listbox"
+              aria-label={t('settings.remindBefore')}
+            >
               <button type="button" className="select-option select-option--selected">
                 <span className="select-option__icon">
                   <IconClock size={15} />
                 </span>
-                <span className="select-option__label">{t('settings.thresholdHours', { hours: 24 })}</span>
+                <span className="select-option__label">
+                  {t('settings.thresholdHours', { hours: 24 })}
+                </span>
                 <IconCheck size={15} />
               </button>
               <button type="button" className="select-option">
                 <span className="select-option__icon">
                   <IconClock size={15} />
                 </span>
-                <span className="select-option__label">{t('settings.thresholdHours', { hours: 6 })}</span>
+                <span className="select-option__label">
+                  {t('settings.thresholdHours', { hours: 6 })}
+                </span>
               </button>
             </div>
             <span className="toast toast--success">{t('settings.previewToast')}</span>
@@ -412,13 +482,11 @@ export function SettingsModal() {
   const [editorTheme, setEditorTheme] = useState<CustomTheme | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   /**
-   * Стартовые значения режима создания при клонировании встроенной
-   * темы (v1.20.0): null — обычное создание/редактирование.
+   * Стартовые значения режима создания: клон встроенной темы
+   * (v1.20.0) либо снимок текущего оформления (v1.21.0);
+   * null — редактирование существующей темы.
    */
-  const [editorInitial, setEditorInitial] = useState<{
-    name: string;
-    colors: CustomThemeColors;
-  } | null>(null);
+  const [editorInitial, setEditorInitial] = useState<EditorInitial | null>(null);
   /** Тема в диалоге подтверждения удаления. */
   const [deleteTheme, setDeleteTheme] = useState<CustomTheme | null>(null);
   const [deletingTheme, setDeletingTheme] = useState(false);
@@ -528,19 +596,43 @@ export function SettingsModal() {
     swatches: profile === 'default' ? null : PROFILE_SWATCHES[profile],
   }));
 
-  /** Сайдбар-вкладки: иконка + подпись (v1.20.0). */
+  /** Сайдбар-вкладки: иконка + подпись (v1.20.0; v1.22.0 — хоткеи). */
   const tabs: ReadonlyArray<{ key: SettingsTab; label: string; icon: JSX.Element }> = [
     { key: 'appearance', label: t('settings.appearance'), icon: <IconPalette size={16} /> },
     { key: 'notifications', label: t('settings.tabNotifications'), icon: <IconBell size={16} /> },
+    { key: 'hotkeys', label: t('settings.tabHotkeys'), icon: <IconKeyboard size={16} /> },
     { key: 'profile', label: t('settings.tabProfile'), icon: <IconLock size={16} /> },
     { key: 'backup', label: t('settings.tabBackup'), icon: <IconDatabase size={16} /> },
     { key: 'about', label: t('settings.about'), icon: <IconInfo size={16} /> },
   ];
 
-  /** Открывает редактор на создание новой темы (с нуля). */
+  /**
+   * Открывает редактор на создание новой темы (v1.21.0: с нуля —
+   * с ТОГО, что видно сейчас). Активная своя тема переносится
+   * целиком (цвета + эффекты + градиенты), иначе сеется клон
+   * текущего профиля/базовой темы — как у «копии» профиля. Раньше
+   * драйфт всегда стартовал со стандартной светлой палитры и
+   * живой предпросмотр мгновенно перекрашивал приложение в
+   * «стандарт» — выглядело как слёт оформления.
+   */
   const openCreateTheme = () => {
+    const activeTheme =
+      settings.activeCustomThemeId !== null
+        ? (customThemes.find((item) => item.id === settings.activeCustomThemeId) ?? null)
+        : null;
+    if (activeTheme !== null) {
+      setEditorInitial({
+        name: '',
+        colors: activeTheme.colors,
+        columnEffects: activeTheme.columnEffects,
+        appBgGradient: activeTheme.appBgGradient,
+        columnGradient: activeTheme.columnGradient,
+      });
+    } else {
+      const effectiveBase = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+      setEditorInitial({ name: '', colors: clonePaletteFor(settings.colorProfile, effectiveBase) });
+    }
     setEditorTheme(null);
-    setEditorInitial(null);
     setEditorOpen(true);
   };
 
@@ -579,7 +671,10 @@ export function SettingsModal() {
   const openCloneTheme = (profile: ColorProfile, label: string) => {
     const effectiveBase = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
     setEditorTheme(null);
-    setEditorInitial({ name: suggestCloneName(label), colors: clonePaletteFor(profile, effectiveBase) });
+    setEditorInitial({
+      name: suggestCloneName(label),
+      colors: clonePaletteFor(profile, effectiveBase),
+    });
     setEditorOpen(true);
   };
 
@@ -614,7 +709,7 @@ export function SettingsModal() {
         title={t('settings.title')}
         onClose={closeSettings}
         width="80vw"
-        className="settings-modal"
+        className="settings-modal modal--settings"
         dismissible={!confirmOpen && !editorOpen && deleteTheme === null}
       >
         {/* Сайдбар-вкладки + панель активной вкладки. Тело модала
@@ -660,28 +755,53 @@ export function SettingsModal() {
                   <div className="field">
                     <span className="field__label">{t('settings.theme')}</span>
                     <div className="theme-cards" role="radiogroup" aria-label={t('settings.theme')}>
-                      {themeOptions.map((option) => (
-                        <button
-                          key={option.mode}
-                          type="button"
-                          role="radio"
-                          aria-checked={settings.theme === option.mode}
-                          aria-label={option.label}
-                          className={`theme-card${settings.theme === option.mode ? ' theme-card--active' : ''}`}
-                          onClick={() => void update({ theme: option.mode })}
-                        >
-                          {option.icon}
-                          <span>{option.label}</span>
-                        </button>
-                      ))}
+                      {themeOptions.map((option) => {
+                        // Активна карта только когда режим ДЕЙСТВУЕТ:
+                        // ни своя тема, ни профиль не перекрывают его
+                        // (v1.21.0 — «честное» состояние, как у карточек
+                        // профиля; раньше отмеченная карта могла ничего
+                        // не менять из-за закреплённого профиля)
+                        const modeActive =
+                          settings.activeCustomThemeId === null &&
+                          settings.colorProfile === 'default' &&
+                          settings.theme === option.mode;
+                        return (
+                          <button
+                            key={option.mode}
+                            type="button"
+                            role="radio"
+                            aria-checked={modeActive}
+                            aria-label={option.label}
+                            className={`theme-card${modeActive ? ' theme-card--active' : ''}`}
+                            onClick={() =>
+                              void update({
+                                theme: option.mode,
+                                // v1.21.0: выбор режима снимает профиль и
+                                // свою тему — иначе профиль закреплял
+                                // собственный базовый режим, и клик по
+                                // «Тёмная/Светлая/Системная» не имел
+                                // видимого эффекта. Теперь три группы
+                                // (режим / профиль / своя тема)
+                                // взаимно исключительны — как радиогруппы
+                                colorProfile: 'default',
+                                activeCustomThemeId: null,
+                              })
+                            }
+                          >
+                            {option.icon}
+                            <span>{option.label}</span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 
-                  {/* Профиль ≠ тема: готовая палитра поверх базовой темы.
-                      Карточки темы остаются активными — настройка theme
-                      сохраняется и вернётся в силу при выборе «Стандарт».
-                      Клик также сбрасывает активную свою тему: визуально
-                      применяется выбранная готовая палитра.
+                  {/* Профиль ≠ режим темы: готовая палитра с собственным
+                      закреплённым базовым режимом (лес/океан — тёмный,
+                      графит/ледник/песчаник — светлый). Клик выбирает
+                      профиль и снимает активную свою тему; выбрать режим
+                      после профиля можно всегда — клик по карте режима
+                      возвращает «Стандарт» (v1.21.0).
                       Карточка составная (контейнер): клик по основной
                       части выбирает профиль, кнопка «копия» клонирует
                       его палитру в редактор своих тем */}
@@ -839,7 +959,11 @@ export function SettingsModal() {
                                     справа зарезервировано под действия */}
                                 <span className="ct-card__scrim">
                                   {active && (
-                                    <IconCheck size={13} className="ct-card__check" aria-hidden="true" />
+                                    <IconCheck
+                                      size={13}
+                                      className="ct-card__check"
+                                      aria-hidden="true"
+                                    />
                                   )}
                                   <span className="ct-card__name">{theme.name}</span>
                                 </span>
@@ -957,6 +1081,32 @@ export function SettingsModal() {
                   />
                 </label>
                 <p className="settings__hint">{t('settings.notificationsHint')}</p>
+              </section>
+            )}
+
+            {/* ---------- Горячие клавиши (v1.22.0) ---------- */}
+            {activeTab === 'hotkeys' && (
+              <section className="settings__section">
+                <h3 className="settings__section-title">
+                  <IconKeyboard size={15} />
+                  {t('settings.tabHotkeys')}
+                </h3>
+                <div className="hotkeys">
+                  {HOTKEYS.map((row) => (
+                    <div className="hotkeys__row" key={row.actionKey}>
+                      <span className="hotkeys__action">
+                        <b>{t(row.actionKey)}</b>
+                        <span className="hotkeys__desc">{t(row.descKey)}</span>
+                      </span>
+                      <span className="hotkeys__keys">
+                        {row.keys.map((key, index) => (
+                          <kbd key={key + String(index)}>{key}</kbd>
+                        ))}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <p className="settings__hint">{t('hotkeys.hint')}</p>
               </section>
             )}
 

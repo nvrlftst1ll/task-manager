@@ -18,6 +18,8 @@
 // window-обработчика); ←→↑↓ двигают выбранный день (живой коммит,
 // как в нативном пикере), PageUp/PageDown листают месяцы,
 // Enter закрывает. Фокус — на активном дне сетки (roving).
+// v1.21.0: закрытие — выходная анимация (dtp--closing, 130 мс):
+// панель доигрывает fade-out на прежнем месте (как селекты).
 // ============================================================
 import {
   useCallback,
@@ -30,13 +32,9 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { useClosing } from '../hooks/useClosing';
 import { useTranslation } from '../lib/i18n';
-import {
-  IconCalendar,
-  IconChevronDown,
-  IconChevronLeft,
-  IconChevronRight,
-} from './icons';
+import { IconCalendar, IconChevronDown, IconChevronLeft, IconChevronRight } from './icons';
 
 interface DateTimePickerProps {
   /** Текущее значение: '' | 'ГГГГ-ММ-ДДTЧЧ:ММ' (формат datetime-local). */
@@ -58,6 +56,8 @@ const VIEWPORT_MARGIN = 8;
 const PANEL_HEIGHT = 320;
 /** Фиксированная ширина панели (px) — clamp по горизонтали. */
 const PANEL_WIDTH = 372;
+/** Длительность выходной анимации панели (CSS: select-menu-out 0.12s). */
+const PANEL_EXIT_MS = 130;
 /** Количество недель в сетке месяца (6×7 = 42 дня). */
 const WEEKS_COUNT = 6;
 /** Геометрия колонок времени: высота пункта и видимых строк. */
@@ -113,8 +113,9 @@ function monthGrid(view: Date): Date[] {
   const first = new Date(view.getFullYear(), view.getMonth(), 1);
   // getDay(): 0=вс…6=сб → смещение до понедельника (0=пн…6=вс)
   const shift = (first.getDay() + 6) % 7;
-  return Array.from({ length: WEEKS_COUNT * 7 }, (_, i) =>
-    new Date(first.getFullYear(), first.getMonth(), 1 - shift + i),
+  return Array.from(
+    { length: WEEKS_COUNT * 7 },
+    (_, i) => new Date(first.getFullYear(), first.getMonth(), 1 - shift + i),
   );
 }
 
@@ -153,6 +154,10 @@ export function DateTimePicker({
   const hoursRef = useRef<HTMLDivElement | null>(null);
   const minutesRef = useRef<HTMLDivElement | null>(null);
   const panelId = useId();
+
+  // Выходная анимация (v1.21.0): панель доигрывает fade-out и
+  // размонтируется через 130 мс после закрытия
+  const { mounted, closing } = useClosing(open, PANEL_EXIT_MS);
 
   const selected = useMemo(() => parseLocalValue(value), [value]);
 
@@ -210,19 +215,18 @@ export function DateTimePicker({
     setOpen(true);
   }, [value]);
 
-  /** Закрыть панель, опционально вернув фокус триггеру. */
+  /** Закрыть панель, опционально вернув фокус триггеру. Позиция
+   *  НЕ сбрасывается: выходную анимацию панель доигрывает на
+   *  прежнем месте; свежая позиция — при следующем открытии. */
   const closePanel = useCallback((focusTrigger = true) => {
     setOpen(false);
-    setPosition(null);
     if (focusTrigger) triggerRef.current?.focus();
   }, []);
 
   /** Фокус на активный день (после применения значения/рендера). */
   const focusActiveDay = useCallback(() => {
     requestAnimationFrame(() => {
-      gridRef.current
-        ?.querySelector<HTMLButtonElement>('[data-active="true"]')
-        ?.focus();
+      gridRef.current?.querySelector<HTMLButtonElement>('[data-active="true"]')?.focus();
     });
   }, []);
 
@@ -334,9 +338,7 @@ export function DateTimePicker({
   useEffect(() => {
     if (!open) return;
     requestAnimationFrame(() => {
-      gridRef.current
-        ?.querySelector<HTMLButtonElement>('[data-active="true"]')
-        ?.focus();
+      gridRef.current?.querySelector<HTMLButtonElement>('[data-active="true"]')?.focus();
       hoursRef.current
         ?.querySelector<HTMLButtonElement>('[data-active="true"]')
         ?.scrollIntoView({ block: 'center' });
@@ -439,9 +441,7 @@ export function DateTimePicker({
           </span>
           <span
             className={
-              selected
-                ? 'select-trigger__text'
-                : 'select-trigger__text dtp-trigger__placeholder'
+              selected ? 'select-trigger__text' : 'select-trigger__text dtp-trigger__placeholder'
             }
           >
             {selected ? triggerLabel : t('dateTimePicker.placeholder')}
@@ -450,12 +450,12 @@ export function DateTimePicker({
         <IconChevronDown size={14} className="select-trigger__chevron" />
       </button>
 
-      {open &&
+      {mounted &&
         position &&
         createPortal(
           <div ref={panelRef} className="select-popover" style={panelStyle}>
             <div
-              className="dtp"
+              className={closing ? 'dtp dtp--closing' : 'dtp'}
               role="dialog"
               id={panelId}
               aria-label={ariaLabel}

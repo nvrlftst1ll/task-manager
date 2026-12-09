@@ -14,6 +14,7 @@ import {
   createMainWindow,
   createSplashWindow,
   getMainWindow,
+  onAppReady,
   registerWindowIpc,
   revealMainWindow,
 } from './ipc/windows';
@@ -103,6 +104,9 @@ function bootstrap(): void {
     getWindow: getMainWindow,
   });
   watcher.start();
+  // v1.22.0: повторная доставка дедлайн-уведомлений по 'app-ready' —
+  // первый тик стартует вместе с окном, до подписки renderer
+  onAppReady(() => watcher?.replayPending());
   // ==========================================
   // [END: ЭТАП 1.3 - Окно, заставка, меню, наблюдатель дедлайнов]
   // ==========================================

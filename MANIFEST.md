@@ -32,26 +32,21 @@
 | `playwright.config.ts` | E2E-конфиг Playwright (Electron) | 5 |
 | `tsconfig.json`, `tsconfig.electron.json` | TypeScript: renderer и electron-код | 1 |
 | `electron/` | Main-процесс: `main.ts`, `preload.ts` (contextBridge, sandbox), `ipc/` (database, settings, repositories, notifications, menu, windows) | 1–5 |
-| `src/` | Renderer (React 18): `components/`, `store/` (Zustand), `lib/` (чистая логика), `pages/`, `hooks/`, `styles/global.css`, `types/`, `App.tsx`, `main.tsx` | 1–5 |
+| `src/` | Renderer (React 18): `components/` (включая AppSidebar — v1.22.0), `store/` (Zustand), `lib/` (чистая логика), `pages/`, `hooks/` (useHotkeys, usePopoverFlip, useTheme, useClosing — v1.21.0, useDeadlineToast — v1.22.0), `styles/global.css`, `types/`, `assets/fonts/` (19 вариативных woff2: Roboto/Inter/JetBrains Mono/Monaspace Neon, v1.21.0), `App.tsx`, `main.tsx` | 1–5 |
 | `index.html` | Точка входа renderer для Vite | 1 |
 | `tests/unit/` | Unit-тесты: 13 файлов, 393 теста (последний прогон — ERR-018) | 5 |
-| `tests/integration/` | Integration-тесты SQLite-репозиториев: 94 теста (in-memory, ABI Node) | 5 |
-| `tests/e2e/` | E2E-сценарии Playwright: 14 тестов (Xvfb + CI=true) | 5 |
+| `tests/integration/` | Integration-тесты SQLite-репозиториев: 109 тестов (in-memory, ABI Node) | 5 |
+| `tests/e2e/` | E2E-сценарии Playwright: 16 тестов (Xvfb + CI=true) | 5 |
 | `tests/fuzz/` | Property-тесты fast-check: 37 свойств (format, color, validation, markdown, columns, tags, boardScroll) + `fuzz.setup.ts` | 6 |
 | `tests/regression/` | Контрпримеры фаззинга: `tags-prototype-key.spec.ts` (3 теста, ERR-017) | 6 |
 | `fixtures/` | Тестовые данные и seed (`.gitkeep`; наполняется по мере необходимости) | 1–6 |
-| `figma/` | Кит переноса дизайна: `design-tokens.json` (Tokens Studio, light/dark/core + 3 профиля), `plugin/` (manifest.json + code.js — генератор 12 экранов), `README.md` (инструкция переноса) | 4 |
+| `figma/` | Кит переноса дизайна: `design-tokens.json` (Tokens Studio, light/dark/core + 5 профилей), `plugin/` (manifest.json + code.js — генератор 13 экранов v1.21.0), `README.md` (инструкция переноса) | 4 |
 | `user-flow.html` | Блок-схема user flow, 10 сценариев (HTML + CSS, адаптив, accessibility-расшифровка) | 4 |
-| `user-flow.drawio` | Та же схема в формате draw.io / diagrams.net (250 mxCell) | 4 |
-| `devlog.md` | Журнал разработки: версии 0.1.0 → 1.6.0 с прогонами | 1–6 |
-| `context.md` | Архитектура: Mermaid (процессы, БД, CI), схема валидации, места доработок | 1, 4 |
-| `dialog.md` | Журнал диалога (append-only, аудит разработки) | 1–7 |
-| `errors.md` | Журнал ошибок ERR-001…ERR-018 + «Известные проблемы» | 1–6 |
-| `testlog.md` | Журнал прогонов: Unit / Integration / E2E / Fuzz + итоги | 1–6 |
+| `user-flow.drawio` | Та же схема в формате draw.io / diagrams.net (обновлена до v1.21.0: узел «Свои темы» в настройках) | 4 |
+| `task manager.fig` | Бинарный экспорт макета из Figma (регенерируется перезапуском плагина figma/plugin и реэкспортом) | 4 |
+| `context/` | Журналы и архитектура поставки: `devlog.md` (версии 0.1.0 → 1.21.0), `context.md` (Mermaid-архитектура, места доработок), `dialog.md` (append-only аудит), `errors.md` (ERR-001…ERR-018), `testlog.md` (прогоны), `architecture-decisions.md` (ADR-001…ADR-009), `handoff.md` (передача проекта) | 1–7 |
 | `readme.md` | Описание, быстрый старт, команды, нюанс двойного ABI, CI/CD, структура | 4 |
-| `CHANGELOG.md` | История релизов 1.0.0 → 1.6.0 (Keep a Changelog 1.1.0) | 1, 4 |
-| `architecture-decisions.md` | ADR-001…ADR-009 (стек, IPC+ABI, хранение, Makefile, покрытие, аудит, дизайн, фаззинг, e2e) | 1, 3, 4 |
-| `handoff.md` | Передача проекта: сделано / не сделано / риски / первые шаги | 7 |
+| `CHANGELOG.md` | История релизов 1.0.0 → 1.21.0 (Keep a Changelog 1.1.0) | 1, 4 |
 | `MANIFEST.md` | Полнота поставки (этот файл) | 7 |
 | `LICENSE` | Лицензия MIT | 1 |
 | `CONTRIBUTING.md` | Правила контрибьюции | 1 |
@@ -75,8 +70,8 @@ for p in .github/workflows/build.yml .github/workflows/fuzz-nightly.yml \
   .eslintrc.cjs .prettierrc vite.config.ts vitest.config.ts vitest.fuzz.config.ts \
   playwright.config.ts tsconfig.json tsconfig.electron.json index.html \
   electron src tests figma fixtures user-flow.html user-flow.drawio \
-  devlog.md context.md dialog.md errors.md testlog.md readme.md \
-  CHANGELOG.md architecture-decisions.md handoff.md MANIFEST.md LICENSE \
+  "task manager.fig" context readme.md \
+  CHANGELOG.md MANIFEST.md LICENSE \
   CONTRIBUTING.md; do [ -e "$p" ] || echo "ОТСУТСТВУЕТ: $p"; done
 ```
 

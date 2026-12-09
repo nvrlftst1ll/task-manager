@@ -292,7 +292,7 @@ const ru = {
   'settings.theme': 'Тема оформления',
   'settings.colorProfile': 'Цветовой профиль',
   'settings.colorProfileHint':
-    'Готовая палитра поверх базовой темы: «Стандарт» следует настройке темы, «Графит» закрепляет светлый режим, «Лес» и «Океан» — тёмный.',
+    'Готовая палитра поверх базовой темы: «Стандарт» следует настройке темы, «Графит» и «Ледник» закрепляют светлый режим, «Лес» и «Океан» — тёмный. Выбор режима темы всегда возвращает «Стандарт».',
   'settings.language': 'Язык',
   'settings.languageAria': 'Язык интерфейса',
   'settings.languageRu': 'Русский',
@@ -300,7 +300,7 @@ const ru = {
   'settings.fontFamily': 'Шрифт интерфейса',
   'settings.fontFamilyAria': 'Шрифт интерфейса',
   'settings.fontHint':
-    'Шрифт применяется во всём приложении сразу. Если выбранного шрифта нет в системе, используется системный.',
+    'Шрифт применяется во всём приложении сразу. Roboto, Inter, JetBrains Mono и Monaspace Neon встроены в приложение; Segoe UI и SF Pro берутся из системы.',
   'settings.fontSystem': 'Системный',
   'settings.fontSegoe': 'Segoe UI',
   'settings.fontRoboto': 'Roboto',
@@ -345,7 +345,7 @@ const ru = {
   // Свои темы оформления (конструктор в настройках)
   'settings.customThemes': 'Свои темы',
   'settings.customThemesHint':
-    'Тема задаёт цвета фона приложения, столбцов задач, карточек, шрифта, модальных окон и списков. Клик по карточке применяет тему, карандаш открывает редактор. Кнопка «копия» у встроенного профиля создаёт свою тему на его основе.',
+    'Тема задаёт цвета фона приложения, столбцов задач, карточек, шрифта, модальных окон и списков. Новая тема создаётся с текущего оформления; сохранённая тема применяется кликом по карточке, карандаш открывает редактор. Кнопка «копия» у встроенного профиля создаёт свою тему на его основе.',
   'settings.createTheme': 'Создать тему',
   'settings.customThemeEmpty': 'Пока нет своих тем — создайте первую или скопируйте встроенную',
 
@@ -439,6 +439,55 @@ const ru = {
   'toast.customThemesLoadFailed': 'Не удалось загрузить свои темы',
   'toast.deleteAllDone': 'Удалено задач: {count}',
   'toast.deleteAllFailed': 'Не удалось удалить задачи',
+
+  // v1.22.0 — внутренние уведомления о дедлайнах (тост в теме)
+  'toast.deadlineSoon': 'Скоро дедлайн: «{title}»',
+  'toast.deadlineOverdue': 'Просрочен дедлайн: «{title}»',
+
+  // v1.22.0 — сайдбар приложения
+  'sidebar.name': 'Панель навигации',
+  'sidebar.collapse': 'Свернуть панель',
+  'sidebar.expand': 'Развернуть панель',
+
+  // v1.22.0 — вкладка «Горячие клавиши» в настройках
+  'settings.tabHotkeys': 'Горячие клавиши',
+  'hotkeys.newTask': 'Новая задача',
+  'hotkeys.newTaskDesc': 'Открывает форму создания карточки (на macOS — Cmd)',
+  'hotkeys.search': 'Поиск задач',
+  'hotkeys.searchDesc': 'Фокус в поле поиска по доске (на macOS — Cmd)',
+  'hotkeys.settings': 'Настройки',
+  'hotkeys.settingsDesc': 'Открывает окно настроек (на macOS — Cmd)',
+  'hotkeys.fullscreen': 'Полноэкранный режим',
+  'hotkeys.fullscreenDesc': 'Скрывает шапку; доска занимает весь экран',
+  'hotkeys.openDetails': 'Детали задачи',
+  'hotkeys.openDetailsDesc': 'Когда фокус на карточке (Tab по доске)',
+  'hotkeys.kbdDrag': 'Перетаскивание с клавиатуры',
+  'hotkeys.kbdDragDesc':
+    'Space на карточке — старт, стрелки — перемещение между столбцами, Space — бросить, Esc — отмена',
+  'hotkeys.closeWindows': 'Закрыть окно',
+  'hotkeys.closeWindowsDesc': 'Esc закрывает модалки, меню и дропдауны',
+  'hotkeys.hint':
+    'Горячие клавиши работают только на доске вошедшего профиля; Ctrl на macOS заменяется на Cmd.',
+
+  // v1.22.0 — редактор тем: слоты тонкой настройки
+  'themeEditor.auto': 'Авто',
+  'themeEditor.autoReset': 'Сбросить на «Авто» (вывести из базовых цветов)',
+  'themeEditor.groupWindows': 'Окна',
+  'themeEditor.groupButtons': 'Кнопки и обводки',
+  'themeEditor.groupExtras': 'Уведомления и шапка',
+  'themeEditor.slot.buttons': 'Кнопки',
+  'themeEditor.slot.taskDetail': 'Окно деталей задачи',
+  'themeEditor.slot.cardForm': 'Окно создания карточки',
+  'themeEditor.slot.settingsWindow': 'Окно настроек',
+  'themeEditor.slot.windowOutline': 'Обводка окон',
+  'themeEditor.slot.columnOutline': 'Обводка столбцов',
+  'themeEditor.slot.buttonOutline': 'Обводка кнопок',
+  'themeEditor.slot.cardOutline': 'Обводка карточек',
+  'themeEditor.slot.toast': 'Тост уведомлений',
+  'themeEditor.slot.titleBar': 'Title bar',
+
+  // v1.22.0 — предпросмотр цвета в пикере
+  'colorPicker.previewAria': 'Предпросмотр: было {from}, стало {to}',
 };
 
 /** Ключ перевода: тип гарантирует опечатки на этапе компиляции. */
@@ -719,7 +768,7 @@ const en: Record<TranslationKey, string> = {
   'settings.theme': 'Theme',
   'settings.colorProfile': 'Color profile',
   'settings.colorProfileHint':
-    'A ready-made palette on top of the base theme: Default follows the theme setting; Graphite pins light mode; Forest and Ocean pin dark mode.',
+    'A ready-made palette on top of the base theme: Default follows the theme setting; Graphite and Glacier pin light mode; Forest and Ocean pin dark mode. Picking a theme mode always returns to Default.',
   'settings.language': 'Language',
   'settings.languageAria': 'Interface language',
   'settings.languageRu': 'Русский',
@@ -727,7 +776,7 @@ const en: Record<TranslationKey, string> = {
   'settings.fontFamily': 'Interface font',
   'settings.fontFamilyAria': 'Interface font',
   'settings.fontHint':
-    'The font applies to the whole app immediately. If the selected font is missing in the system, the system font is used.',
+    'The font applies to the whole app immediately. Roboto, Inter, JetBrains Mono and Monaspace Neon are bundled with the app; Segoe UI and SF Pro come from the system.',
   'settings.fontSystem': 'System',
   'settings.fontSegoe': 'Segoe UI',
   'settings.fontRoboto': 'Roboto',
@@ -772,9 +821,10 @@ const en: Record<TranslationKey, string> = {
   // Custom themes (settings editor)
   'settings.customThemes': 'Custom themes',
   'settings.customThemesHint':
-    'A theme sets colors for the app background, task columns, cards, font, modal windows and lists. Click a card to apply it; the pencil opens the editor. The copy button on a built-in profile creates a custom theme based on it.',
+    'A theme sets colors for the app background, task columns, cards, font, modal windows and lists. A new theme starts from the current look; click a card to apply a saved theme; the pencil opens the editor. The copy button on a built-in profile creates a custom theme based on it.',
   'settings.createTheme': 'Create theme',
-  'settings.customThemeEmpty': 'No custom themes yet — create the first one or copy a built-in theme',
+  'settings.customThemeEmpty':
+    'No custom themes yet — create the first one or copy a built-in theme',
 
   // Sidebar tabs, preview and theme cloning (v1.20.0)
   'settings.tabNotifications': 'Notifications',
@@ -866,6 +916,55 @@ const en: Record<TranslationKey, string> = {
   'toast.customThemesLoadFailed': 'Failed to load custom themes',
   'toast.deleteAllDone': 'Tasks deleted: {count}',
   'toast.deleteAllFailed': 'Failed to delete tasks',
+
+  // v1.22.0 — in-app deadline notifications (themed toast)
+  'toast.deadlineSoon': 'Deadline approaching: “{title}”',
+  'toast.deadlineOverdue': 'Deadline overdue: “{title}”',
+
+  // v1.22.0 — app sidebar
+  'sidebar.name': 'Navigation panel',
+  'sidebar.collapse': 'Collapse panel',
+  'sidebar.expand': 'Expand panel',
+
+  // v1.22.0 — Keyboard shortcuts tab in settings
+  'settings.tabHotkeys': 'Keyboard shortcuts',
+  'hotkeys.newTask': 'New task',
+  'hotkeys.newTaskDesc': 'Opens the card creation form (Cmd on macOS)',
+  'hotkeys.search': 'Search tasks',
+  'hotkeys.searchDesc': 'Focuses the board search field (Cmd on macOS)',
+  'hotkeys.settings': 'Settings',
+  'hotkeys.settingsDesc': 'Opens the settings window (Cmd on macOS)',
+  'hotkeys.fullscreen': 'Fullscreen mode',
+  'hotkeys.fullscreenDesc': 'Hides the title bar; the board takes the whole screen',
+  'hotkeys.openDetails': 'Task details',
+  'hotkeys.openDetailsDesc': 'When focus is on a card (Tab across the board)',
+  'hotkeys.kbdDrag': 'Keyboard drag & drop',
+  'hotkeys.kbdDragDesc':
+    'Space on a card starts, arrows move between columns, Space drops, Esc cancels',
+  'hotkeys.closeWindows': 'Close window',
+  'hotkeys.closeWindowsDesc': 'Esc closes modals, menus and dropdowns',
+  'hotkeys.hint':
+    'Shortcuts only work on the board of a signed-in profile; Ctrl is replaced with Cmd on macOS.',
+
+  // v1.22.0 — theme editor: fine-tuning slots
+  'themeEditor.auto': 'Auto',
+  'themeEditor.autoReset': 'Reset to Auto (derive from base colors)',
+  'themeEditor.groupWindows': 'Windows',
+  'themeEditor.groupButtons': 'Buttons and outlines',
+  'themeEditor.groupExtras': 'Notifications and title bar',
+  'themeEditor.slot.buttons': 'Buttons',
+  'themeEditor.slot.taskDetail': 'Task details window',
+  'themeEditor.slot.cardForm': 'Card creation window',
+  'themeEditor.slot.settingsWindow': 'Settings window',
+  'themeEditor.slot.windowOutline': 'Window outlines',
+  'themeEditor.slot.columnOutline': 'Column outlines',
+  'themeEditor.slot.buttonOutline': 'Button outlines',
+  'themeEditor.slot.cardOutline': 'Card outlines',
+  'themeEditor.slot.toast': 'Notification toast',
+  'themeEditor.slot.titleBar': 'Title bar',
+
+  // v1.22.0 — color preview in the picker
+  'colorPicker.previewAria': 'Preview: was {from}, now {to}',
 };
 
 /** Словари по языкам (индексация языком из Settings.language). */

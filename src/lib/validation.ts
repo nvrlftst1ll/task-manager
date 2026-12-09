@@ -8,6 +8,7 @@
 import {
   COLUMN_COLORS,
   CUSTOM_THEME_COLOR_KEYS,
+  CUSTOM_THEME_SLOT_KEYS,
   PRIORITIES,
   type ColumnBackgroundEffects,
   type ColumnColorValue,
@@ -423,6 +424,19 @@ export function assertCustomThemeInput(value: unknown): {
   const colors = {} as CustomThemeColors;
   for (const key of CUSTOM_THEME_COLOR_KEYS) {
     const hex = normalizeHexColor(value.colors[key]);
+    if (hex === null) {
+      throw new Error('Некорректный цвет темы');
+    }
+    colors[key] = hex;
+  }
+
+  // v1.22.0: опциональные слоты тонкой настройки. null/undefined —
+  // «Авто» (поле не пишется); любое другое значение обязано
+  // нормализоваться в канонический hex — строгая граница API
+  for (const key of CUSTOM_THEME_SLOT_KEYS) {
+    const raw = value.colors[key];
+    if (raw === undefined || raw === null) continue;
+    const hex = normalizeHexColor(raw);
     if (hex === null) {
       throw new Error('Некорректный цвет темы');
     }

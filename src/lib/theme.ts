@@ -101,6 +101,19 @@ export const CUSTOM_THEME_VARS: readonly string[] = [
   'column-surface',
   'column-blur',
   'bg-gradient',
+  // v1.22.0: слоты тонкой настройки. Эмитятся всегда с «авто»-
+  // значениями (слот не настроен → производная от базовых шести) —
+  // смена темы гарантированно снимает настройки предыдущей
+  'btn-bg',
+  'task-detail-bg',
+  'card-form-bg',
+  'settings-bg',
+  'outline-window',
+  'outline-column',
+  'outline-card',
+  'outline-btn',
+  'toast-bg',
+  'toast-fg',
 ];
 
 /**
@@ -130,7 +143,12 @@ export interface CustomThemeExtras {
  * эмитятся всегда: нейтральные значения (сплошной цвет / none)
  * при выключенных настройках, чтобы смена темы гарантированно
  * снимала эффекты предыдущей.
- * @param colors шесть цветов пользовательской темы
+ *
+ * v1.22.0: опциональные слоты тонкой настройки (кнопки, окна
+ * деталей/формы/настроек, обводки, тост, title bar). Слот без
+ * значения («Авто») эмитится производной от базовых шести —
+ * до v1.22.0 эти значения были зашиты в CSS и не менялись.
+ * @param colors шесть базовых цветов + опциональные слоты темы
  * @param baseMode базовый режим (по умолчанию считается из фона)
  * @param extras эффекты столбцов и градиенты (по умолчанию выключены)
  * @returns Record «имя переменной без --» → готовое CSS-значение
@@ -144,6 +162,15 @@ export function customThemeCssVars(
   const { appBg, columns, cards, font, modals, lists } = colors;
   const effects = extras.columnEffects ?? null;
   const opacity = effects === null ? 1 : effects.opacity / 100;
+  // Производные границы (как в CSS базовых тем): --border/--border-strong
+  const borderMix = mixHex(appBg, font, 0.16);
+  const borderStrongMix = mixHex(appBg, font, 0.32);
+  // v1.22.0: слоты «Авто» — производные от базовых поверхностей
+  const btnBg = colors.buttons ?? cards;
+  const taskDetailBg = colors.taskDetail ?? modals;
+  const cardFormBg = colors.cardForm ?? modals;
+  const settingsBg = colors.settingsWindow ?? modals;
+  const toastBg = colors.toast ?? modals;
   return {
     // Настроенные поверхности
     bg: appBg,
@@ -162,8 +189,8 @@ export function customThemeCssVars(
     // Градиент фона приложения: линейный либо none
     'bg-gradient': buildSurfaceGradient(appBg, extras.appBgGradient ?? null),
     // Производные: границы и вторичный текст — смеси с цветом шрифта
-    border: mixHex(appBg, font, 0.16),
-    'border-strong': mixHex(appBg, font, 0.32),
+    border: borderMix,
+    'border-strong': borderStrongMix,
     text: font,
     'text-muted': mixHex(appBg, font, 0.66),
     // Монохромный акцент: цвет шрифта (dark — светлее, light — темнее)
@@ -176,9 +203,20 @@ export function customThemeCssVars(
     // шрифта с оттенком палитры (в VLM-ревью v1.13.0 фиксированный
     // #fff на светлом акценте делал надпись FAB невидимой)
     'accent-contrast': isDarkColor(font) ? '#ffffff' : mixHex(font, '#000000', 0.8),
-    'titlebar-bg': mixHex(appBg, font, dark ? 0.1 : 0.04),
+    'titlebar-bg': colors.titleBar ?? mixHex(appBg, font, dark ? 0.1 : 0.04),
     // Оверлей: полупрозрачный цвет шрифта
     overlay: withAlpha(font, 0.45),
+    // v1.22.0 — слоты тонкой настройки («Авто» = производная)
+    'btn-bg': btnBg,
+    'task-detail-bg': taskDetailBg,
+    'card-form-bg': cardFormBg,
+    'settings-bg': settingsBg,
+    'outline-window': colors.windowOutline ?? borderMix,
+    'outline-column': colors.columnOutline ?? borderMix,
+    'outline-card': colors.cardOutline ?? borderMix,
+    'outline-btn': colors.buttonOutline ?? borderStrongMix,
+    'toast-bg': toastBg,
+    'toast-fg': isDarkColor(toastBg) ? '#ffffff' : font,
   };
 }
 

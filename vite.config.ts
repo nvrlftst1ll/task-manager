@@ -42,6 +42,12 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: true,
+    // Шрифты никогда не инлайнятся в data:-URI (v1.21.0): мелкие
+    // woff2 (< 4 КБ — срезы cyrillic-ext у JetBrains Mono) по
+    // умолчанию превращаются в base64 внутри CSS, а CSP приложения
+    // (default-src 'self' без data: в font-src) их блокирует.
+    // Файлами они лежат в dist/assets и грузятся как 'self'
+    assetsInlineLimit: (filePath: string) => !filePath.endsWith('.woff2'),
   },
 });
 // [END: Конфигурация Vite для renderer-процесса]

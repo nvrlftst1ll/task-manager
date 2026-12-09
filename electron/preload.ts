@@ -11,6 +11,7 @@ import type {
   ColumnInput,
   CustomTheme,
   CustomThemeInput,
+  DeadlineNotification,
   MenuAction,
   Settings,
   TagColorValue,
@@ -134,6 +135,14 @@ const api = {
 
   menu: {
     onAction: (cb: (action: MenuAction) => void) => subscribe('menu:action', cb),
+  },
+
+  // внутренние уведомления о дедлайнах (v1.22.0): наблюдатель main
+  // дублирует событие в renderer — приложение показывает тост в
+  // текущей цветовой теме рядом с системным уведомлением ОС
+  notifications: {
+    onDeadline: (cb: (info: DeadlineNotification) => void) =>
+      subscribe('deadline:notify', cb),
   },
 };
 

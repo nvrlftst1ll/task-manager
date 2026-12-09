@@ -1129,6 +1129,51 @@ describe('CustomThemeRepository', () => {
     expect(customThemes.list()).toEqual([]);
   });
 
+  // -------- v1.22.0: опциональные слоты тонкой настройки --------
+  it('save сохраняет слоты, list возвращает их; null читается как «Авто»', () => {
+    const saved = customThemes.save({
+      name: 'Со слотами',
+      colors: {
+        ...colors,
+        buttons: '#abcdef',
+        toast: '#0f172a',
+        windowOutline: 'e5e5e2',
+      },
+    });
+    expect(saved.colors.buttons).toBe('#abcdef');
+    expect(saved.colors.toast).toBe('#0f172a');
+    expect(saved.colors.windowOutline).toBe('#e5e5e2');
+    expect(saved.colors.taskDetail).toBeUndefined();
+
+    // list читает слоты из JSON-блоба (мягкая нормализация)
+    const [listed] = customThemes.list();
+    expect(listed.colors.buttons).toBe('#abcdef');
+    expect(listed.colors.toast).toBe('#0f172a');
+    expect(listed.colors.windowOutline).toBe('#e5e5e2');
+
+    // update со слотами: null-слоты НЕ пишутся — «Авто»
+    const updated = customThemes.save({
+      id: saved.id,
+      name: 'Без слотов',
+      colors: { ...colors, buttons: null, toast: undefined },
+    });
+    expect(updated.colors.buttons).toBeUndefined();
+    expect(updated.colors.toast).toBeUndefined();
+  });
+
+  it('save отклоняет битый слот; повреждённый слот в БД читается как «Авто»', () => {
+    expect(() => customThemes.save({ name: 'T', colors: { ...colors, buttons: 'nope' } })).toThrow();
+
+    // «Руками» записываем битый слот — list тихо пропускает его
+    const ok = customThemes.save({ name: 'Битый слот', colors: { ...colors, cardOutline: '#123456' } });
+    db.prepare('UPDATE custom_themes SET colors = ? WHERE id = ?').run(
+      JSON.stringify({ ...colors, cardOutline: 'broken' }),
+      ok.id,
+    );
+    const [listed] = customThemes.list();
+    expect(listed.colors.cardOutline).toBeUndefined();
+  });
+
   it('remove удаляет тему и возвращает оставшийся список', () => {
     const a = customThemes.save({ name: 'A', colors });
     const b = customThemes.save({ name: 'B', colors });

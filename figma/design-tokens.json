@@ -1,5 +1,5 @@
 {
-  "$description": "Task Manager — дизайн-токены, извлечённые 1:1 из src/styles/global.css. Наборы light и dark соответствуют базовым темам приложения, graphite/forest/ocean — цветовым профилям v1.6.0 (блоки [data-profile] в global.css, производные color-mix пересчитаны в конкретные hex поверх фона профиля), core — общие размеры и типографика. Импорт: плагин Tokens Studio for Figma → вкладка Tokens → Settings (шестерёнка) → Import → выбрать этот файл.",
+  "$description": "Task Manager — дизайн-токены, извлечённые 1:1 из src/styles/global.css. v1.22.0: тосты/обводки/фоны окон и кнопок у встроенных тем наследуют прежние значения (слоты --btn-bg/--task-detail-bg/--card-form-bg/--settings-bg/--outline-*/--toast-*/--titlebar-bg эмитятся только кастомными темами); чипы тегов/приоритетов считаются color-mix от собственного оттенка точки (70% оттенка + 30% текста темы, подложка 16%) — палитра --tag-*-bg/fg осталась только аватарам профиля. Наборы light и dark соответствуют базовым темам приложения, graphite/forest/ocean/glacier/sandstone — шести цветовым профилям v1.21.0 (блоки [data-profile] в global.css, производные color-mix пересчитаны в конкретные hex поверх фона профиля), core — общие размеры и типографика. Импорт: плагин Tokens Studio for Figma → вкладка Tokens → Settings (шестерёнка) → Import → выбрать этот файл.",
   "light": {
     "$description": "Светлая тема приложения (data-theme=light)",
     "$themes": [
@@ -726,6 +726,311 @@
         "value": [
           {
             "color": "rgba(0,0,0,0.55)",
+            "type": "dropShadow",
+            "x": 0,
+            "y": 10,
+            "blur": 30,
+            "spread": 0
+          }
+        ],
+        "type": "boxShadow"
+      }
+    }
+  },
+  "glacier": {
+    "$description": "Цветовой профиль «Ледник» (data-profile=glacier, закрепляет светлый режим; v1.21.0 — светлый Jira-подобный интерфейс по скриншоту-референсу пользователя). Холодно-серо-белый фон #f2f2f0, белые панели, плоские волосяные границы и синий акцент #0c66e4 (Atlassian-синий); тени и радиусы переопределены блоком профиля, warn/danger унаследованы от светлой темы",
+    "$themes": [
+      {
+        "label": "Glacier",
+        "selectedTokenSets": {
+          "glacier": "source",
+          "core": "source"
+        }
+      }
+    ],
+    "color": {
+      "$description": "Палитра профиля glacier (светлый, синий акцент)",
+      "bg": {
+        "value": "#f2f2f0",
+        "type": "color",
+        "$description": "Фон окна (--gla-bg)"
+      },
+      "bgDeep": {
+        "value": "#e8e8e6",
+        "type": "color",
+        "$description": "Чуть темнее фона"
+      },
+      "panel": {
+        "value": "#ffffff",
+        "type": "color",
+        "$description": "Панели, карточки (--gla-panel)"
+      },
+      "panelAlt": {
+        "value": "#f5f5f4",
+        "type": "color",
+        "$description": "Вторичная поверхность, фон колонок"
+      },
+      "border": {
+        "value": "#e5e5e2",
+        "type": "color",
+        "$description": "Волосяная граница профиля"
+      },
+      "borderStrong": {
+        "value": "#d3d3d0",
+        "type": "color",
+        "$description": "Границы инпутов и кнопок"
+      },
+      "text": {
+        "value": "#1d2125",
+        "type": "color",
+        "$description": "Основной текст (--gla-ink)"
+      },
+      "textMuted": {
+        "value": "#6b6e76",
+        "type": "color",
+        "$description": "Вторичный текст (--gla-muted)"
+      },
+      "accent": {
+        "value": "#0c66e4",
+        "type": "color",
+        "$description": "Синий акцент (--gla-blue, второе исключение из базовой палитры — как ocean)"
+      },
+      "accentStrong": {
+        "value": "#0055cc",
+        "type": "color"
+      },
+      "accentSoft": {
+        "value": "#e9f2ff",
+        "type": "color",
+        "$description": "Мягкая акцентная подложка"
+      },
+      "warn": {
+        "value": "#d97706",
+        "type": "color",
+        "$description": "Унаследован от светлой темы"
+      },
+      "warnSoft": {
+        "value": "#fef3c7",
+        "type": "color"
+      },
+      "danger": {
+        "value": "#dc2626",
+        "type": "color",
+        "$description": "Унаследован от светлой темы"
+      },
+      "dangerStrong": {
+        "value": "#b91c1c",
+        "type": "color"
+      },
+      "dangerSoft": {
+        "value": "#fee2e2",
+        "type": "color"
+      },
+      "titlebar": {
+        "value": "#ffffff",
+        "type": "color",
+        "$description": "--titlebar-bg профиля"
+      },
+      "overlay": {
+        "value": "rgba(9,30,66,0.45)",
+        "type": "color",
+        "$description": "Тёмно-синее затемнение под модалками"
+      },
+      "toastInfo": {
+        "value": "#334155",
+        "type": "color",
+        "$description": "Унаследован от светлой темы"
+      },
+      "status": {
+        "todo": {
+          "value": "#64748b",
+          "type": "color",
+          "$description": "--col-slate светлой темы"
+        },
+        "inProgress": {
+          "value": "#d97706",
+          "type": "color",
+          "$description": "--col-amber = warn светлой темы"
+        },
+        "done": {
+          "value": "#0c66e4",
+          "type": "color",
+          "$description": "--col-emerald = var(--accent) = синий акцент профиля"
+        }
+      }
+    },
+    "shadow": {
+      "card": {
+        "value": [
+          {
+            "color": "rgba(9,30,66,0.08)",
+            "type": "dropShadow",
+            "x": 0,
+            "y": 1,
+            "blur": 2,
+            "spread": 0
+          }
+        ],
+        "type": "boxShadow",
+        "$description": "Переопределён профилем (--shadow: 0 1px 2px)"
+      },
+      "modal": {
+        "value": [
+          {
+            "color": "rgba(9,30,66,0.16)",
+            "type": "dropShadow",
+            "x": 0,
+            "y": 8,
+            "blur": 24,
+            "spread": 0
+          }
+        ],
+        "type": "boxShadow",
+        "$description": "Переопределён профилем (--shadow-lg: 0 8px 24px)"
+      }
+    }
+  },
+  "sandstone": {
+    "$description": "Цветовой профиль «Песчаник» (data-profile=sandstone, закрепляет светлый режим; v1.21.0 — светлый тёплый Linear/Height-подобный интерфейс по второму скриншоту-референсу). Кремово-серый фон #f2f1ef, почти белые столбцы #fafaf9, белый карточки с волосяными границами #e6e4e1 и почти чёрный монохромный акцент #1c1917 (акцент = чернила, как у «Графита»); warn/danger/тени унаследованы от светлой темы",
+    "$themes": [
+      {
+        "label": "Sandstone",
+        "selectedTokenSets": {
+          "sandstone": "source",
+          "core": "source"
+        }
+      }
+    ],
+    "color": {
+      "$description": "Палитра профиля sandstone (светлый тёплый монохром)",
+      "bg": {
+        "value": "#f2f1ef",
+        "type": "color",
+        "$description": "Фон окна (--snd-bg)"
+      },
+      "bgDeep": {
+        "value": "#e9e8e5",
+        "type": "color",
+        "$description": "Чуть темнее фона"
+      },
+      "panel": {
+        "value": "#ffffff",
+        "type": "color",
+        "$description": "Карточки, модалки"
+      },
+      "panelAlt": {
+        "value": "#fafaf9",
+        "type": "color",
+        "$description": "Почти белые столбцы (--snd-column), фон колонок"
+      },
+      "border": {
+        "value": "#e6e4e1",
+        "type": "color",
+        "$description": "Волосяная тёплая граница"
+      },
+      "borderStrong": {
+        "value": "#d0cecb",
+        "type": "color",
+        "$description": "Границы инпутов и кнопок"
+      },
+      "text": {
+        "value": "#1c1917",
+        "type": "color",
+        "$description": "Основной текст (--snd-ink)"
+      },
+      "textMuted": {
+        "value": "#78716c",
+        "type": "color",
+        "$description": "Вторичный текст (--snd-muted)"
+      },
+      "accent": {
+        "value": "#1c1917",
+        "type": "color",
+        "$description": "Монохром: акцент = цвет чернил (--snd-ink)"
+      },
+      "accentStrong": {
+        "value": "#292524",
+        "type": "color"
+      },
+      "accentSoft": {
+        "value": "#e7e5e4",
+        "type": "color",
+        "$description": "Мягкая акцентная подложка"
+      },
+      "warn": {
+        "value": "#d97706",
+        "type": "color",
+        "$description": "Унаследован от светлой темы"
+      },
+      "warnSoft": {
+        "value": "#fef3c7",
+        "type": "color"
+      },
+      "danger": {
+        "value": "#dc2626",
+        "type": "color",
+        "$description": "Унаследован от светлой темы"
+      },
+      "dangerStrong": {
+        "value": "#b91c1c",
+        "type": "color"
+      },
+      "dangerSoft": {
+        "value": "#fee2e2",
+        "type": "color"
+      },
+      "titlebar": {
+        "value": "#fbfaf9",
+        "type": "color",
+        "$description": "--titlebar-bg профиля"
+      },
+      "overlay": {
+        "value": "rgba(28,25,23,0.45)",
+        "type": "color",
+        "$description": "Тёплое чернильное затемнение"
+      },
+      "toastInfo": {
+        "value": "#334155",
+        "type": "color",
+        "$description": "Унаследован от светлой темы"
+      },
+      "status": {
+        "todo": {
+          "value": "#64748b",
+          "type": "color",
+          "$description": "--col-slate светлой темы"
+        },
+        "inProgress": {
+          "value": "#d97706",
+          "type": "color",
+          "$description": "--col-amber = warn светлой темы"
+        },
+        "done": {
+          "value": "#1c1917",
+          "type": "color",
+          "$description": "--col-emerald = var(--accent) = чернильный акцент профиля"
+        }
+      }
+    },
+    "shadow": {
+      "card": {
+        "value": [
+          {
+            "color": "rgba(15,23,42,0.08)",
+            "type": "dropShadow",
+            "x": 0,
+            "y": 1,
+            "blur": 3,
+            "spread": 0
+          }
+        ],
+        "type": "boxShadow",
+        "$description": "Унаследован от светлой темы"
+      },
+      "modal": {
+        "value": [
+          {
+            "color": "rgba(15,23,42,0.14)",
             "type": "dropShadow",
             "x": 0,
             "y": 10,

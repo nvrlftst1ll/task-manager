@@ -1,11 +1,21 @@
 /* ============================================================
  * Task Manager — Design Generator (плагин для Figma)
  * ============================================================
- * Рисует дизайн менеджера задач из проекта task-manager (v1.6.0):
+ * Рисует дизайн менеджера задач из проекта task-manager (v1.22.0):
  * канбан-доску в базовых темах и трёх цветовых профилях
- * (графит/лес/океан), модальные окна (в т.ч. Color Picker),
- * настройки (язык + цветовой профиль), онбординг, полноэкранный
- * режим и UI-кит. Палитры и размеры — 1:1 из src/styles/global.css.
+ * (графит/лес/океан) с сайдбаром приложения (v1.22.0: архив с
+ * бейджем, профиль и настройки слева от доски), модальные окна
+ * (в т.ч. Color Picker и пикер даты-времени), переработанные
+ * настройки v1.20/v1.21 (80vw-модал с сайдбаром-вкладками — с
+ * v1.22.0 вкладок шесть, живой предпросмотр компонентов, 6 профилей
+ * с кнопкой «копия», сетка своих тем, язык + шрифт), редактор своей
+ * темы (цвета/эффекты столбцов/градиенты; v1.22.0: + 10 слотов
+ * тонкой настройки «Авто»/явные), онбординг, полноэкранный режим и
+ * UI-кит. Тег-чипы v1.22.0 — без решётки, радиус 6px, подложка —
+ * полупрозрачный тинт цвета точки; info-тосты следуют теме.
+ * Столбцы доски — с цветной полоской сверху (v1.18.1,
+ * .board-col::before). Палитры и размеры — 1:1 из
+ * src/styles/global.css.
  *
  * КАК ЗАПУСТИТЬ (один раз, ~2 минуты):
  *   1. Откройте Figma Desktop (или figma.com в браузере).
@@ -16,7 +26,7 @@
  *      (важно: именно папку с этим файлом и manifest.json).
  *   4. Правый клик по холсту → Plugins → Development →
  *      «Task Manager — Design Generator».
- *   5. Готово: появится страница «Task Manager — UI Kit» с 12 экранами.
+ *   5. Готово: появится страница «Task Manager — UI Kit» с 13 экранами.
  *
  * Плагин работает только с открытым файлом (API Figma не позволяет
  * создавать файлы извне). Ничего не отправляет в сеть.
@@ -62,9 +72,10 @@ const DARK = {
 };
 
 // ------------------------------------------------------------
-// Цветовые профили v1.6.0 — 1:1 из блоков [data-profile]
-// в src/styles/global.css. Палитры-примитивы Color Hunt;
-// производные через color-mix пересчитаны в конкретные hex
+// Цветовые профили (graphite/forest/ocean; ледник и песчаник для
+// экранов настроек берутся из PROFILE_SWATCHES) — 1:1 из блоков
+// [data-profile] в src/styles/global.css. Палитры-примитивы Color
+// Hunt; производные через color-mix пересчитаны в конкретные hex
 // (смешивание с фоном профиля). Семантика warn/danger/теней
 // наследуется от базовой темы профиля (graphite → light,
 // forest/ocean → dark) — как в приложении.
@@ -178,17 +189,38 @@ FOREST.tags = TAGS_DARK; FOREST.col = COL_FOREST;
 OCEAN.tags = TAGS_DARK; OCEAN.col = COL_OCEAN;
 
 // Свотчи карточек профилей в настройках (PROFILE_SWATCHES
-// из src/components/SettingsModal.tsx) и подписи
+// из src/lib/palettes.ts; «Стандарт» — живые цвета базовой темы)
+// и подписи. v1.21.0: профилей шесть — добавлены «Ледник» и
+// «Песчаник» (светлые, по референсам Jira и Linear)
 const PROFILE_SWATCHES = {
-  graphite: ['#f7f7f7', '#eeeeee', '#393e46', '#929aab'],
-  forest:   ['#181c14', '#3c3d37', '#697565', '#ecdfcc'],
-  ocean:    ['#27374d', '#526d82', '#9db2bf', '#dde6ed'],
+  graphite:  ['#f7f7f7', '#eeeeee', '#393e46', '#929aab'],
+  forest:    ['#181c14', '#3c3d37', '#697565', '#ecdfcc'],
+  ocean:     ['#27374d', '#526d82', '#9db2bf', '#dde6ed'],
+  glacier:   ['#f2f2f0', '#ffffff', '#0c66e4', '#6b6e76'],
+  sandstone: ['#f2f1ef', '#fafaf9', '#1c1917', '#78716c'],
 };
 
 // Демо-цвета тегов доски (детерминированный дефолт pickDefaultTagColor
 // из src/lib/tags.ts приблизительно: хэш имени → индекс TAG_COLORS)
 const TAG_DEMO = {
   'работа': 'amber', 'техдолг': 'slate', 'дизайн': 'purple', 'ui': 'rose', 'ci': 'teal',
+};
+
+// Демо-«свои» темы (CustomThemeColors из types): как если бы
+// пользователь собрал пару тем в редакторе и держит их в сетке
+// настроек. Поверхности: фон / столбцы / карточки / шрифт /
+// модалки / списки — 1:1 по структуре CustomThemeColors
+const CUSTOM_THEMES_DEMO = {
+  night: {
+    name: 'Ночная',
+    appBg: '#1e1b2e', columns: '#2a2640', cards: '#322d4d',
+    font: '#e8e4f8', modals: '#322d4d', lists: '#3a3560',
+  },
+  mint: {
+    name: 'Мятная',
+    appBg: '#e8f5ee', columns: '#d7ece0', cards: '#ffffff',
+    font: '#1f3d33', modals: '#ffffff', lists: '#eef8f2',
+  },
 };
 
 // Цвета статусов (board-col__dot--*): базовый — грифельный
@@ -204,6 +236,8 @@ const COL_W = 454;           // ширина колонки
 const COL_H = 700;           // высота колонки
 const CARD_W = 430;          // ширина карточки внутри списка
 const MODAL_W = 560;
+const SIDEBAR_W = 232;       // сайдбар приложения (v1.22.0, .app-sidebar)
+const SIDEBAR_GAP = 8;       // отступ рабочей области от сайдбара (v1.22.0)
 
 // ------------------------------------------------------------
 // Шрифты: Inter (есть в Figma), запасной вариант — Roboto
@@ -239,8 +273,25 @@ function hex(c) {
   const n = parseInt(s, 16);
   return { r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255 };
 }
-function solid(color) {
-  return [{ type: 'SOLID', color }];
+function solid(color, alpha) {
+  // alpha (0..1) — необязательная прозрачность заливки (Paint.opacity,
+  // как rgba в CSS); без alpha — прежнее поведение
+  const paint = { type: 'SOLID', color };
+  if (alpha !== undefined) paint.opacity = alpha;
+  return [paint];
+}
+
+/**
+ * Смешение двух hex-цветов (t — доля первого), как CSS color-mix.
+ * Возвращает hex-строку — для txt()/solid(), как остальные цвета кита
+ * (v1.22.0: текст тег-чипа = 70% оттенка точки + 30% цвета шрифта).
+ */
+function mixHex(a, b, t) {
+  const A = hex(a);
+  const B = hex(b);
+  const channel = (x, y) => Math.round((x * t + y * (1 - t)) * 255);
+  const to2 = (n) => n.toString(16).padStart(2, '0');
+  return '#' + to2(channel(A.r, B.r)) + to2(channel(A.g, B.g)) + to2(channel(A.b, B.b));
 }
 function safe(fn) {
   try { fn(); } catch (e) { /* свойство может отсутствовать в старых клиентах */ }
@@ -258,9 +309,9 @@ function setH(f, h) {
   safe(() => f.resize(f.width, h));
   safe(() => { if (Math.abs(f.height - h) > 0.5) f.height = h; });
 }
-function setStroke(f, color, weight, dash) {
+function setStroke(f, color, weight, dash, alpha) {
   safe(() => {
-    f.strokes = solid(color);
+    f.strokes = solid(color, alpha);
     f.strokeWeight = weight;
     if (dash) f.dashPattern = dash;
   });
@@ -454,24 +505,30 @@ function chip(label, C, bg, fg, opts) {
 }
 
 /**
- * Цветной чип тега (TagChip.tsx): точка + тонированная подложка +
- * цветной текст. key — имя цвета из палитры C.tags; если палитры/ключа
- * нет, откат на акцентные токены (прежний вид чипов).
+ * Цветной чип тега (TagChip.tsx, v1.22.0): точка 7px + подложка —
+ * полупрозрачный тинт цвета точки (16%), рамка — 30% того же
+ * оттенка, текст — смесь точки (70%) и цвета шрифта темы; радиус
+ * 6px (была пилюля 999px), текст без «#». key — имя цвета из палитры
+ * C.tags; если палитры/ключа нет, откат на акцентные токены.
  */
 function tagChip(tag, C, key, opts) {
   const o = opts || {};
   const pal = C.tags && C.tags[key || TAG_DEMO[tag]];
   if (!pal) {
-    return chip('#' + tag, C, C.accentSoft, C.accentStrong, {
+    return chip(tag, C, C.accentSoft, C.accentStrong, {
       size: o.size || 11, pad: o.pad || [1, 8, 1, 8], upper: false,
     });
   }
-  const f = box('TagChip / #' + tag, {
-    layout: 'HORIZONTAL', gap: 5, pad: o.pad || [2, 9, 2, 9], radius: 999,
-    fill: pal.bg, center2: true,
+  const f = box('TagChip / ' + tag, {
+    layout: 'HORIZONTAL', gap: 5, pad: o.pad || [2, 9, 2, 9], radius: 6,
+    fill: null, center2: true,
   });
-  put(f, ellipse(6, 6, pal.dot, { name: 'dot' }));
-  put(f, txt('#' + tag, { size: o.size || 11, weight: 600, color: pal.fg }));
+  // v1.22.0 (.tag-chip): подложка — solid с alpha 16% от цвета точки,
+  // рамка — 30% того же оттенка (color-mix в global.css)
+  safe(() => { f.fills = solid(pal.dot, 0.16); });
+  setStroke(f, pal.dot, 1, undefined, 0.3);
+  put(f, ellipse(7, 7, pal.dot, { name: 'dot' }));
+  put(f, txt(tag, { size: o.size || 11, weight: 600, color: mixHex(pal.dot, C.text, 0.7) }));
   return f;
 }
 
@@ -533,6 +590,141 @@ function selectBox(w, label, C) {
   return f;
 }
 
+/**
+ * Триггер пикера даты-времени (DateTimePicker.tsx): поле «Дедлайн»
+ * теперь селект-стиль — иконка календаря + значение + шеврон вниз
+ * (замена нативному <input type="datetime-local">, чей системный
+ * попап не перекрашивается под темы).
+ */
+function dtpTrigger(w, h, value, C, opts) {
+  const o = opts || {};
+  const f = box('DTP trigger' + (o.name ? ' / ' + o.name : ''), {
+    w, h, fill: C.panel, radius: 8, stroke: o.open ? C.accent : C.borderStrong, clip: true,
+  });
+  place(f, calendarIcon(C, { size: 14 }), 12, Math.round((h - 15) / 2));
+  place(f, txt(value, {
+    size: 13, weight: 500, color: o.muted ? C.textMuted : C.text, name: 'value',
+  }), 34, Math.max(2, Math.round((h - 17) / 2)));
+  place(f, chevronDown(C, 12), w - 24, Math.round(h / 2) - 5);
+  return f;
+}
+
+/**
+ * Триггер селекта (Select.tsx): значение + шеврон вниз (без ведущей
+ * иконки — например, выбор шрифта в настройках).
+ */
+function selectTrigger(label, w, h, C) {
+  const f = box('Select trigger / ' + label, {
+    w, h, fill: C.panel, radius: 8, stroke: C.borderStrong, clip: true,
+  });
+  place(f, txt(label, { size: 13, weight: 500, color: C.text, name: 'value' }), 12, Math.max(2, Math.round((h - 17) / 2)));
+  place(f, chevronDown(C, 12), w - 24, Math.round(h / 2) - 5);
+  return f;
+}
+
+/**
+ * Открытая панель пикера даты-времени (DateTimePicker.tsx):
+ * слева календарь (шапка месяца, дни недели, сетка 6×7 с выбранным
+ * днём и «сегодня», футер «Очистить / Сегодня»), справа за
+ * вертикальным разделителем — колонки часов и минут. Карточка как у
+ * селектов: panel + border-strong + radius-lg + крупная тень.
+ */
+function dateTimePanel(C) {
+  const W = 372;
+  const H = 262;
+  const CAL_W = 222;
+  const DAY_W = 30;
+  const panel = box('DateTimePicker / панель', {
+    w: W, h: H, fill: C.panel, radius: 12, stroke: C.borderStrong, shadowLg: C.shadowLg, clip: true,
+  });
+
+  // --- зона календаря (слева) ---
+  const cal = box('calendar', { w: CAL_W, h: H - 24, fill: null, clip: true });
+  place(panel, cal, 12, 12);
+
+  // шапка месяца: ‹ Декабрь 2026 ›
+  const nav = (name, dir) => {
+    const b = box('nav / ' + name, { w: 24, h: 24, fill: null, radius: 6, clip: true });
+    // «<» = «/» сверху + «\» снизу; «>» — зеркально
+    place(b, rect(5, 1.5, C.textMuted, { rotation: dir === 'prev' ? -45 : 45, name: 'seg 1' }), dir === 'prev' ? 9 : 10, 6);
+    place(b, rect(5, 1.5, C.textMuted, { rotation: dir === 'prev' ? 45 : -45, name: 'seg 2' }), dir === 'prev' ? 9 : 10, 12);
+    return b;
+  };
+  place(cal, nav('prev', 'prev'), 0, 0);
+  place(cal, nav('next', 'next'), CAL_W - 24, 0);
+  place(cal, txt('Декабрь 2026', { size: 13, weight: 600, name: 'month' }), CAL_W / 2 - 44, 4);
+
+  // дни недели (с понедельника)
+  const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+  weekdays.forEach((label, i) => {
+    place(cal, txt(label, {
+      size: 11, weight: 600, color: C.textMuted, center: true, name: 'weekday ' + label,
+    }), i * (DAY_W + 2), 30);
+    safe(() => { cal.children[cal.children.length - 1].resize(DAY_W, 14); });
+  });
+
+  // сетка дней: декабрь 2026 (1-е — вторник), выбрано 12-е,
+  // «сегодня» — 8-е (акцентный текст + точка под числом). Дни
+  // соседних месяцев (первый столбец сверху и хвосты снизу) — muted
+  const weeks = [
+    ['30', '1', '2', '3', '4', '5', '6'],
+    ['7', '8', '9', '10', '11', '12', '13'],
+    ['14', '15', '16', '17', '18', '19', '20'],
+    ['21', '22', '23', '24', '25', '26', '27'],
+    ['28', '29', '30', '31', '1', '2', '3'],
+    ['4', '5', '6', '7', '8', '9', '10'],
+  ];
+  const isOutside = (w, d) => (w === 0 && d === 0) || (w === 4 && d >= 4) || w === 5;
+  weeks.forEach((week, w) => {
+    week.forEach((day, d) => {
+      const selected = w === 1 && d === 5;      // 12 декабря
+      const today = w === 1 && d === 1;          // 8 декабря
+      const cell = box('day / ' + day, {
+        w: DAY_W, h: 26, radius: 6,
+        fill: selected ? C.accent : null, clip: true,
+      });
+      place(cell, txt(day, {
+        size: 12.5, weight: selected ? 600 : (today ? 700 : 500),
+        color: selected ? C.onAccent : (today ? C.accentStrong : (isOutside(w, d) ? C.textMuted : C.text)),
+        name: 'day label',
+      }), (DAY_W - day.length * 7.2) / 2, 5.5);
+      if (today) place(cell, ellipse(3, 3, C.accentStrong, { name: 'today dot' }), DAY_W / 2 - 1.5, 21);
+      place(cal, cell, d * (DAY_W + 2), 48 + w * 28);
+    });
+  });
+
+  // футер календаря: «Очистить» / «Сегодня» над тонкой линией
+  place(cal, rect(CAL_W, 1, C.border, { name: 'foot divider' }), 0, 224);
+  place(cal, txt('Очистить', { size: 12, weight: 600, color: C.textMuted }), 2, 232);
+  place(cal, txt('Сегодня', { size: 12, weight: 600, color: C.accentStrong }), CAL_W - 48, 232);
+
+  // --- зона времени (справа, за вертикальным разделителем) ---
+  const timeX = 12 + CAL_W + 14;
+  place(panel, rect(1, H - 24, C.border, { name: 'time divider' }), timeX - 7, 12);
+  const timeCol = (label, items, selIdx, x) => {
+    place(panel, txt(label, {
+      size: 11, weight: 600, color: C.textMuted, center: true, name: 'label / ' + label,
+    }), x, 14);
+    safe(() => { panel.children[panel.children.length - 1].resize(40, 14); });
+    items.forEach((item, i) => {
+      const selected = i === selIdx;
+      const cell = box('time / ' + item, {
+        w: 40, h: 26, radius: 6,
+        fill: selected ? C.accent : null, clip: true,
+      });
+      place(cell, txt(item, {
+        size: 12.5, weight: selected ? 600 : 500,
+        color: selected ? C.onAccent : C.text,
+        name: 'time label',
+      }), (40 - item.length * 7.2) / 2, 5.5);
+      place(panel, cell, x, 34 + i * 28);
+    });
+  };
+  timeCol('Час', ['11', '12', '13', '14', '15', '16', '17'], 3, timeX);
+  timeCol('Мин', ['57', '58', '59', '00', '01', '02', '03'], 3, timeX + 48);
+  return panel;
+}
+
 /** Переключатель. */
 function switchToggle(C, on) {
   const f = box('Switch / ' + (on ? 'on' : 'off'), {
@@ -563,6 +755,229 @@ function checkIcon(color) {
   const g = box('icon / check', { w: 14, h: 12, fill: null });
   place(g, rect(8, 2, color, { rotation: 45 }), 0, 5.5);
   place(g, rect(5, 2, color, { rotation: -45 }), 5.5, 4);
+  return g;
+}
+
+/** Иконка календаря (ведущая иконка триггера «Дедлайн»). */
+function calendarIcon(C, opts) {
+  const o = opts || {};
+  const s = o.size || 14;
+  const g = box('icon / calendar', { w: s + 1, h: s + 1, fill: null });
+  // корпус с волосяной рамкой + линия под шапкой + две «ушка» сверху
+  place(g, rect(s, s - 2, null, { stroke: C.textMuted, strokeWeight: 1.2, radius: 2.5, name: 'body' }), 0.5, 3);
+  place(g, rect(s, 1.2, C.textMuted, { name: 'header line' }), 0.5, 6);
+  place(g, rect(1.2, 4, C.textMuted, { name: 'post 1' }), 3, 0);
+  place(g, rect(1.2, 4, C.textMuted, { name: 'post 2' }), s - 4.2, 0);
+  return g;
+}
+
+/** Шеврон вниз (раскрывающийся триггер); size — полная ширина «V». */
+function chevronDown(C, size) {
+  const s = size || 12;
+  const seg = Math.round(s * 0.58);
+  const g = box('icon / chevron-down', { w: s, h: Math.round(s / 2) + 2, fill: null });
+  place(g, rect(seg, 1.6, C.textMuted, { rotation: 45, name: 'half 1' }), 0, Math.round(s / 4));
+  place(g, rect(seg, 1.6, C.textMuted, { rotation: -45, name: 'half 2' }), s - seg, Math.round(s / 4));
+  return g;
+}
+
+/** Меню столбца «⋮» (board-col__menu-btn, 24×24). */
+function dotsMenuIcon(C) {
+  const g = box('icon / more-vertical', { w: 24, h: 24, fill: null });
+  place(g, ellipse(3, 3, C.textMuted, { name: 'dot 1' }), 10.5, 6.5);
+  place(g, ellipse(3, 3, C.textMuted, { name: 'dot 2' }), 10.5, 10.5);
+  place(g, ellipse(3, 3, C.textMuted, { name: 'dot 3' }), 10.5, 14.5);
+  return g;
+}
+
+/** Грип перетаскивания столбца (board-col__handle, 6 точек). */
+function gripIcon(C) {
+  const g = box('icon / grip', { w: 10, h: 14, fill: null });
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 2; c++) {
+      place(g, ellipse(2, 2, C.textMuted, { name: 'dot ' + r + c }), c * 6, r * 5 + 1);
+    }
+  }
+  return g;
+}
+
+/** Шеврон влево — сворачивание сайдбара (v1.22.0, IconChevronLeft). */
+function chevronLeftIcon(C, s) {
+  const d = s || 16;
+  const g = box('icon / chevron-left', { w: d, h: d, fill: null, clip: true });
+  // верхняя ветвь «⁄» и нижняя «\», сходятся у левого края
+  place(g, rect(Math.round(d * 0.31), 1.6, C.textMuted, { rotation: -45, name: 'half 1' }), d * 0.3, d * 0.24);
+  place(g, rect(Math.round(d * 0.31), 1.6, C.textMuted, { rotation: 45, name: 'half 2' }), d * 0.3, d * 0.5);
+  return g;
+}
+
+/** Коробка архива — пункт «Архив» сайдбара (v1.22.0, IconArchive). */
+function archiveIcon(C, s) {
+  const d = s || 16;
+  const g = box('icon / archive', { w: d, h: d, fill: null, clip: true });
+  // крышка: плоский прямоугольник со скруглением
+  place(g, rect(d * 0.83, d * 0.21, null, {
+    stroke: C.textMuted, strokeWeight: 1.4, radius: d * 0.06, name: 'lid',
+  }), d * 0.08, d * 0.12);
+  // корпус: скруглённый прямоугольник ниже крышки
+  place(g, rect(d * 0.67, d * 0.46, null, {
+    stroke: C.textMuted, strokeWeight: 1.4, radius: d * 0.1, name: 'body',
+  }), d * 0.17, d * 0.34);
+  // ручка: короткий штрих по центру корпуса
+  place(g, rect(d * 0.17, 1.5, C.textMuted, { radius: 0.75, name: 'handle' }), d * 0.42, d * 0.5);
+  return g;
+}
+
+/** Шестерёнка — настройки в сайдбаре (v1.22.0, IconSettings). */
+function gearIcon(C, s) {
+  const d = s || 16;
+  const g = box('icon / gear', { w: d, h: d, fill: null, clip: true });
+  // зубцы по кругу (как лучи солнца) + кольцо + ступица
+  for (let i = 0; i < 8; i++) {
+    const rad = (i * 45 * Math.PI) / 180;
+    place(g, rect(d * 0.24, 1.6, C.text, { rotation: i * 45, name: 'tooth ' + i }),
+      d / 2 + Math.sin(rad) * d * 0.44 - 2, d / 2 - Math.cos(rad) * d * 0.44 - 0.8);
+  }
+  place(g, ellipse(d - 7, d - 7, null, { stroke: C.text, strokeWeight: 1.6, name: 'ring' }), 3.5, 3.5);
+  place(g, ellipse(2.5, 2.5, C.text, { name: 'hub' }), d / 2 - 1.25, d / 2 - 1.25);
+  return g;
+}
+
+/** Солнце (карточка «Светлая»). */
+function sunIcon(C, s) {
+  const d = s || 16;
+  const g = box('icon / sun', { w: d, h: d, fill: null });
+  const core = Math.round(d * 0.5);
+  place(g, ellipse(core, core, null, { stroke: C.accent, strokeWeight: 1.6, name: 'core' }), (d - core) / 2, (d - core) / 2);
+  // восемь лучей по кругу
+  for (let i = 0; i < 8; i++) {
+    const ray = rect(d * 0.28, 1.5, C.accent, { rotation: i * 45, name: 'ray ' + i });
+    const rad = (i * 45 * Math.PI) / 180;
+    place(g, ray, d / 2 + Math.sin(rad) * d * 0.42 - 1, d / 2 - Math.cos(rad) * d * 0.42 - 0.75);
+  }
+  return g;
+}
+
+/** Луна-полумесяц (карточка «Тёмная»); bg — цвет подложки карточки). */
+function moonIcon(C, s, bg) {
+  const d = s || 16;
+  const g = box('icon / moon', { w: d, h: d, fill: null, clip: true });
+  // полумесяц: окружность + «выкусывающий» круг цвета подложки
+  place(g, ellipse(d - 3, d - 3, null, { stroke: C.accent, strokeWeight: 1.6, name: 'moon' }), 1, 1.5);
+  place(g, ellipse(d - 4, d - 4, bg === undefined ? C.panelAlt : bg, { name: 'bite' }), d * 0.42, 0.5);
+  return g;
+}
+
+/** Монитор (карточка «Системная» и заголовок предпросмотра). */
+function monitorIcon(C, s) {
+  const d = s || 16;
+  const g = box('icon / monitor', { w: d, h: d, fill: null });
+  place(g, rect(d - 4, d - 8, null, { stroke: C.accent, strokeWeight: 1.6, radius: 2, name: 'screen' }), 2, 1);
+  place(g, rect(1.6, d - 8, null, { stroke: C.accent, strokeWeight: 1.6, name: 'stand' }), d / 2 - 0.8, d - 7);
+  place(g, rect(6, 1.6, C.accent, { name: 'base' }), d / 2 - 3, d - 1.6);
+  return g;
+}
+
+/** Палитра (вкладка «Внешний вид»): круг с точками красок. */
+function paletteIcon(C, s) {
+  const d = s || 15;
+  const g = box('icon / palette', { w: d, h: d, fill: null });
+  place(g, ellipse(d - 2, d - 2, null, { stroke: C.textMuted, strokeWeight: 1.5, name: 'ring' }), 1, 1);
+  const r = d * 0.14;
+  place(g, ellipse(r, r, C.textMuted, { name: 'd1' }), d * 0.26, d * 0.3);
+  place(g, ellipse(r, r, C.textMuted, { name: 'd2' }), d * 0.56, d * 0.22);
+  place(g, ellipse(r, r, C.textMuted, { name: 'd3' }), d * 0.24, d * 0.6);
+  return g;
+}
+
+/** Колокольчик (вкладка «Уведомления»). */
+function bellIcon(C, s) {
+  const d = s || 15;
+  const g = box('icon / bell', { w: d, h: d + 2, fill: null });
+  place(g, rect(d - 6, d - 6, null, { stroke: C.textMuted, strokeWeight: 1.5, radius: 4, name: 'dome' }), 3, 2);
+  place(g, rect(1.6, 4, C.textMuted, { rotation: 35, name: 'side l' }), 1, 4);
+  place(g, rect(1.6, 4, C.textMuted, { rotation: -35, name: 'side r' }), d - 3.2, 4);
+  place(g, rect(3, 1.6, C.textMuted, { name: 'top bar' }), d / 2 - 1.5, 1);
+  place(g, ellipse(3, 3, C.textMuted, { name: 'clapper' }), d / 2 - 1.5, d);
+  return g;
+}
+
+/** Замок (вкладка «Профиль»). */
+function lockIcon(C, s) {
+  const d = s || 15;
+  const g = box('icon / lock', { w: d, h: d, fill: null });
+  place(g, rect(d - 8, 6, null, { stroke: C.textMuted, strokeWeight: 1.5, name: 'shackle' }), 4, 1);
+  place(g, rect(d - 2, d - 8, null, { stroke: C.textMuted, strokeWeight: 1.5, radius: 2.5, name: 'body' }), 1, 6);
+  place(g, ellipse(2, 2, C.textMuted, { name: 'keyhole' }), d / 2 - 1, 9.5);
+  return g;
+}
+
+/** База данных (вкладка «Резервное копирование»): цилиндр. */
+function databaseIcon(C, s) {
+  const d = s || 15;
+  const g = box('icon / database', { w: d, h: d, fill: null });
+  place(g, ellipse(d - 4, 5, null, { stroke: C.textMuted, strokeWeight: 1.4, name: 'top' }), 2, 0.5);
+  place(g, rect(d - 4, d - 9, null, { stroke: C.textMuted, strokeWeight: 1.4, name: 'wall' }), 2, 3);
+  place(g, ellipse(d - 4, 5, null, { stroke: C.textMuted, strokeWeight: 1.4, name: 'bottom' }), 2, d - 6);
+  place(g, rect(d - 4, 1.4, null, { stroke: C.textMuted, strokeWeight: 1.4, name: 'mid line' }), 2, d * 0.52);
+  return g;
+}
+
+/** Инфо (вкладка «О приложении»). */
+function infoIcon(C, s) {
+  const d = s || 15;
+  const g = box('icon / info', { w: d, h: d, fill: null });
+  place(g, ellipse(d - 2, d - 2, null, { stroke: C.textMuted, strokeWeight: 1.5, name: 'ring' }), 1, 1);
+  place(g, ellipse(1.8, 1.8, C.textMuted, { name: 'dot' }), d / 2 - 0.9, 3.4);
+  place(g, rect(1.8, 4.5, C.textMuted, { radius: 1, name: 'stem' }), d / 2 - 0.9, 6.5);
+  return g;
+}
+
+/** Клавиатура (секция «Язык и шрифт»). */
+function keyboardIcon(C, s) {
+  const d = s || 15;
+  const g = box('icon / keyboard', { w: d + 2, h: d, fill: null });
+  place(g, rect(d, d - 4, null, { stroke: C.textMuted, strokeWeight: 1.4, radius: 2.5, name: 'body' }), 1, 2);
+  for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 4; j++) {
+      place(g, ellipse(1.5, 1.5, C.textMuted, { name: 'key ' + i + j }), 4 + j * 2.8, 5 + i * 2.6);
+    }
+  }
+  return g;
+}
+
+/** Копирование (кнопка «копия» на карточке профиля, IconCopy). */
+function copyIcon(C, s) {
+  const d = s || 13;
+  const g = box('icon / copy', { w: d + 2, h: d + 2, fill: null });
+  place(g, rect(d - 1, d - 1, null, { stroke: C.textMuted, strokeWeight: 1.4, radius: 2, name: 'back' }), 3, 3);
+  place(g, rect(d - 1, d - 1, null, { stroke: C.textMuted, strokeWeight: 1.4, radius: 2, name: 'front' }), 0.5, 0.5);
+  return g;
+}
+
+/**
+ * Стрелка-возврат — сброс слота на «Авто» (v1.22.0, IconRotateCcw):
+ * дуга-кольцо + Г-образный «уголок» у начала дуги (упрощённо).
+ */
+function rotateCcwIcon(C, s) {
+  const d = s || 14;
+  const g = box('icon / rotate-ccw', { w: d, h: d, fill: null, clip: true });
+  place(g, ellipse(d - 3, d - 3, null, { stroke: C.textMuted, strokeWeight: 1.5, name: 'arc' }), 1.5, 1.5);
+  place(g, rect(1.5, d * 0.36, C.textMuted, { name: 'bracket v' }), 0.6, 0.6);
+  place(g, rect(d * 0.36, 1.5, C.textMuted, { name: 'bracket h' }), 0.6, 0.6 + d * 0.36 - 1.5);
+  return g;
+}
+
+/**
+ * Слайдер (input.range): тонкий трек 4px + круглый бегунок акцента
+ * с рамкой панели (v1.19.0, редактор тем и предпросмотр).
+ * w — ширина, t — положение бегунка 0..1.
+ */
+function rangeSlider(C, w, t) {
+  const g = box('range', { w, h: 14, fill: null });
+  place(g, rect(w, 4, C.borderStrong, { radius: 999, name: 'track' }), 0, 5);
+  const th = ellipse(14, 14, C.accent, { stroke: C.panel, strokeWeight: 2, name: 'thumb' });
+  place(g, th, Math.max(0, Math.min(w - 14, t * (w - 14))), 0);
   return g;
 }
 
@@ -643,13 +1058,73 @@ function toolbar(C, width) {
   return f;
 }
 
-/** Карточка задачи (absolute-раскладка внутри). */
-function taskCard(C, task) {
+/**
+ * Сайдбар приложения (v1.22.0, AppSidebar.tsx): слева от рабочей
+ * области, под шапкой. Кнопка сворачивания (шеврон-влево, прижата
+ * вправо), пункт «Архив» с бейджем числа задач (переехал из тулбара
+ * поиска) и прижатый к низу блок профиля: аватар с инициалами
+ * (тинт-пара тега teal), имя и квадратная кнопка настроек.
+ */
+function appSidebar(C, height) {
+  const W = 232;                    // .app-sidebar
+  const PAD_X = 6;                  // var(--space-3)
+  const PAD_Y = 8;                  // var(--space-4)
+  const innerW = W - PAD_X * 2;     // 220
+  const f = box('AppSidebar', { w: W, h: height, fill: C.panel, clip: true });
+  place(f, rect(1, height, C.border, { name: 'border right' }), W - 1, 0);
+
+  // строка сворачивания (sidebar-toggle, 30px): иконка прижата вправо
+  const toggle = box('sidebar-toggle', { w: innerW, h: 30, fill: null, clip: true });
+  place(toggle, chevronLeftIcon(C, 16), innerW - 10 - 16, 7);
+  place(f, toggle, PAD_X, PAD_Y);
+
+  // пункт «Архив» (sidebar-item): коробка + подпись + бейдж-пилюля
+  // счётчика архивных задач (accent + accent-contrast = onAccent)
+  const item = box('sidebar-item / Архив', {
+    layout: 'HORIZONTAL', gap: 8, pad: [8, 10, 8, 10], w: innerW, h: 32,
+    radius: 8, fill: null, center2: true, clip: true,
+  });
+  put(item, archiveIcon(C, 16));
+  put(item, txt('Архив', { size: 13, weight: 600, color: C.textMuted }), { grow: true });
+  const badge = box('sidebar-item__badge', {
+    layout: 'HORIZONTAL', w: 20, h: 18, radius: 999, fill: C.accent,
+    center: true, center2: true, clip: true,
+  });
+  put(badge, txt('3', { size: 11, weight: 700, color: C.onAccent }));
+  put(item, badge);
+  place(f, item, PAD_X, PAD_Y + 34);
+
+  // низ (flex-прижат к низу): разделитель + профиль + настройки
+  const footY = height - PAD_Y - 34;
+  place(f, rect(innerW, 1, C.border, { name: 'foot divider' }), PAD_X, footY - 7);
+  const foot = box('sidebar-foot', { layout: 'HORIZONTAL', gap: 6, w: innerW, h: 34, fill: null, clip: true });
+  place(f, foot, PAD_X, footY);
+  const profile = box('sidebar-profile', {
+    layout: 'HORIZONTAL', gap: 8, fill: null, center2: true, clip: true,
+  });
+  const avatar = box('avatar', { w: 28, h: 28, radius: 999, fill: C.tags.teal.bg, clip: true });
+  place(avatar, txt('ТТ', { size: 11, weight: 700, color: C.tags.teal.fg, center: true }), 28 / 2 - 6.4, 8);
+  put(profile, avatar);
+  put(profile, txt('Тест Тестов', { size: 13, weight: 600, color: C.text }), { grow: true });
+  put(foot, profile, { grow: true });
+  const gear = box('sidebar-gear', { w: 34, h: 34, fill: C.panel, radius: 8, stroke: C.borderStrong, clip: true });
+  place(gear, gearIcon(C, 16), 9, 9);
+  put(foot, gear);
+  return f;
+}
+
+/**
+ * Карточка задачи (absolute-раскладка внутри). o.w — ширина карточки
+ * (по умолчанию CARD_W; сайдбарные доски v1.22.0 передают уже́).
+ */
+function taskCard(C, task, opts) {
+  const o = opts || {};
+  const w = o.w || CARD_W;
   const hasDesc = !!task.desc;
   const h = task.compact ? 78 : (hasDesc ? 122 : 96);
   const stripeColor = task.prio === 'high' ? C.danger : (task.prio === 'medium' ? C.warn : STATUS_TODO);
   const f = box('TaskCard / ' + task.title, {
-    w: CARD_W, h, fill: C.panel, radius: 10, stroke: C.border, shadow: C.shadow, clip: true,
+    w, h, fill: C.panel, radius: 10, stroke: C.border, shadow: C.shadow, clip: true,
   });
   place(f, rect(3, h, stripeColor, { name: 'priority stripe' }), 0, 0);
 
@@ -659,19 +1134,19 @@ function taskCard(C, task) {
     : task.prio === 'medium' ? [C.warnSoft, C.warn] : [C.chipLowBg, C.textMuted];
   place(f, chip(task.prio === 'high' ? 'Высокий' : task.prio === 'medium' ? 'Средний' : 'Низкий', C, chipColors[0], chipColors[1]), 15, 12);
   if (task.overdue) {
-    place(f, txt('Просрочено', { size: 11, weight: 700, color: C.danger, upper: true, ls: 0.4 }), CARD_W - 105, 14);
+    place(f, txt('Просрочено', { size: 11, weight: 700, color: C.danger, upper: true, ls: 0.4 }), w - 105, 14);
   } else if (task.done) {
-    place(f, txt('Готово', { size: 11, weight: 700, color: C.accent, upper: true, ls: 0.4 }), CARD_W - 72, 14);
+    place(f, txt('Готово', { size: 11, weight: 700, color: C.accent, upper: true, ls: 0.4 }), w - 72, 14);
   }
 
   place(f, txt(task.title, { size: 14, weight: 700, lh: 18 }), 15, 34);
   if (hasDesc) {
     const d = txt(task.desc, { size: 12, color: C.textMuted, lh: 17, name: 'desc' });
     place(f, d, 15, 55);
-    safe(() => { d.textAutoResize = 'HEIGHT'; setW(d, CARD_W - 30); });
+    safe(() => { d.textAutoResize = 'HEIGHT'; setW(d, w - 30); });
   }
 
-  // мета: дедлайн + теги
+  // мета: дедлайн + теги (чипы тегов v1.22.0 — без «#»)
   const metaY = h - 26;
   let mx = 15;
   if (task.deadline) {
@@ -685,50 +1160,62 @@ function taskCard(C, task) {
     const useColor = task.tagColors && C.tags && task.tagColors[tag];
     const chipNode = useColor
       ? tagChip(tag, C, task.tagColors[tag])
-      : chip('#' + tag, C, C.accentSoft, C.accentStrong, { size: 11, pad: [1, 8, 1, 8], upper: false });
+      : chip(tag, C, C.accentSoft, C.accentStrong, { size: 11, pad: [1, 8, 1, 8], upper: false });
     place(f, chipNode, mx, metaY - 2);
     mx += tag.length * 7 + (useColor ? 38 : 26);
   }
   return f;
 }
 
-/** Колонка канбана. o.colors = { dot, strip } — цвет столбца из палитры --col-*. */
+/**
+ * Колонка канбана. o.colors = { dot, strip } — цвет столбца из палитры
+ * --col-*; o.w — ширина (v1.22.0: у сайдбарных досок колонки уже́).
+ */
 function column(C, status, count, tasks, opts) {
   const o = opts || {};
+  const w = o.w || COL_W;
   const titles = { todo: 'To Do', progress: 'In Progress', done: 'Done' };
   const dotColor = o.colors
     ? o.colors.dot
     : (status === 'todo' ? (C.statusTodo || STATUS_TODO) : (status === 'progress' ? C.warn : C.accent));
 
   const col = box('Column / ' + titles[status], {
-    layout: 'VERTICAL', w: COL_W, h: COL_H,
+    layout: 'VERTICAL', w, h: COL_H,
     fill: C.panelAlt, radius: 12, stroke: C.border, clip: true,
   });
 
-  // цветная полоска-маркер сверху столбца (board-col__strip, 3px)
-  if (o.colors) {
-    put(col, box('color strip', { h: 3, fill: o.colors.strip, clip: true }), { stretch: true });
-  }
+  // цветная полоска на верхнем краю столбца — v1.18.1: в приложении
+  // это ::before-псевдоэлемент с клипом по собственному border-radius
+  // (3px внутри скругления). В макете — тонкий скруглённый
+  // прямоугольник ~5px с отступом 2px от краёв; цвет — палитра
+  // столбца (--strip-color = цвету точки в заголовке)
+  const stripColor = o.colors ? o.colors.strip : dotColor;
+  const stripWrap = box('color strip / v1.18.1', { h: 7, fill: null, clip: true });
+  put(col, stripWrap, { stretch: true });
+  place(stripWrap, rect(w - 4, 5, stripColor, { radius: 3, name: 'strip' }), 2, 1);
 
-  // шапка колонки (absolute внутри)
+  // шапка колонки (absolute внутри): грип + точка + заголовок +
+  // счётчик + меню «⋮» (v1.18.x: единое меню столбца)
   const head = box('head', { h: 42, fill: null, clip: true });
   put(col, head, { stretch: true });
-  place(head, ellipse(9, 9, dotColor, { name: 'dot' }), 14, 12);
-  place(head, txt(titles[status], { size: 13, weight: 700, upper: true, ls: 0.3 }), 30, 14);
-  place(head, chip(String(count), C, null, C.textMuted, { size: 12, pad: [1, 7, 1, 7], stroke: C.borderStrong }), COL_W - 42, 12);
-  place(head, rect(COL_W, 1, C.border, { name: 'divider' }), 0, 41);
+  place(head, gripIcon(C), 11, 14);
+  place(head, ellipse(9, 9, dotColor, { name: 'dot' }), 31, 12);
+  place(head, txt(titles[status], { size: 13, weight: 700, upper: true, ls: 0.3 }), 47, 14);
+  place(head, chip(String(count), C, null, C.textMuted, { size: 12, pad: [1, 7, 1, 7], stroke: C.borderStrong }), w - 74, 12);
+  place(head, dotsMenuIcon(C), w - 38, 9);
+  place(head, rect(w, 1, C.border, { name: 'divider' }), 0, 41);
 
   // список карточек (вертикальный auto-layout)
   const list = box('list', { layout: 'VERTICAL', gap: 10, pad: [10, 10, 10, 10], fill: null });
   put(col, list, { stretch: true, grow: true });
 
   for (const task of tasks) {
-    put(list, taskCard(C, task), { stretch: true });
+    put(list, taskCard(C, task, { w: w - 20 }), { stretch: true });
   }
   if (!tasks.length) {
     const empty = box('empty state', { h: 64, fill: null, radius: 10, stroke: C.borderStrong, dash: [6, 4], clip: true });
     place(empty, txt('Перетащите задачу сюда', { size: 13, color: C.textMuted, center: true }), 0, 25);
-    safe(() => { empty.children[0].resize(COL_W - 20, 16); });
+    safe(() => { empty.children[0].resize(w - 20, 16); });
     put(list, empty, { stretch: true });
   }
   if (o.dim) safe(() => { col.opacity = 0.55; });
@@ -736,46 +1223,78 @@ function column(C, status, count, tasks, opts) {
 }
 
 /**
- * Сборка доски (title bar + тулбар + 3 колонки).
+ * Сборка доски (title bar + [сайдбар] + тулбар + 3 колонки).
  * o.fab — плавающая кнопка; o.profileChip — чип профиля в шапке;
- * o.colColors — { todo, progress, done } → { dot, strip } из палитры столбцов.
+ * o.colColors — { todo, progress, done } → { dot, strip } из палитры столбцов;
+ * o.sidebar (v1.22.0) — сайдбар приложения слева от рабочей области:
+ * контент сдвигается на 232+8px, ширина колонок пересчитывается;
+ * o.h — высота кадра (по умолчанию SCREEN_H; выше — для экранов,
+ * чей модал перерос 900px, например редактор темы);
+ * o.deadlineToast (v1.22.0) — info-тост о дедлайне в правом нижнем
+ * углу: база следует теме (panel + text + border, не тёмный фикс).
  */
 function boardScreen(C, name, opts) {
   const o = opts || {};
-  const f = box(name, { w: SCREEN_W, h: SCREEN_H, fill: C.bg, clip: true, name });
+  const H = o.h || SCREEN_H;
+  const f = box(name, { w: SCREEN_W, h: H, fill: C.bg, clip: true, name });
   place(f, titleBar(C, SCREEN_W, { dim: o.dim, profileChip: o.profileChip }), 0, 0);
 
-  const inner = box('board page', { w: SCREEN_W - PAGE_PAD * 2, h: SCREEN_H - 40, fill: null });
-  place(f, inner, PAGE_PAD, 40);
-  place(inner, toolbar(C, SCREEN_W - PAGE_PAD * 2), 0, 0);
+  // v1.22.0: сайдбар под шапкой, слева от тулбара/доски
+  // (.app-workspace внутри body); колонки сужаются под него
+  let contentX = PAGE_PAD;
+  let contentW = SCREEN_W - PAGE_PAD * 2;
+  let colW = COL_W;
+  if (o.sidebar) {
+    place(f, appSidebar(C, H - 40), 0, 40);
+    contentX = SIDEBAR_W + SIDEBAR_GAP;
+    contentW = SCREEN_W - contentX - PAGE_PAD;
+    colW = Math.floor((contentW - COL_GAP * 2) / 3);
+  }
 
-  const board = box('Board', { w: SCREEN_W - PAGE_PAD * 2, fill: null });
+  const inner = box('board page', { w: contentW, h: H - 40, fill: null });
+  place(f, inner, contentX, 40);
+  place(inner, toolbar(C, contentW), 0, 0);
+
+  const board = box('Board', { w: contentW, fill: null });
   place(inner, board, 0, 100);
   const tasks = o.tasks || TASKS;
   const colOpts = (key) => ({
-    dim: o.dim,
+    dim: o.dim, w: colW,
     colors: o.colColors ? { dot: o.colColors[key], strip: o.colColors[key] } : null,
   });
   place(board, column(C, 'todo', tasks.todo.length, tasks.todo, colOpts('todo')), 0, 0);
-  place(board, column(C, 'progress', tasks.progress.length, tasks.progress, colOpts('progress')), COL_W + COL_GAP, 0);
-  place(board, column(C, 'done', tasks.done.length, tasks.done, colOpts('done')), (COL_W + COL_GAP) * 2, 0);
+  place(board, column(C, 'progress', tasks.progress.length, tasks.progress, colOpts('progress')), colW + COL_GAP, 0);
+  place(board, column(C, 'done', tasks.done.length, tasks.done, colOpts('done')), (colW + COL_GAP) * 2, 0);
 
   // плавающая кнопка создания задачи (правый нижний угол, 24px от края)
-  if (o.fab) place(f, fab(C), SCREEN_W - 24 - 52, SCREEN_H - 24 - 52);
+  if (o.fab) place(f, fab(C), SCREEN_W - 24 - 52, H - 24 - 52);
+
+  // v1.22.0: info-тост о дедлайне (useDeadlineToast) — следует теме
+  if (o.deadlineToast) {
+    const msg = 'Скоро дедлайн: «Сверстать окно настроек»';
+    const toast = box('toast / info / deadline', {
+      layout: 'HORIZONTAL', pad: [10, 16, 10, 16], radius: 10,
+      fill: C.panel, stroke: C.border, shadowLg: C.shadowLg, center2: true, clip: true,
+    });
+    put(toast, txt(msg, { size: 13, weight: 600, color: C.text }));
+    place(f, toast, SCREEN_W - 18 - Math.round(msg.length * 7.2) - 32, H - 18 - 38);
+  }
   return f;
 }
 
 /**
- * Экраны доски в цветовых профилях v1.6.0: та же композиция, что
- * у базовых Board Light/Dark, плюс маркеры цвета столбцов,
- * тонированные чипы тегов, чип профиля в шапке и FAB.
+ * Экраны доски в цветовых профилях (graphite/forest/ocean): та же
+ * композиция, что у базовых Board Light/Dark, плюс маркеры цвета
+ * столбцов (полоска v1.18.1 + точка), тонированные чипы тегов и FAB.
+ * v1.22.0: сайдбар приложения слева; чип профиля переехал из шапки
+ * в сайдбар (TitleBar.tsx), поэтому в titleBar он больше не передаётся.
  */
 function profileBoardScreen(C, label) {
   return boardScreen(C, 'Board / ' + label + ' — профиль', {
-    profileChip: { name: 'Иван Петров', initials: 'ИП', color: C.col.teal },
     colColors: { todo: C.col.slate, progress: C.col.amber, done: C.col.emerald },
     tasks: PROFILE_TASKS,
     fab: true,
+    sidebar: true,
   });
 }
 
@@ -868,7 +1387,9 @@ function createTaskModalScreen() {
   const f4 = box('field / Дедлайн', { layout: 'VERTICAL', gap: 5, fill: null });
   put(row, f4, { grow: true, stretch: true });
   put(f4, txt('Дедлайн', { size: 12, weight: 700, color: C.textMuted, upper: true, ls: 0.4 }), { stretch: true });
-  put(f4, inputBox(240, 38, '2026-12-12 14:00', C, { name: 'deadline' }), { stretch: true });
+  // v1.21.0: поле «Дедлайн» — кастомный пикер даты-времени:
+  // триггер в стиле селекта (иконка календаря + значение + шеврон)
+  put(f4, dtpTrigger(240, 38, '12 дек. 2026 г., 14:00', C, { name: 'deadline', open: true }), { stretch: true });
 
   // теги
   const f5 = box('field / Теги', { layout: 'VERTICAL', gap: 5, fill: null });
@@ -891,6 +1412,11 @@ function createTaskModalScreen() {
   put(modal, foot, { stretch: true });
   put(foot, button('Отмена', C, 'secondary'));
   put(foot, button('Создать задачу', C, 'primary'));
+
+  // открытая панель пикера даты-времени — рядом с формой (уровень
+  // поля «Дедлайн»): в приложении панель — портал поверх модалки,
+  // в статичном макете показана целиком справа от формы
+  place(f, dateTimePanel(C), (SCREEN_W - MODAL_W) / 2 + MODAL_W + 24, 330);
   return f;
 }
 
@@ -974,128 +1500,596 @@ function detailModalScreen() {
 }
 
 // ------------------------------------------------------------
-// Экран 9: настройки (dark)
+// Экран 9: настройки v1.20–v1.22 (dark)
+// Переработанный модал: 80vw × 80vh (в макете ~1150px; панель
+// «Внешний вид» показана целиком — в приложении она скроллится).
+// Слева — сайдбар-вкладки (Внешний вид / Уведомления / Горячие
+// клавиши / Профиль / Резервное копирование / О приложении —
+// с v1.22.0 вкладок шесть), справа — панель активной
+// вкладки: живой предпросмотр компонентов (столбец доски с полоской
+// v1.18.1 + карточка, кнопки/поле/тумблер/сегменты/слайдер/дропдаун/
+// тост), три карты режима темы (солнце/луна/монитор), шесть карточек
+// профилей с кнопкой «копия» (v1.21.0: + Ледник и Песчаник), сетка
+// своих тем с мини-макетами и кнопкой «Создать тему», пара
+// «язык + шрифт» (шрифты Roboto/Inter/JetBrains Mono/Monaspace Neon
+// bundled в приложении с v1.21.0).
 // ------------------------------------------------------------
 function settingsScreen() {
   const C = DARK;
-  const f = box('Settings / Настройки (dark)', { w: SCREEN_W, h: SCREEN_H, fill: C.bg, clip: true });
-  place(f, titleBar(C, SCREEN_W), 0, 0);
+  // задний план: доска в тёмной теме без карточек (затемнённая)
+  const f = boardScreen(C, 'Settings / Настройки (dark)', {
+    dim: true, tasks: { todo: [], progress: [], done: [] },
+  });
+  place(f, rect(SCREEN_W, SCREEN_H, C.overlay, { name: 'overlay' }), 0, 0);
 
-  const inner = box('settings page', { w: 720, h: SCREEN_H - 40, fill: null });
-  place(f, inner, (SCREEN_W - 720) / 2, 40);
+  const W = 1150;
+  const modal = box('Modal / Настройки', {
+    layout: 'VERTICAL', w: W, fill: C.panel, radius: 16,
+    stroke: C.border, shadowLg: C.shadowLg, clip: true,
+  });
 
-  // шапка: назад + заголовок
-  const head = box('head', { h: 54, fill: null, clip: true });
-  place(inner, head, 0, 16);
-  const back = box('btn / back', { w: 28, h: 28, fill: C.panel, radius: 6, stroke: C.borderStrong, clip: true });
-  const b1 = rect(8, 1.8, C.textMuted, { rotation: 45, name: 'chevron 1' });
-  const b2 = rect(8, 1.8, C.textMuted, { rotation: -45, name: 'chevron 2' });
-  place(back, b1, 8, 8);
-  place(back, b2, 11.5, 8);
-  place(head, back, 0, 0);
-  place(head, txt('Настройки', { size: 18, weight: 700 }), 42, 3);
+  // шапка модала
+  const head = box('head', { h: 50, fill: null, clip: true });
+  put(modal, head, { stretch: true });
+  place(head, txt('Настройки', { size: 16, weight: 700 }), 18, 16);
+  const closeBtn = box('close', { w: 30, h: 30, fill: null, radius: 8 });
+  place(closeBtn, closeIcon(C), 9, 9);
+  place(head, closeBtn, W - 44, 10);
+  place(head, rect(W, 1, C.border, { name: 'divider' }), 0, 49);
 
-  let y = 86;
-  const section = (title, build) => {
-    const s = box('section / ' + title, {
-      layout: 'VERTICAL', gap: 12, pad: [18, 18, 18, 18], fill: C.panel,
-      radius: 12, stroke: C.border, shadow: C.shadow, clip: true,
+  // тело: сайдбар-вкладки + панель активной вкладки
+  const layout = box('settings-layout', { layout: 'HORIZONTAL', fill: null });
+  put(modal, layout, { stretch: true });
+
+  // --- сайдбар-вкладки (settings-nav): иконка + подпись ---
+  const NAV_W = 210;
+  const nav = box('settings-nav', { w: NAV_W, fill: C.panelAlt, clip: true });
+  put(layout, nav, { stretch: true });
+  place(nav, rect(1, 780, C.border, { name: 'divider' }), NAV_W - 1, 0);
+  const tabs = [
+    ['Внешний вид', (c) => paletteIcon(c), true],
+    ['Уведомления', (c) => bellIcon(c), false],
+    ['Горячие клавиши', (c) => keyboardIcon(c), false],
+    ['Профиль', (c) => lockIcon(c), false],
+    ['Резервное копирование', (c) => databaseIcon(c), false],
+    ['О приложении', (c) => infoIcon(c), false],
+  ];
+  let ty = 16;
+  for (const [label, icon, active] of tabs) {
+    const item = box('tab / ' + label, {
+      w: NAV_W - 16, h: 36, radius: 8, center2: true, clip: true,
+      fill: active ? C.accentSoft : null,
     });
-    place(inner, s, 0, y);
-    put(s, txt(title, { size: 14, weight: 600 }), { stretch: true });
+    place(item, icon(C), 10, 10);
+    place(item, txt(label, { size: 13, weight: 600, color: active ? C.accent : C.textMuted }), 32, 11);
+    place(nav, item, 8, ty);
+    ty += 40;
+  }
+
+  // --- панель активной вкладки «Внешний вид» (settings-pane) ---
+  const pane = box('settings-pane / Внешний вид', {
+    layout: 'VERTICAL', gap: 10, pad: [14, 20, 14, 20], fill: C.panel,
+  });
+  put(layout, pane, { grow: true, stretch: true });
+
+  // фабрика секций (settings__section)
+  const section = (title, icon, build) => {
+    const s = box('section / ' + title, {
+      layout: 'VERTICAL', gap: 8, pad: [12, 14, 12, 14],
+      fill: C.panel, radius: 12, stroke: C.border, shadow: C.shadow, clip: true,
+    });
+    put(pane, s, { stretch: true });
+    const t = box('section-title', { layout: 'HORIZONTAL', gap: 8, center2: true, fill: null });
+    put(s, t, { stretch: true });
+    put(t, icon);
+    put(t, txt(title, { size: 14, weight: 600 }));
     build(s);
-    y += s.height + 14;
     return s;
   };
-  const row = (s, label, control) => {
-    const r = box('row', { layout: 'HORIZONTAL', between: true, center2: true, fill: null });
-    put(s, r, { stretch: true });
-    put(r, txt(label, { size: 14 }));
-    put(r, control);
-    return r;
+  // лейбл поля (field__label)
+  const fieldLabel = (parent, label) => {
+    put(parent, txt(label, {
+      size: 11.5, weight: 700, color: C.textMuted, upper: true, ls: 0.4,
+    }), { stretch: true });
   };
 
-  // Внешний вид: тема + цветовой профиль + язык (как в SettingsModal.tsx)
-  section('Внешний вид', (s) => {
-    const seg = box('segmented / theme', {
-      layout: 'HORIZONTAL', gap: 4, pad: [4, 4, 4, 4], fill: C.panelAlt, radius: 10, stroke: C.border,
+  // ============ секция 1: живой предпросмотр компонентов ============
+  section('Предпросмотр компонентов', monitorIcon(C, 15), (s) => {
+    // сцена на фоне приложения (--bg): слева столбец доски, справа —
+    // элементы управления; всё перекрашивается вместе с темой
+    const stage = box('pv__stage', {
+      layout: 'HORIZONTAL', gap: 14, pad: [12, 12, 12, 12],
+      fill: C.bg, radius: 10, stroke: C.border, clip: true,
     });
-    const opt = (label, active) => {
-      const it = box('opt / ' + label, {
-        layout: 'HORIZONTAL', pad: [6, 14, 6, 14], radius: 6,
+    put(s, stage, { stretch: true });
+
+    // левая колонка: мини-столбец доски — полоска v1.18.1 + точка +
+    // заголовок + счётчик + карточка задачи с чипом приоритета,
+    // дедлайном (иконка календаря) и тегом
+    const COLW = 236;
+    const mini = box('pv__board / board-col', {
+      w: COLW, h: 158, fill: C.panelAlt, radius: 12, stroke: C.border, clip: true,
+    });
+    put(stage, mini);
+    place(mini, rect(COLW - 4, 3, C.col.amber, { radius: 1.5, name: 'strip / v1.18.1' }), 2, 2);
+    place(mini, ellipse(9, 9, C.col.amber, { name: 'dot' }), 12, 12);
+    place(mini, txt('В работе', { size: 12.5, weight: 600 }), 27, 12);
+    place(mini, chip('1', C, null, C.textMuted, { size: 11, pad: [1, 7, 1, 7], stroke: C.borderStrong }), COLW - 34, 10);
+    const miniCard = box('task-card', {
+      layout: 'VERTICAL', gap: 5, pad: [10, 10, 10, 10], w: COLW - 20,
+      fill: C.panel, radius: 8, stroke: C.border, shadow: C.shadow, clip: true,
+    });
+    place(mini, miniCard, 10, 36);
+    put(miniCard, chip('Средний', C, C.warnSoft, C.warn, { size: 10 }));
+    put(miniCard, txt('Сверстать окно настроек', { size: 13, weight: 700, lh: 16 }));
+    put(miniCard, txt('Сайдбар, вкладки и сетка тем', { size: 11, color: C.textMuted, lh: 14 }));
+    const meta = box('task-card__meta', { layout: 'HORIZONTAL', gap: 8, center2: true, fill: null });
+    put(miniCard, meta, { stretch: true });
+    put(meta, calendarIcon(C, { size: 11 }));
+    put(meta, txt('12 июня', { size: 11, weight: 600, color: C.textMuted }));
+    put(meta, tagChip('дизайн', C, 'amber', { size: 10, pad: [1, 8, 1, 8] }));
+
+    // правая колонка: реальные контролы приложения
+    const controls = box('pv__controls', { layout: 'VERTICAL', gap: 6, fill: null });
+    put(stage, controls, { grow: true, stretch: true });
+    put(controls, txt('Элементы управления', {
+      size: 11, weight: 700, color: C.textMuted, upper: true, ls: 0.5,
+    }), { stretch: true });
+    const rowBtns = box('pv__row / buttons', { layout: 'HORIZONTAL', gap: 8, center2: true, fill: null });
+    put(controls, rowBtns, { stretch: true });
+    put(rowBtns, button('Отмена', C, 'secondary'));
+    put(rowBtns, button('Сохранить', C, 'primary'));
+    put(rowBtns, button('Удалить', C, 'danger'));
+    put(controls, inputBox(280, 32, 'Сверстать окно настроек', C, { name: 'pv input', muted: true }));
+    const rowSwitch = box('pv__row / switch + segmented', { layout: 'HORIZONTAL', gap: 16, center2: true, fill: null });
+    put(controls, rowSwitch, { stretch: true });
+    put(rowSwitch, switchToggle(C, true));
+    const seg = box('segmented / theme', {
+      layout: 'HORIZONTAL', gap: 3, pad: [3, 3, 3, 3], fill: C.panelAlt, radius: 8, stroke: C.border,
+    });
+    put(rowSwitch, seg);
+    const segItem = (label, active) => {
+      const it = box('segmented__btn / ' + label, {
+        layout: 'HORIZONTAL', pad: [4, 10, 4, 10], radius: 6,
         fill: active ? C.panel : null, shadow: active ? C.shadow : undefined, center2: true,
       });
-      put(it, txt(label, { size: 13, weight: 600, color: active ? C.text : C.textMuted }));
+      put(it, txt(label, { size: 12, weight: 600, color: active ? C.text : C.textMuted }));
       return it;
     };
-    put(seg, opt('Светлая', false));
-    put(seg, opt('Тёмная', true));
-    put(seg, opt('Системная', false));
-    row(s, 'Тема оформления', seg);
-    put(s, txt('Системная тема следует за настройками ОС. Изменение применяется сразу и сохраняется в базе.', { size: 13, color: C.textMuted, lh: 19 }), { stretch: true });
-
-    // --- Цветовой профиль: 3 карточки с 4 свотчами ---
-    put(s, txt('Цветовой профиль', { size: 12, weight: 700, color: C.textMuted, upper: true, ls: 0.4 }), { stretch: true });
-    const profileCards = box('profile cards', { layout: 'HORIZONTAL', gap: 10, fill: null });
-    put(s, profileCards, { stretch: true });
-    const profileCard = (key, label, active) => {
-      const card = box('profile / ' + label, {
-        layout: 'HORIZONTAL', gap: 10, pad: [10, 12, 10, 12], w: 200,
-        fill: C.panelAlt, radius: 12, clip: true,
-        stroke: active ? C.accent : C.borderStrong,
-        strokeWeight: 2, center2: true,
+    put(seg, segItem('Светлая', true));
+    put(seg, segItem('Тёмная', false));
+    // слайдер «Размытие фона» (12 из 30)
+    put(controls, rangeSlider(C, 280, 12 / 30));
+    // открытый дропдаун (показывает --list-bg) + тост успеха
+    const rowMenu = box('pv__row / menu + toast', { layout: 'HORIZONTAL', gap: 12, center2: true, fill: null });
+    put(controls, rowMenu, { stretch: true });
+    const menu = box('select-menu / pv__menu', {
+      layout: 'VERTICAL', gap: 2, pad: [6, 6, 6, 6], w: 200,
+      fill: C.panel, radius: 10, stroke: C.borderStrong, shadowLg: C.shadowLg, clip: true,
+    });
+    put(rowMenu, menu);
+    const opt = (label, selected) => {
+      const o = box('select-option / ' + label, {
+        layout: 'HORIZONTAL', gap: 8, pad: [4, 8, 4, 8], radius: 6,
+        fill: selected ? '#3c4758' : null, center2: true, clip: true,
       });
-      const sw = box('swatches', { layout: 'HORIZONTAL', gap: 5, fill: null });
-      put(card, sw);
-      for (const c of PROFILE_SWATCHES[key]) {
-        put(sw, ellipse(12, 12, c, { name: c }));
-      }
+      // иконка часов (ведущая иконка пунктов «Напоминать заранее»)
+      const clock = box('icon / clock', { w: 14, h: 14, fill: null });
+      place(clock, ellipse(12, 12, null, {
+        stroke: selected ? C.text : C.textMuted, strokeWeight: 1.4, name: 'ring',
+      }), 1, 1);
+      place(clock, rect(1.4, 4, selected ? C.text : C.textMuted, { name: 'hand v' }), 6.3, 3.2);
+      place(clock, rect(3.5, 1.4, selected ? C.text : C.textMuted, { name: 'hand h' }), 7, 6.3);
+      put(o, clock);
+      put(o, txt(label, { size: 12.5, weight: 500, color: C.text }), { grow: true });
+      if (selected) put(o, checkIcon(C.text));
+      return o;
+    };
+    put(menu, opt('24 ч', true));
+    put(menu, opt('6 ч', false));
+    const toast = box('toast / success', {
+      layout: 'HORIZONTAL', pad: [8, 14, 8, 14], radius: 10,
+      fill: C.accentStrong, shadowLg: C.shadowLg, center2: true,
+    });
+    put(toast, txt('Задача сохранена', { size: 12, weight: 600, color: C.onAccent }));
+    put(rowMenu, toast);
+  });
+
+  // ============ секция 2: темы оформления ============
+  section('Темы оформления', sunIcon(C, 15), (s) => {
+    // --- режим темы: три радио-карточки с иконками ---
+    fieldLabel(s, 'Тема оформления');
+    const modeRow = box('theme-cards / mode', { layout: 'HORIZONTAL', gap: 10, fill: null });
+    put(s, modeRow, { stretch: true });
+    const modeCard = (label, icon, active) => {
+      const card = box('theme-card / ' + label, {
+        layout: 'HORIZONTAL', gap: 8, pad: [11, 10, 11, 10], w: 283, h: 44,
+        fill: C.panelAlt, radius: 12, center: true, center2: true,
+        stroke: active ? C.accent : C.borderStrong, strokeWeight: 2, clip: true,
+      });
+      put(card, icon);
       put(card, txt(label, { size: 13, weight: 600 }));
-      if (active) put(card, checkIcon(C.accent));
       return card;
     };
-    put(profileCards, profileCard('graphite', 'Графит', false));
-    put(profileCards, profileCard('forest', 'Лес', true));
-    put(profileCards, profileCard('ocean', 'Океан', false));
-    put(s, txt('Готовая палитра поверх базовой темы: «Графит» закрепляет светлый режим, «Лес» и «Океан» — тёмный.', { size: 13, color: C.textMuted, lh: 19 }), { stretch: true });
+    put(modeRow, modeCard('Светлая', sunIcon(C, 16), false));
+    put(modeRow, modeCard('Тёмная', moonIcon(C, 16, C.panelAlt), true));
+    put(modeRow, modeCard('Системная', monitorIcon(C, 16), false));
 
-    // --- Язык интерфейса: Русский / English ---
-    const langSeg = box('segmented / language', {
-      layout: 'HORIZONTAL', gap: 4, pad: [4, 4, 4, 4], fill: C.panelAlt, radius: 10, stroke: C.border,
-    });
-    put(langSeg, opt('Русский', true));
-    put(langSeg, opt('English', false));
-    row(s, 'Язык интерфейса', langSeg);
-  });
-
-  // Уведомления
-  section('Уведомления о дедлайнах', (s) => {
-    row(s, 'Показывать системные уведомления', switchToggle(C, true));
-    row(s, 'Напоминать заранее', selectBox(140, 'За 6 часов', C));
-    put(s, txt('Один раз на задачу: за N часов до дедлайна и в момент просрочки. Клик по уведомлению открывает окно приложения.', { size: 13, color: C.textMuted, lh: 19 }), { stretch: true });
-  });
-
-  // Горячие клавиши
-  section('Горячие клавиши', (s) => {
-    const hk = (label, keys) => {
-      const r = box('hk / ' + label, { layout: 'HORIZONTAL', gap: 10, center2: true, fill: null });
-      put(s, r, { stretch: true });
-      put(r, txt(label, { size: 13, color: C.textMuted }));
-      const ks = box('keys', { layout: 'HORIZONTAL', gap: 4, fill: null });
-      put(r, ks);
-      put(ks, kbd(keys, C));
-      return r;
+    // --- цветовой профиль: шесть карточек в три колонки (v1.21.0 —
+    // + «Ледник» и «Песчаник»), у каждой — кнопка «копия» (IconCopy)
+    fieldLabel(s, 'Цветовой профиль');
+    const profileCard = (label, swatches, active) => {
+      const card = box('profile-card / ' + label, {
+        layout: 'HORIZONTAL', gap: 8, pad: [8, 10, 8, 10], w: 283, h: 44,
+        fill: C.panelAlt, radius: 12, center2: true,
+        stroke: active ? C.accent : C.borderStrong, strokeWeight: 2, clip: true,
+      });
+      const sw = box('profile-card__swatches', { layout: 'HORIZONTAL', gap: 5, fill: null });
+      put(card, sw);
+      for (const c of swatches) {
+        // лёгкий нейтральный контур — кружок виден и на светлом фоне
+        put(sw, ellipse(12, 12, c, { name: c, stroke: '#b3b8c0', strokeWeight: 1 }));
+      }
+      put(card, txt(label, { size: 13, weight: 600 }), { grow: true });
+      // кнопка «копия»: клонирует палитру профиля в редактор тем
+      const clone = box('icon-btn / clone', {
+        w: 24, h: 24, fill: null, radius: 6, stroke: C.borderStrong, clip: true,
+      });
+      place(clone, copyIcon(C, 12), 5, 5);
+      put(card, clone);
+      return card;
     };
-    hk('Новая задача', 'Ctrl + N');
-    hk('Поиск по доске', 'Ctrl + F');
-    hk('Открыть настройки', 'Ctrl + ,');
-    hk('Закрыть окно / отменить', 'Esc');
+    const profileRow = (items) => {
+      const r = box('profile-cards row', { layout: 'HORIZONTAL', gap: 10, fill: null });
+      put(s, r, { stretch: true });
+      for (const [label, swatches, active] of items) {
+        put(r, profileCard(label, swatches, active));
+      }
+    };
+    profileRow([
+      ['Стандарт', [C.accent, C.warn, C.panel, C.textMuted], true],
+      ['Графит', PROFILE_SWATCHES.graphite, false],
+      ['Лес', PROFILE_SWATCHES.forest, false],
+    ]);
+    profileRow([
+      ['Океан', PROFILE_SWATCHES.ocean, false],
+      ['Ледник', PROFILE_SWATCHES.glacier, false],
+      ['Песчаник', PROFILE_SWATCHES.sandstone, false],
+    ]);
+
+    // --- свои темы: сетка квадратных карточек (мини-макет из шести
+    // цветов темы) + пунктирная карточка «Создать тему» ---
+    fieldLabel(s, 'Свои темы');
+    const grid = box('ct-grid', { layout: 'HORIZONTAL', gap: 12, fill: null });
+    put(s, grid, { stretch: true });
+    const ctCard = (theme, active) => {
+      const S = 112;
+      const cl = theme;
+      const card = box('ct-card / ' + cl.name, {
+        w: S, h: S, radius: 12, clip: true,
+        stroke: active ? C.accent : C.borderStrong, strokeWeight: 2,
+      });
+      // мини-макет: фон темы → столбец с заголовком и карточками →
+      // «модальное окно» со строками списков (ct-card__art и слои)
+      place(card, rect(S, S, cl.appBg, { name: 'ct-card__art / appBg' }), 0, 0);
+      const colArt = box('ct-card__col', {
+        layout: 'VERTICAL', gap: 5, pad: [8, 7, 7, 7], w: 60, h: 86,
+        fill: cl.columns, radius: 6, clip: true,
+      });
+      place(card, colArt, 8, 10);
+      put(colArt, rect(46, 6, cl.font, { radius: 2, name: 'ct-card__coltitle' }));
+      const taskArt = (short) => {
+        const t = box('ct-card__taskcard', {
+          layout: 'VERTICAL', gap: 4, pad: [6, 6, 6, 6], fill: cl.cards, radius: 4, clip: true,
+        });
+        put(t, rect(short ? 20 : 40, 4, cl.font, { radius: 1.5, name: 'ct-card__line' }));
+        if (!short) put(t, rect(22, 4, cl.font, { radius: 1.5, name: 'ct-card__line short' }));
+        return t;
+      };
+      put(colArt, taskArt(false), { stretch: true });
+      put(colArt, taskArt(true), { stretch: true });
+      const modalArt = box('ct-card__modal', {
+        layout: 'VERTICAL', gap: 6, pad: [8, 7, 7, 7], w: 34, h: 44,
+        fill: cl.modals, radius: 5, clip: true,
+      });
+      place(card, modalArt, 76, 12);
+      put(modalArt, rect(20, 5, cl.lists, { radius: 1.5, name: 'ct-card__row' }));
+      put(modalArt, rect(20, 5, cl.lists, { radius: 1.5, name: 'ct-card__row' }));
+      put(modalArt, rect(12, 5, cl.lists, { radius: 1.5, name: 'ct-card__row short' }));
+      // имя на затемнении у нижнего края (+ галочка активной)
+      const scrim = box('ct-card__scrim', { w: S, h: 24, fill: '#0f172a', clip: true });
+      safe(() => { scrim.opacity = 0.78; });
+      place(card, scrim, 0, S - 24);
+      let nx = 8;
+      if (active) {
+        place(scrim, checkIcon('#ffffff'), nx, 6);
+        nx += 20;
+      }
+      place(scrim, txt(cl.name, { size: 11, weight: 600, color: '#ffffff' }), nx, 5);
+      return card;
+    };
+    put(grid, ctCard(CUSTOM_THEMES_DEMO.night, true));
+    put(grid, ctCard(CUSTOM_THEMES_DEMO.mint, false));
+    // пунктирная карточка создания темы
+    const create = box('ct-card / create', {
+      w: 112, h: 112, fill: null, radius: 12, clip: true,
+      stroke: C.borderStrong, dash: [6, 4],
+      layout: 'VERTICAL', gap: 8, center: true, center2: true,
+    });
+    const plus = box('icon / plus', { w: 16, h: 16, fill: null });
+    place(plus, rect(16, 2.4, C.textMuted, { radius: 1.2, name: 'h' }), 0, 6.8);
+    place(plus, rect(2.4, 16, C.textMuted, { radius: 1.2, name: 'v' }), 6.8, 0);
+    put(create, plus);
+    put(create, txt('Создать тему', { size: 12, weight: 600, color: C.textMuted }));
+    put(grid, create);
   });
 
-  // Данные
-  section('Данные', (s) => {
-    row(s, 'Задачи и настройки хранятся локально (SQLite)', button('Экспорт в JSON', C, 'secondary'));
+  // ============ секция 3: язык и шрифт ============
+  section('Язык и шрифт', keyboardIcon(C, 15), (s) => {
+    const cols = box('settings__two-col', { layout: 'HORIZONTAL', gap: 24, fill: null });
+    put(s, cols, { stretch: true });
+    // язык: сегмент Русский / English
+    const langField = box('field / language', { layout: 'VERTICAL', gap: 6, fill: null });
+    put(cols, langField, { grow: true, stretch: true });
+    fieldLabel(langField, 'Язык интерфейса');
+    const langSeg = box('segmented / language', {
+      layout: 'HORIZONTAL', gap: 3, pad: [3, 3, 3, 3], fill: C.panelAlt, radius: 8, stroke: C.border,
+    });
+    put(langField, langSeg);
+    const langItem = (label, active) => {
+      const it = box('segmented__btn / ' + label, {
+        layout: 'HORIZONTAL', pad: [5, 12, 5, 12], radius: 6,
+        fill: active ? C.panel : null, shadow: active ? C.shadow : undefined, center2: true,
+      });
+      put(it, txt(label, { size: 12.5, weight: 600, color: active ? C.text : C.textMuted }));
+      return it;
+    };
+    put(langSeg, langItem('Русский', true));
+    put(langSeg, langItem('English', false));
+    // шрифт: селект (в приложении — 7 семейств с превью; Roboto,
+    // Inter, JetBrains Mono и Monaspace Neon bundled с v1.21.0)
+    const fontField = box('field / font', { layout: 'VERTICAL', gap: 6, fill: null });
+    put(cols, fontField, { grow: true, stretch: true });
+    fieldLabel(fontField, 'Шрифт интерфейса');
+    put(fontField, selectTrigger('Inter', 220, 34, C));
   });
+
+  // модал по центру экрана (высота авто-лейаута; в приложении —
+  // 80vw × 80vh, панель вкладки скроллится)
+  place(f, modal, (SCREEN_W - W) / 2, 56);
+  return f;
+}
+
+// ------------------------------------------------------------
+// Экран 13: редактор своей темы (light, 480px)
+// CustomThemeEditorModal.tsx: имя + шесть строк-цветов (клик
+// разворачивает ColorPicker инлайн — показана раскрытая строка
+// «Фон приложения» с пресетами-подсказками), «Эффекты столбцов»
+// (v1.19.0: слайдеры прозрачности 0–100% и размытия 0–30px) и
+// «Градиенты фона» (тумблер + второй цвет + угол 0–360°).
+// v1.22.0: + три группы слотов тонкой настройки («Окна», «Кнопки
+// и обводки», «Уведомления и шапка») — «Авто»/явные hex с кнопкой
+// сброса; модал стал выше — кадр экрана удлиняется под него.
+// Пока редактор открыт, драйфт применяется к приложению как живой
+// предпросмотр; «Сохранить» пишет тему в библиотеку.
+// ------------------------------------------------------------
+function customThemeEditorScreen() {
+  const C = LIGHT;
+  // задний план: затемнённая доска без карточек (редактор открыт
+  // поверх настроек; для разнообразия кита — светлый базовый экран)
+  const f = boardScreen(C, 'Modal / Редактор темы (light)', {
+    dim: true, tasks: { todo: [], progress: [], done: [] },
+  });
+  const ov = rect(SCREEN_W, SCREEN_H, C.overlay, { name: 'overlay' });
+  place(f, ov, 0, 0);
+
+  const W = 480;
+  const modal = box('Modal / Редактор темы', {
+    layout: 'VERTICAL', w: W, fill: C.panel, radius: 16,
+    stroke: C.border, shadowLg: C.shadowLg, clip: true,
+  });
+  place(f, modal, (SCREEN_W - W) / 2, 60);
+
+  // шапка
+  const head = box('head', { h: 50, fill: null, clip: true });
+  put(modal, head, { stretch: true });
+  place(head, txt('Редактор темы', { size: 16, weight: 700 }), 18, 16);
+  const closeBtn = box('close', { w: 30, h: 30, fill: null, radius: 8 });
+  place(closeBtn, closeIcon(C), 9, 9);
+  place(head, closeBtn, W - 44, 10);
+  place(head, rect(W, 1, C.border, { name: 'divider' }), 0, 49);
+
+  // тело — форма редактора (редактируется демо-тема «Ночная»)
+  const body = box('body / form', { layout: 'VERTICAL', gap: 10, pad: [14, 18, 14, 18], fill: null });
+  put(modal, body, { stretch: true });
+
+  const fieldLabel = (parent, label) => {
+    put(parent, txt(label, {
+      size: 11.5, weight: 700, color: C.textMuted, upper: true, ls: 0.4,
+    }), { stretch: true });
+  };
+
+  // --- имя темы ---
+  const fName = box('field / Название', { layout: 'VERTICAL', gap: 5, fill: null });
+  put(body, fName, { stretch: true });
+  fieldLabel(fName, 'Название');
+  put(fName, inputBox(W - 36, 32, 'Ночная', C, { name: 'name' }), { stretch: true });
+
+  // --- шесть цветов темы (ct-row: свотч + подпись + hex) ---
+  const fColors = box('field / Цвета', { layout: 'VERTICAL', gap: 4, fill: null });
+  put(body, fColors, { stretch: true });
+  fieldLabel(fColors, 'Цвета');
+  const cl = CUSTOM_THEMES_DEMO.night;
+  const colorRows = [
+    ['Фон приложения', cl.appBg, true],
+    ['Столбцы задач', cl.columns, false],
+    ['Карточки', cl.cards, false],
+    ['Шрифт', cl.font, false],
+    ['Модальные окна', cl.modals, false],
+    ['Списки', cl.lists, false],
+  ];
+  for (const [label, hexValue, open] of colorRows) {
+    const row = box('ct-row / ' + label, {
+      layout: 'HORIZONTAL', gap: 10, pad: [5, 10, 5, 10], h: 30, radius: 6,
+      fill: open ? C.accentSoft : C.panelAlt,
+      stroke: open ? C.accent : C.border, center2: true, clip: true,
+    });
+    put(fColors, row, { stretch: true });
+    put(row, rect(18, 18, hexValue, {
+      radius: 6, name: 'ct-row__dot', stroke: '#b3b3b3', strokeWeight: 1,
+    }));
+    put(row, txt(label, { size: 12.5, weight: 500 }), { grow: true });
+    put(row, txt(hexValue, { size: 11, color: C.textMuted, name: 'ct-row__hex' }));
+
+    // раскрытая строка: инлайн ColorPicker с пресетами-подсказками
+    // (COLOR_SUGGESTIONS.appBg из lib/palettes.ts) + кнопка выбора
+    if (open) {
+      const picker = box('ct-row__picker', {
+        layout: 'VERTICAL', gap: 8, pad: [10, 10, 10, 10], fill: C.panel,
+        radius: 8, stroke: C.border, shadow: C.shadow, clip: true,
+      });
+      put(fColors, picker, { stretch: true });
+      const presets = box('presets', { layout: 'HORIZONTAL', gap: 6, center2: true, fill: null });
+      put(picker, presets, { stretch: true });
+      // активный пресет не подсвечен: текущий #1e1b2e — не из подсказок
+      for (const p of ['#f1f5f9', '#f2f2f0', '#f7f7f7', '#f2f1ef', '#e2e8f0', '#0f172a', '#181c14', '#27374d']) {
+        put(presets, ellipse(16, 16, p, {
+          name: 'preset / ' + p, stroke: C.borderStrong, strokeWeight: 1,
+        }));
+      }
+      const apply = button('Выбрать', C, 'primary');
+      put(picker, apply);
+      safe(() => { apply.counterAxisAlignItems = 'CENTER'; });
+    }
+  }
+
+  // --- v1.22.0: слоты тонкой настройки (SLOT_GROUPS) ---
+  // «Авто»-строка: пунктирный свотч + подпись «Авто» (значение
+  // наследуется из базовых цветов); строка с явным hex — обычный
+  // свотч; у одной из них — круглая кнопка сброса на «Авто»
+  // (IconRotateCcw, как в приложении)
+  const slotRow = (parent, label, hexValue, auto, reset) => {
+    const row = box('ct-row / ' + label, {
+      layout: 'HORIZONTAL', gap: 10, pad: [5, 10, 5, 10], h: 30, radius: 6,
+      fill: C.panelAlt, stroke: C.border, center2: true, clip: true,
+    });
+    put(parent, row, { stretch: true });
+    put(row, auto
+      ? rect(18, 18, null, { radius: 6, stroke: C.borderStrong, dash: [3, 2], name: 'ct-row__dot / auto' })
+      : rect(18, 18, hexValue, { radius: 6, name: 'ct-row__dot', stroke: '#b3b3b3', strokeWeight: 1 }));
+    put(row, txt(label, { size: 12.5, weight: 500 }), { grow: true });
+    put(row, txt(auto ? 'Авто' : hexValue, {
+      size: 11, color: C.textMuted, name: 'ct-row__hex' + (auto ? ' / auto' : ''),
+    }));
+    if (reset) {
+      const btn = box('ct-row__reset', { w: 22, h: 22, radius: 999, fill: C.panel, stroke: C.borderStrong, clip: true });
+      place(btn, rotateCcwIcon(C, 14), 4, 4);
+      put(row, btn);
+    }
+    return row;
+  };
+  const slotGroup = (title, rows) => {
+    const g = box('field / ' + title, { layout: 'VERTICAL', gap: 4, fill: null });
+    put(body, g, { stretch: true });
+    fieldLabel(g, title);
+    for (const [label, hexValue, auto, reset] of rows) slotRow(g, label, hexValue, auto, reset);
+  };
+  slotGroup('Окна', [
+    ['Окно деталей задачи', '#322d4d', false, true],
+    ['Окно создания карточки', null, true, false],
+    ['Окно настроек', null, true, false],
+    ['Обводка окон', null, true, false],
+  ]);
+  slotGroup('Кнопки и обводки', [
+    ['Кнопки', null, true, false],
+    ['Обводка кнопок', '#524b7d', false, false],
+    ['Обводка столбцов', null, true, false],
+    ['Обводка карточек', null, true, false],
+  ]);
+  slotGroup('Уведомления и шапка', [
+    ['Тост уведомлений', null, true, false],
+    ['Title bar', '#241f3d', false, false],
+  ]);
+
+  // --- эффекты столбцов (v1.19.0): прозрачность + размытие ---
+  const fEffects = box('field / Эффекты столбцов', { layout: 'VERTICAL', gap: 6, fill: null });
+  put(body, fEffects, { stretch: true });
+  fieldLabel(fEffects, 'Эффекты столбцов');
+  const slider = (parent, label, value, t) => {
+    const wrap = box('ct-slider / ' + label, { layout: 'VERTICAL', gap: 4, fill: null });
+    put(parent, wrap, { stretch: true });
+    const headRow = box('ct-slider__head', {
+      layout: 'HORIZONTAL', between: true, center2: true, fill: null,
+    });
+    put(wrap, headRow, { stretch: true });
+    put(headRow, txt(label, { size: 12.5, color: C.textMuted }));
+    put(headRow, txt(value, { size: 12.5, weight: 700, name: 'ct-slider__value' }));
+    put(wrap, rangeSlider(C, W - 36, t), { stretch: true });
+  };
+  slider(fEffects, 'Прозрачность фона', '50%', 0.5);
+  slider(fEffects, 'Размытие фона', '12px', 12 / 30);
+
+  // --- градиенты фона (v1.19.0): тумблер + второй цвет + угол ---
+  const fGradients = box('field / Градиенты фона', { layout: 'VERTICAL', gap: 5, fill: null });
+  put(body, fGradients, { stretch: true });
+  fieldLabel(fGradients, 'Градиенты фона');
+  // включённый градиент: голова с тумблером + второй цвет + угол
+  const gradApp = box('ct-gradient / app', {
+    layout: 'VERTICAL', gap: 6, pad: [8, 10, 8, 10],
+    fill: C.panelAlt, radius: 6, stroke: C.border, clip: true,
+  });
+  put(fGradients, gradApp, { stretch: true });
+  const gradAppHead = box('ct-gradient__head', {
+    layout: 'HORIZONTAL', between: true, center2: true, fill: null,
+  });
+  put(gradApp, gradAppHead, { stretch: true });
+  put(gradAppHead, txt('Фон приложения', { size: 12.5 }));
+  put(gradAppHead, switchToggle(C, true));
+  const gradTo = box('ct-row / Второй цвет', {
+    layout: 'HORIZONTAL', gap: 10, pad: [5, 10, 5, 10], h: 30, radius: 6,
+    fill: C.panel, stroke: C.border, center2: true, clip: true,
+  });
+  put(gradApp, gradTo, { stretch: true });
+  put(gradTo, rect(18, 18, '#0f0a24', {
+    radius: 6, name: 'ct-row__dot', stroke: '#b3b3b3', strokeWeight: 1,
+  }));
+  put(gradTo, txt('Второй цвет', { size: 12.5, weight: 500 }), { grow: true });
+  put(gradTo, txt('#0f0a24', { size: 11, color: C.textMuted, name: 'ct-row__hex' }));
+  const angleHead = box('ct-slider__head / angle', {
+    layout: 'HORIZONTAL', between: true, center2: true, fill: null,
+  });
+  put(gradApp, angleHead, { stretch: true });
+  put(angleHead, txt('Угол', { size: 12.5, color: C.textMuted }));
+  put(angleHead, txt('135°', { size: 12.5, weight: 700 }));
+  put(gradApp, rangeSlider(C, W - 56, 135 / 360), { stretch: true });
+  // выключенный градиент: только строка-голова с тумблером
+  const gradCol = box('ct-gradient / column', {
+    layout: 'VERTICAL', pad: [8, 10, 8, 10],
+    fill: C.panelAlt, radius: 6, stroke: C.border, clip: true,
+  });
+  put(fGradients, gradCol, { stretch: true });
+  const gradColHead = box('ct-gradient__head', {
+    layout: 'HORIZONTAL', between: true, center2: true, fill: null,
+  });
+  put(gradCol, gradColHead, { stretch: true });
+  put(gradColHead, txt('Фон столбцов', { size: 12.5 }));
+  put(gradColHead, switchToggle(C, false));
+
+  // футер: Отмена / Сохранить
+  const foot = box('foot', { layout: 'HORIZONTAL', gap: 10, pad: [12, 18, 14, 18], fill: null, end: true });
+  put(modal, foot, { stretch: true });
+  put(foot, button('Отмена', C, 'secondary'));
+  put(foot, button('Сохранить', C, 'primary'));
+
+  // v1.22.0: модал вырос (три группы слотов) — кадр экрана
+  // удлиняется под фактическую высоту авто-лейаута, чтобы футер
+  // и низ не обрезались (кадр выше 900px — как UI-кит 1220px;
+  // ширина остаётся 1440, без наложений)
+  const frameH = Math.max(SCREEN_H, 60 + Math.ceil(modal.height) + 24);
+  if (frameH > SCREEN_H) {
+    safe(() => f.resize(SCREEN_W, frameH));
+    setH(ov, frameH);
+  }
   return f;
 }
 
@@ -1103,7 +2097,8 @@ function settingsScreen() {
 // Экран 8: Color Picker — выбор цвета тега (dark)
 // По образцу src/components/ColorPicker.tsx: пресеты-свотчи (8
 // цветов тегов), SV-область с градиентами, ползунок оттенка,
-// поля HEX и R/G/B, кнопка применения.
+// предпросмотр «было → стало» (v1.22.0, cp__preview), поля HEX
+// и R/G/B, кнопка применения.
 // ------------------------------------------------------------
 function colorPickerScreen() {
   const C = DARK;
@@ -1208,6 +2203,22 @@ function colorPickerScreen() {
   place(hueWrap, rect(10, 18, '#ffffff', {
     name: 'hue cursor', radius: 999, stroke: C.borderStrong, strokeWeight: 2,
   }), (161 / 360) * IN_W - 5, 0);
+
+  // v1.22.0: предпросмотр «было → стало» (cp__preview): исходный
+  // цвет слева, выбранный тёмный справа, между ними — блок со
+  // стрелкой (panel/muted); рамка border-strong, радиус 6px
+  const preview = box('cp__preview', {
+    layout: 'HORIZONTAL', w: IN_W, h: 22, radius: 6, fill: null,
+    stroke: C.borderStrong, clip: true,
+  });
+  put(body, preview, { stretch: true });
+  put(preview, box('old / #ffffff', { w: (IN_W - 20) / 2, h: 22, fill: '#ffffff' }), { grow: true });
+  const pArrow = box('arrow', {
+    layout: 'HORIZONTAL', w: 20, h: 22, fill: C.panel, center: true, center2: true,
+  });
+  put(pArrow, txt('→', { size: 11, color: C.textMuted }));
+  put(preview, pArrow);
+  put(preview, box('new / #0d9488', { w: (IN_W - 20) / 2, h: 22, fill: '#0d9488' }), { grow: true });
 
   // поля: HEX + R/G/B (значения изумрудного #059669)
   const hexField = box('field / HEX', {
@@ -1363,7 +2374,7 @@ function onboardingScreen() {
 function uiKitScreen() {
   const C = LIGHT;
   const W = 1180;
-  const H = 1100;
+  const H = 1220;
   const f = box('UI Kit / Компоненты (light)', { w: W, h: H, fill: C.bg, clip: true });
 
   let y = 28;
@@ -1393,7 +2404,7 @@ function uiKitScreen() {
   put(rowChips, chip('Низкий', C, C.chipLowBg, C.textMuted));
   put(rowChips, chip('Средний', C, C.warnSoft, C.warn));
   put(rowChips, chip('Высокий', C, C.dangerSoft, C.danger));
-  put(rowChips, chip('#работа', C, C.accentSoft, C.accentStrong, { size: 11, pad: [3, 10, 3, 10], upper: false }));
+  put(rowChips, tagChip('работа', C, 'amber', { size: 11, pad: [3, 10, 3, 10] }));
   put(rowChips, chip('3', C, null, C.textMuted, { size: 12, pad: [1, 7, 1, 7], stroke: C.borderStrong }));
   y += 52;
 
@@ -1450,7 +2461,8 @@ function uiKitScreen() {
   statusSample('Done', C.accent);
   y += 52;
 
-  // Палитры цветовых профилей v1.6.0: по 4 свотча с hex-подписями
+  // Палитры цветовых профилей v1.21.0: по 4 свотча с hex-подписями
+  // (профилей шесть: три классических + светлые «Ледник» и «Песчаник»)
   groupTitle('Цветовые профили (палитры)');
   const profileRow = (key, label) => {
     const r = box('profile palette / ' + label, { layout: 'HORIZONTAL', gap: 14, center2: true, fill: null });
@@ -1467,6 +2479,8 @@ function uiKitScreen() {
   profileRow('graphite', 'Графит (светлый)');
   profileRow('forest', 'Лес (тёмный)');
   profileRow('ocean', 'Океан (тёмный)');
+  profileRow('glacier', 'Ледник (светлый)');
+  profileRow('sandstone', 'Песчаник (светлый)');
   y += 6;
 
   // Палитра тегов: 8 цветов (точка + подложка + текст)
@@ -1510,11 +2524,13 @@ const TASKS = {
       title: 'Собрать отчёт по спринту',
       desc: 'Сводка по закрытым задачам, метрики скорости, план на следующий спринт.',
       prio: 'medium', deadline: '12 дек, 14:00', tags: ['работа'],
+      tagColors: { 'работа': 'amber' },
     },
     {
       title: 'Обновить зависимости',
       desc: 'Поднять версии React и Electron, прогнать тесты.',
       prio: 'low', deadline: '15 дек, 18:00', tags: ['техдолг'],
+      tagColors: { 'техдолг': 'slate' },
     },
   ],
   progress: [
@@ -1522,6 +2538,7 @@ const TASKS = {
       title: 'Дизайн окна настроек',
       desc: 'Секции тем, уведомлений и горячих клавиш.',
       prio: 'high', deadline: '10 дек, 12:00', overdue: true, tags: ['дизайн', 'ui'],
+      tagColors: { 'дизайн': 'purple', 'ui': 'rose' },
     },
   ],
   done: [
@@ -1529,12 +2546,14 @@ const TASKS = {
       title: 'Настроить CI с упаковкой',
       desc: null,
       prio: 'medium', deadline: null, done: true, tags: ['ci'],
+      tagColors: { 'ci': 'teal' },
     },
   ],
 };
 
-// Демо-данные досок профилей и полноэкранного режима: как TASKS,
-// но с явными цветами тегов (task.tagColors: имя → ключ палитры)
+// Демо-данные досок профилей и полноэкранного режима: те же задачи,
+// что в TASKS (v1.22.0: цвета тегов теперь и у базовых досок — так
+// чипы карточек везде рисуются через tagChip, как в приложении)
 const PROFILE_TASKS = {
   todo: [
     {
@@ -1590,8 +2609,8 @@ const PROFILE_TASKS = {
 
   const frames = [];
   const builders = [
-    ['Board / Light — канбан', () => boardScreen(LIGHT, 'Board / Light — канбан', {})],
-    ['Board / Dark — канбан', () => boardScreen(DARK, 'Board / Dark — канбан', {})],
+    ['Board / Light — канбан', () => boardScreen(LIGHT, 'Board / Light — канбан', { sidebar: true, deadlineToast: true })],
+    ['Board / Dark — канбан', () => boardScreen(DARK, 'Board / Dark — канбан', { sidebar: true })],
     ['Board / Graphite — профиль', () => profileBoardScreen(GRAPHITE, 'Graphite')],
     ['Board / Forest — профиль', () => profileBoardScreen(FOREST, 'Forest')],
     ['Board / Ocean — профиль', () => profileBoardScreen(OCEAN, 'Ocean')],
@@ -1599,6 +2618,7 @@ const PROFILE_TASKS = {
     ['Modal / Детали задачи (dark)', detailModalScreen],
     ['Modal / Color Picker (dark)', colorPickerScreen],
     ['Settings / Настройки (dark)', settingsScreen],
+    ['Modal / Редактор темы (light)', customThemeEditorScreen],
     ['Board / Fullscreen — F11 (dark)', boardFullscreenScreen],
     ['Onboarding / Первый запуск (light)', onboardingScreen],
     ['UI Kit / Компоненты (light)', uiKitScreen],
@@ -1622,9 +2642,9 @@ const PROFILE_TASKS = {
     safe(() => { page.selection = frames.slice(0, 1); });
   }
   if (errors.length) {
-    figma.notify('Готово: ' + frames.length + '/12 экранов. Ошибки: ' + errors.join('; ').slice(0, 180), { timeout: 8000 });
+    figma.notify('Готово: ' + frames.length + '/13 экранов. Ошибки: ' + errors.join('; ').slice(0, 180), { timeout: 8000 });
   } else {
-    figma.notify('Готово: 12 экранов Task Manager v1.6.0 (темы + профили + пикер + фуллскрин) на странице «Task Manager — UI Kit»', { timeout: 5000 });
+    figma.notify('Готово: 13 экранов Task Manager v1.22.0 (темы + профили + сайдбар + настройки + редактор тем + пикеры) на странице «Task Manager — UI Kit»', { timeout: 5000 });
   }
   figma.closePlugin();
 })().catch(function (e) {

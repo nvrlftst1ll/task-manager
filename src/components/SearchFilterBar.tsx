@@ -11,11 +11,9 @@ import { hasActiveFilters, type TaskFilters } from '../lib/filters';
 import { colorToHex } from '../lib/color';
 import { useTranslation, type TranslationKey } from '../lib/i18n';
 import { useColumnsStore } from '../store/columnsStore';
-import { useTasksStore } from '../store/tasksStore';
 import { useUiStore } from '../store/uiStore';
 import { Select, ColumnDot, type SelectOption } from './Select';
 import {
-  IconArchive,
   IconArrowDown,
   IconArrowUp,
   IconBell,
@@ -71,11 +69,7 @@ export function SearchFilterBar({
   const searchRef = useRef<HTMLInputElement>(null);
   const focusSignal = useUiStore((s) => s.searchFocusSignal);
   const columns = useColumnsStore((s) => s.columns);
-  const openArchive = useUiStore((s) => s.openArchive);
   const { t } = useTranslation();
-  // Архивные задачи не участвуют в счётчиках доски — бейдж архива
-  // показывает их число и скрыт, когда архив пуст
-  const archivedCount = useTasksStore((s) => s.archived.length);
 
   // Импульс из хоткея/меню → фокус в поле поиска
   useEffect(() => {
@@ -119,7 +113,7 @@ export function SearchFilterBar({
       { value: 'all', label: t('filter.allTags'), icon: <IconHash size={15} /> },
       ...tags.map((tag) => ({
         value: tag,
-        label: `#${tag}`,
+        label: tag,
         icon: <IconHash size={15} />,
       })),
     ],
@@ -168,25 +162,8 @@ export function SearchFilterBar({
             {t('search.reset')}
           </button>
         )}
-
-        <button
-          type="button"
-          className="btn toolbar__archive-btn"
-          onClick={openArchive}
-          aria-label={
-            archivedCount > 0
-              ? t('search.openArchiveCount', { count: archivedCount })
-              : t('search.openArchive')
-          }
-        >
-          <IconArchive size={14} />
-          {t('search.archive')}
-          {archivedCount > 0 && (
-            <span className="toolbar__archive-badge" aria-hidden="true">
-              {archivedCount}
-            </span>
-          )}
-        </button>
+        {/* v1.22.0: кнопка «Архив» переехала в сайдбар (AppSidebar) —
+            бейдж числа архивных задач живёт там же */}
       </div>
 
       {/* Списки фильтров — селекты в стиле shadcn (портал + иконки +

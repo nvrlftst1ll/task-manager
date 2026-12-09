@@ -11,6 +11,7 @@
 import {
   COLOR_PROFILES,
   CUSTOM_THEME_COLOR_KEYS,
+  CUSTOM_THEME_SLOT_KEYS,
   DEFAULT_COLUMNS,
   DEFAULT_SETTINGS,
   FONT_FAMILIES,
@@ -260,6 +261,13 @@ export class LocalStorageApi implements TaskApi {
           colors[key] = hex;
         }
         if (valid) {
+          // v1.22.0: опциональные слоты тонкой настройки — мягкая
+          // нормализация (как у эффектов): повреждённое поле тихо
+          // отбрасывается, слот остаётся в «Авто»
+          for (const slotKey of CUSTOM_THEME_SLOT_KEYS) {
+            const hex = normalizeHexColor((colorsRecord as Record<string, unknown>)[slotKey]);
+            if (hex !== null) colors[slotKey] = hex;
+          }
           // Эффекты/градиенты (v1.19.0): мягкая нормализация —
           // повреждённое поле тихо отбрасывается, тема грузится
           // как созданная до v1.19.0 (без эффектов)

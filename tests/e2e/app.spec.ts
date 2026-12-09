@@ -120,8 +120,8 @@ test('регистрация нового профиля с уникальной
 
   await signInAndOnboard(window);
 
-  // Профиль вошёл: чип профиля в шапке, доска (пустое состояние) на месте
-  await expect(window.locator('.titlebar__profile')).toBeVisible({ timeout: 5000 });
+  // Профиль вошёл: чип профиля в сайдбаре (v1.22.0), пустое состояние на месте
+  await expect(window.locator('.sidebar-profile')).toBeVisible({ timeout: 5000 });
   await expect(window.locator('.auth-card')).toHaveCount(0);
 
   await app.close();
@@ -250,8 +250,10 @@ test('архивация выполненной задачи и возврат �
   });
 
   await window.locator('.task-card', { hasText: uniqueTitle }).first().click();
-  // Селект столбца в стиле shadcn: триггер-кнопка → пункт списка
-  await window.getByLabel('Столбец задачи').click();
+  // Селект столбца в стиле shadcn: триггер-кнопка → пункт списка.
+  // Скоупим по диалогу деталей: у закрывающейся формы задачи
+  // (выходная анимация v1.21.0) такой же aria-label у селекта столбца
+  await window.getByRole('dialog', { name: 'Детали задачи' }).getByLabel('Столбец задачи').click();
   await window.getByRole('option', { name: 'Done', exact: true }).click();
   // Задача выполнена (в isDone-столбце) → в деталях появляется «В архив»
   await window.getByRole('button', { name: 'В архив', exact: true }).click();
@@ -261,8 +263,11 @@ test('архивация выполненной задачи и возврат �
     timeout: 5000,
   });
 
-  // Открываем архив: задача в списке (без тегов — группа «Без тегов»)
-  await window.getByRole('button', { name: 'Архив' }).click();
+  // Открываем архив: задача в списке (без тегов — группа «Без тегов»).
+  // Точное имя (aria-label тулбара): у закрывающегося модала деталей
+  // (v1.21.0 — выходная анимация 160 мс) кнопка «В архив» ещё в DOM
+  // и substring-матч «Архив» ловил бы строгую неоднозначность
+  await window.getByRole('button', { name: 'Открыть архив' }).click();
   const archivedRow = window.locator('.archive__row', { hasText: uniqueTitle });
   await expect(archivedRow).toBeVisible({ timeout: 5000 });
 
@@ -296,7 +301,8 @@ test('массовая архивация выполненных из меню �
 
   await window.locator('.task-card', { hasText: uniqueTitle }).first().click();
   // Селект столбца в стиле shadcn: триггер-кнопка → пункт списка
-  await window.getByLabel('Столбец задачи').click();
+  // (скоуп по диалогу деталей — см. тест архивации выше)
+  await window.getByRole('dialog', { name: 'Детали задачи' }).getByLabel('Столбец задачи').click();
   await window.getByRole('option', { name: 'Done', exact: true }).click();
   await window.keyboard.press('Escape'); // закрываем детали — дальше работаем с доской
   const doneColumn = window.locator("[data-column-id='done']");
@@ -384,7 +390,8 @@ test('цвет тега из палитры в деталях и цвет сто
   // Детали: клик по чипу тега открывает палитру — выбираем янтарный
   await card.first().click();
   const dialog = window.getByRole('dialog', { name: 'Детали задачи' });
-  await dialog.getByRole('button', { name: `#${uniqueTag}` }).click();
+  // v1.22.0: чип тега пишется без решётки — доступное имя = имя тега
+  await dialog.getByRole('button', { name: uniqueTag, exact: true }).click();
   await dialog.getByRole('button', { name: 'Янтарный' }).click();
   // чип в деталях перекрасился (класс tag-chip--amber)
   await expect(dialog.locator('.tag-chip--amber')).toBeVisible();
@@ -397,7 +404,7 @@ test('цвет тега из палитры в деталях и цвет сто
 
   // Кастомный hex: открываем пикер, вводим HEX и применяем «Выбрать»;
   // чип перекрашивается классом tag-chip--custom с инлайн --chip-color
-  await dialog.getByRole('button', { name: `#${uniqueTag}` }).click();
+  await dialog.getByRole('button', { name: uniqueTag, exact: true }).click();
   await dialog.locator('.cp__hex-input').fill('#34c759');
   await dialog.getByRole('button', { name: 'Выбрать' }).click();
   const customChip = dialog.locator('.tag-chip--custom');
@@ -435,14 +442,20 @@ test('шестерёнка открывает модал настроек, см�
     await dialog.locator('.ct-card').first().getByRole('button', { name: 'Удалить тему?' }).click();
     const confirm = window.getByRole('dialog', { name: 'Удалить тему?' });
     await confirm.getByRole('button', { name: 'Удалить', exact: true }).click();
-    await expect
-      .poll(() => dialog.locator('.ct-card').count())
-      .toBeLessThan(1);
+    await expect.poll(() => dialog.locator('.ct-card').count()).toBeLessThan(1);
   }
 
-  // Радио-карточка «Тёмная» применяется немедленно: data-theme на <html>
+  // v1.21.0: профиль закрепляет базовый режим (лес — тёмный)…
+  await dialog.getByRole('radio', { name: 'Лес' }).click();
+  await expect(window.locator('html')).toHaveAttribute('data-profile', 'forest');
+  await expect(window.locator('html')).toHaveAttribute('data-theme', 'dark');
+
+  // …а выбор режима темы после профиля применяется: профиль
+  // снимается, базовый режим — выбранный (раньше клик по «Тёмная»
+  // при активном профиле ничего не менял — фикс v1.21.0)
   await dialog.getByRole('radio', { name: 'Тёмная' }).click();
   await expect(window.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(window.locator('html')).not.toHaveAttribute('data-profile', 'forest');
 
   // Возврат к системной теме; закрытие модала по Esc
   await dialog.getByRole('radio', { name: 'Системная' }).click();
@@ -470,9 +483,7 @@ test('настройки v1.20.0: сайдбар-вкладки, клон про
     await dialog.locator('.ct-card').first().getByRole('button', { name: 'Удалить тему?' }).click();
     const confirm = window.getByRole('dialog', { name: 'Удалить тему?' });
     await confirm.getByRole('button', { name: 'Удалить', exact: true }).click();
-    await expect
-      .poll(() => dialog.locator('.ct-card').count())
-      .toBeLessThan(1);
+    await expect.poll(() => dialog.locator('.ct-card').count()).toBeLessThan(1);
   }
 
   // Сайдбар: активна вкладка «Внешний вид», остальные четыре на месте;
@@ -494,7 +505,7 @@ test('настройки v1.20.0: сайдбар-вкладки, клон про
     dialog.getByRole('switch', { name: 'Системные уведомления о дедлайнах' }),
   ).toBeVisible();
   await dialog.getByRole('tab', { name: 'О приложении' }).click();
-  await expect(dialog.getByText('1.20.0')).toBeVisible();
+  await expect(dialog.getByText(/^\d+\.\d+\.\d+$/)).toBeVisible();
   await dialog.getByRole('tab', { name: 'Внешний вид' }).click();
   await expect(dialog.locator('.pv__stage')).toBeVisible();
 
@@ -505,13 +516,19 @@ test('настройки v1.20.0: сайдбар-вкладки, клон про
   await expect(editor).toBeVisible({ timeout: 5000 });
   await expect(editor.getByLabel('Название')).toHaveValue('Ледник (копия)');
 
-  // Сохраняем клон без правок: тема применяется немедленно
-  // (data-profile=custom, как у любой своей темы)
+  // Сохраняем клон без правок: тема НЕ применяется автоматически
+  // (v1.21.0 — оформление меняется только явным выбором карточки;
+  // data-profile остаётся прежним, не custom)
   await editor.getByRole('button', { name: 'Сохранить', exact: true }).click();
-  await expect(window.locator('html')).toHaveAttribute('data-profile', 'custom');
   await expect(editor).toHaveCount(0, { timeout: 5000 });
+  await expect(window.locator('html')).not.toHaveAttribute('data-profile', 'custom');
 
-  // Сетка квадратных карточек: клон появился и активен; карточка
+  // Применяем сохранённую тему кликом по карточке сетки — теперь
+  // она активна (data-profile=custom, как у любой своей темы)
+  await dialog.locator('.ct-card__main').first().click();
+  await expect(window.locator('html')).toHaveAttribute('data-profile', 'custom');
+
+  // Сетка квадратных карточек: клон на месте и активен; карточка
   // действительно квадратная (aspect-ratio, допуск на сабпиксели)
   const card = dialog.locator('.ct-card--active');
   await expect(card).toHaveCount(1);
@@ -642,26 +659,117 @@ test('колесо мыши прокручивает столбцы доски �
     el.scrollLeft = 0;
   });
 
-  // Курсор над заголовком первого столбца (вне .board-col__list):
-  // вертикального потребителя нет — колесо обязано уйти в доску.
-  // mouse.wheel диспатчит настоящее событие через CDP — слушатель
-  // в KanbanBoard получает его и перенаправляет дельту в scrollLeft
+  // v1.22.0: зона столбца включает ЗАГОЛОВОК — колесо над ним скроллит
+  // список этого столбца, пока вертикали есть куда ехать. Для
+  // детерминированной проверки горизонтального перенаправления
+  // предварительно прокручиваем список первого столбца ДО КОНЦА:
+  // вертикаль исчерпана — колесо обязано уйти в доску. mouse.wheel
+  // диспатчит настоящее событие через CDP — слушатель KanbanBoard
+  // получает его и перенаправляет дельту в scrollLeft
+  const firstList = window.locator('.board-col__list').first();
+  await firstList.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
   await window.mouse.move(boardBox.x + 120, boardBox.y + 16);
   await window.mouse.wheel(0, 600);
-  await expect
-    .poll(() => board.evaluate((el) => el.scrollLeft))
-    .toBeGreaterThan(0);
+  await expect.poll(() => board.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
 
-  // Обратное направление откатывает доску влево. Точное значение
-  // зависит от clamp у правого края (дельта могла упереться в max),
-  // поэтому сравниваем со значением ДО отката, а не с нулём
+  // Обратное направление откатывает доску влево. Список первого
+  // столбца возвращаем к началу (вверх больше некуда) — дельта
+  // снова обязана уйти в доску. Точное значение зависит от clamp
+  // у правого края (дельта могла упереться в max), поэтому
+  // сравниваем со значением ДО отката, а не с нулём
   const scrolled = await board.evaluate((el) => el.scrollLeft);
+  await firstList.evaluate((el) => {
+    el.scrollTop = 0;
+  });
   await window.mouse.wheel(0, -600);
-  await expect
-    .poll(() => board.evaluate((el) => el.scrollLeft))
-    .toBeLessThan(scrolled);
+  await expect.poll(() => board.evaluate((el) => el.scrollLeft)).toBeLessThan(scrolled);
 
   await app.close();
+});
+
+test('сайдбар v1.22.0: сворачивание, архив из сайдбара, вкладка хоткеев', async () => {
+  const app = await launchApp();
+  const window = await mainWindow(app);
+  await window.waitForLoadState('domcontentloaded');
+  await signInAndOnboard(window);
+
+  // Сайдбар на месте: пункт архива в навигации, профиль в нижнем блоке
+  const sidebar = window.locator('.app-sidebar');
+  await expect(sidebar).toBeVisible({ timeout: 5000 });
+  await expect(window.locator('.sidebar-item', { hasText: 'Архив' })).toBeVisible();
+  await expect(window.locator('.sidebar-profile')).toBeVisible();
+  await expect(window.locator('.sidebar-gear')).toBeVisible();
+
+  // Свёрнутость: класс-модификатор по кнопке с точным именем
+  // («Свернуть/Развернуть панель» —substring-матч ловил бы обе)
+  await window.getByRole('button', { name: 'Свернуть панель', exact: true }).click();
+  await expect(sidebar).toHaveClass(/app-sidebar--collapsed/);
+  await window.getByRole('button', { name: 'Развернуть панель', exact: true }).click();
+  await expect(sidebar).not.toHaveClass(/app-sidebar--collapsed/);
+
+  // Архив из сайдбара (aria-label как у прежней кнопки тулбара);
+  // закрываем окно по «Закрыть»
+  await window.getByRole('button', { name: 'Открыть архив' }).click();
+  const archiveDialog = window.getByRole('dialog', { name: 'Архив выполненных задач' });
+  await expect(archiveDialog).toBeVisible({ timeout: 5000 });
+  await window.getByRole('button', { name: 'Закрыть', exact: true }).click();
+  await expect(archiveDialog).toHaveCount(0, { timeout: 5000 });
+
+  // Вкладка «Горячие клавиши» в настройках: 7 строк комбинаций
+  await window.getByRole('button', { name: 'Настройки' }).click();
+  const dialog = window.getByRole('dialog', { name: 'Настройки' });
+  await expect(dialog).toBeVisible({ timeout: 5000 });
+  await dialog.getByRole('tab', { name: 'Горячие клавиши' }).click();
+  await expect(dialog.locator('.hotkeys__row')).toHaveCount(7);
+  await expect(dialog.locator('kbd').first()).toBeVisible();
+  await window.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0, { timeout: 5000 });
+
+  await app.close();
+});
+
+test('дедлайн-уведомление доносит тост в текущей теме (v1.22.0)', async () => {
+  const app = await launchApp();
+  const window = await mainWindow(app);
+  await window.waitForLoadState('domcontentloaded');
+  await signInAndOnboard(window);
+
+  // Задача с близким дедлайном (2 ч < порога 24 ч) через API.
+  // Владелец 'local': до первого session:owner наблюдатель смотрит
+  // именно этого владельца, и первый тик ПЕРЕЗАПУСКА (до загрузки
+  // страницы) уже увидит задачу — событие уйдёт в pending и будет
+  // донесено по 'app-ready'
+  const title = `E2E-дедлайн-${Date.now()}`;
+  await window.evaluate(async (taskTitle) => {
+    await window.taskApi.tasks.create(
+      {
+        title: taskTitle,
+        description: '',
+        deadline: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+        priority: 'medium',
+        tags: [],
+        columnId: 'todo',
+      },
+      'local',
+    );
+  }, title);
+  await app.close();
+
+  // Перезапуск: первый тик опережает загрузку страницы, событие
+  // теряется — replayPending по 'app-ready' доносит тост приложению
+  const app2 = await launchApp();
+  const window2 = await mainWindow(app2);
+  await window2.waitForLoadState('domcontentloaded');
+  const toast = window2.locator('.toast--info', { hasText: title });
+  await expect(toast).toBeVisible({ timeout: 10000 });
+  // Тост следует текущей теме: фон из CSS-переменных поверхностей,
+  // а не зашитый тёмный #334155 (rgb(51, 65, 85)) прежних версий
+  const bg = await toast.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(bg).not.toBe('rgb(51, 65, 85)');
+  await expect(toast).toContainText(title);
+  await app2.close();
 });
 
 test('выход из профиля возвращает на экран входа', async () => {
@@ -671,16 +779,16 @@ test('выход из профиля возвращает на экран вхо
 
   const email = await signInAndOnboard(window);
 
-  // Чип профиля открывает дропдаун с данными профиля
-  await expect(window.locator('.titlebar__profile')).toBeVisible({ timeout: 5000 });
-  await window.locator('.titlebar__profile').click();
-  await expect(window.locator('.titlebar__profile-dropdown')).toBeVisible();
+  // Чип профиля в сайдбаре открывает дропдаун с данными профиля
+  await expect(window.locator('.sidebar-profile')).toBeVisible({ timeout: 5000 });
+  await window.locator('.sidebar-profile').click();
+  await expect(window.locator('.sidebar-profile__dropdown')).toBeVisible();
 
   // «Выйти» закрывает сессию — приложение возвращается к экрану входа
   await window.getByRole('menuitem', { name: 'Выйти' }).click();
   await expect(window.locator('.auth-card')).toBeVisible({ timeout: 5000 });
-  // чип профиля скрыт, FAB на экране входа нет
-  await expect(window.locator('.titlebar__profile')).toHaveCount(0);
+  // сайдбар скрыт (нет профиля), FAB на экране входа нет
+  await expect(window.locator('.app-sidebar')).toHaveCount(0);
   await expect(window.getByRole('button', { name: 'Создать задачу', exact: true })).toHaveCount(0);
 
   // Повторный вход тем же профилем снова открывает доску (когда профиль
@@ -691,7 +799,7 @@ test('выход из профиля возвращает на экран вхо
     await window.getByPlaceholder('Не меньше 6 символов').fill('e2e-password');
     await window.getByRole('button', { name: 'Войти' }).click();
     await expect(window.locator('.auth-card')).toHaveCount(0, { timeout: 5000 });
-    await expect(window.locator('.titlebar__profile')).toBeVisible({ timeout: 5000 });
+    await expect(window.locator('.sidebar-profile')).toBeVisible({ timeout: 5000 });
   }
 
   await app.close();

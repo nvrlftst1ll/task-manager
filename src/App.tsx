@@ -24,6 +24,7 @@ import { useCustomThemesStore } from './store/customThemesStore';
 import { useUiStore } from './store/uiStore';
 import { useTheme } from './hooks/useTheme';
 import { useHotkeys } from './hooks/useHotkeys';
+import { useDeadlineToast } from './hooks/useDeadlineToast';
 import { TitleBar } from './components/TitleBar';
 import { ToastStack } from './components/Toast';
 import { TaskFormModal } from './components/TaskFormModal';
@@ -35,6 +36,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { Fab } from './components/Fab';
 import { BoardPage } from './pages/BoardPage';
 import { AuthScreen } from './components/AuthScreen';
+import { AppSidebar } from './components/AppSidebar';
 import { ensureOwnerSeed, getTaskApi } from './lib/api';
 import { isFabVisible } from './lib/fab';
 
@@ -126,6 +128,10 @@ export default function App() {
 
   useTheme();
   useHotkeys();
+  // Внутренние уведомления о дедлайнах (v1.22.0): тост в текущей
+  // цветовой теме рядом с системным уведомлением ОС (в браузерном
+  // фолбэке notifications нет — подписка пропускается)
+  useDeadlineToast();
 
   // До готовности стора сессии не рендерим ничего лишнего
   if (!ready) return null;
@@ -133,7 +139,20 @@ export default function App() {
   return (
     <div className="app-shell">
       <TitleBar />
-      <main className="app-body">{profile === null ? <AuthScreen /> : <BoardPage />}</main>
+      <main className="app-body">
+        {/* Рабочий стол вошедшего профиля (v1.22.0): слева
+            сворачиваемый сайдбар (архив/профиль/настройки),
+            справа — страница доски. Экран входа живёт без сайдбара,
+            шестерёнка настроек остаётся в шапке */}
+        {profile === null ? (
+          <AuthScreen />
+        ) : (
+          <div className="app-workspace">
+            <AppSidebar />
+            <BoardPage />
+          </div>
+        )}
+      </main>
 
       {/* Плавающая кнопка — только на доске профиля; модалки
           перекрывают её своим оверлеем (z-index 60 против 40) */}

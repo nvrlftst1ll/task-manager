@@ -571,6 +571,24 @@ export function ColorPicker({ value, presets, onChange, onDone }: ColorPickerPro
         />
       </div>
 
+      {/* Предпросмотр цвета (v1.22.0): слева — исходное значение
+          (цвет на момент открытия), справа — текущий драйфт; живой
+          отклик до применения, доступно — role img с двумя метками */}
+      <div
+        className="cp__preview"
+        role="img"
+        aria-label={t('colorPicker.previewAria', {
+          from: colorToHex(value).toUpperCase(),
+          to: draft.hex.toUpperCase(),
+        })}
+      >
+        <span className="cp__preview-old" style={{ background: colorToHex(value) }} />
+        <span className="cp__preview-arrow" aria-hidden="true">
+          →
+        </span>
+        <span className="cp__preview-new" style={{ background: draft.hex }} />
+      </div>
+
       {/* Переключатель формата полей */}
       <div className="cp__formats" role="radiogroup" aria-label={t('colorPicker.formatLabel')}>
         {FORMATS.map((fmt) => (

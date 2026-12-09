@@ -7,7 +7,7 @@
 // цветов — CSS-переменные тем в global.css; здесь — только
 // статические превью для свотчей и подсказок пикера.
 // ============================================================
-import type { ColorProfile, CustomThemeColors } from '../types';
+import type { ColorProfile, CustomThemeBaseColorKey, CustomThemeColors, CustomThemeSlotKey } from '../types';
 
 /**
  * Мини-превью палитр профилей для карточек настроек: те же 4 цвета,
@@ -41,7 +41,7 @@ export const NEW_THEME_COLORS: CustomThemeColors = {
  * и готовых профилей (фон/столбцы/текст). Клик по подсказке в
  * ColorPicker применяет цвет и закрывает пикер.
  */
-export const COLOR_SUGGESTIONS: Record<keyof CustomThemeColors, readonly string[]> = {
+export const COLOR_SUGGESTIONS: Record<CustomThemeBaseColorKey, readonly string[]> = {
   appBg: ['#f1f5f9', '#f2f2f0', '#f7f7f7', '#f2f1ef', '#e2e8f0', '#0f172a', '#181c14', '#27374d'],
   columns: ['#f8fafc', '#f5f5f4', '#fafaf9', '#eeeeee', '#e2e8f0', '#1e293b', '#3c3d37', '#526d82'],
   cards: ['#ffffff', '#fdfdfd', '#f8fafc', '#f6f5f3', '#e2e8f0'],
@@ -49,6 +49,30 @@ export const COLOR_SUGGESTIONS: Record<keyof CustomThemeColors, readonly string[
   modals: ['#ffffff', '#fdfdfd', '#f8fafc', '#f5f5f4', '#1e293b', '#3c3d37'],
   lists: ['#ffffff', '#fdfdfd', '#f5f5f4', '#fafaf9', '#1e293b', '#526d82'],
 };
+
+// ============================================================
+// [START: Подсказки опциональных слотов тем (v1.22.0)]
+// Пресеты кнопок в ColorPicker для слотов тонкой настройки:
+// окна/кнопки/шапка — поверхностные цвета, обводки — пограничные,
+// тост — панельные. Клик по подсказке применяет цвет слота.
+// ============================================================
+
+/** Hex-подсказки для опциональных слотов редактора тем. */
+export const SLOT_SUGGESTIONS: Record<CustomThemeSlotKey, readonly string[]> = {
+  taskDetail: ['#ffffff', '#fdfdfd', '#f8fafc', '#f5f5f4', '#1e293b', '#3c3d37'],
+  cardForm: ['#ffffff', '#fdfdfd', '#f8fafc', '#f5f5f4', '#1e293b', '#3c3d37'],
+  settingsWindow: ['#ffffff', '#fdfdfd', '#f8fafc', '#f5f5f4', '#1e293b', '#3c3d37'],
+  windowOutline: ['#e2e8f0', '#e5e5e2', '#e6e4e1', '#d0cecb', '#334155', '#475569'],
+  buttons: ['#ffffff', '#fdfdfd', '#f8fafc', '#f5f5f4', '#1e293b', '#3c3d37'],
+  buttonOutline: ['#cbd5e1', '#d3d3d0', '#d0cecb', '#d8d8d8', '#475569', '#64748b'],
+  columnOutline: ['#e2e8f0', '#e5e5e2', '#e6e4e1', '#d8d8d8', '#334155', '#475569'],
+  cardOutline: ['#e2e8f0', '#e5e5e2', '#e6e4e1', '#d8d8d8', '#334155', '#475569'],
+  toast: ['#ffffff', '#fdfdfd', '#f8fafc', '#1e293b', '#3c3d37', '#334155'],
+  titleBar: ['#ffffff', '#fbfaf9', '#f7f7f7', '#e8e8e6', '#141d2e', '#2c2e27'],
+};
+// ============================================================
+// [END: Подсказки опциональных слотов тем]
+// ============================================================
 
 // ============================================================
 // [START: Палитры для клонирования встроенных тем (v1.20.0)]

@@ -19,6 +19,9 @@
 // закрывают (Esc гасится, чтобы не закрыть модал-хозяин),
 // работает typeahead по первой букве. Фокус возвращается
 // на триггер. ARIA: listbox + option + aria-activedescendant.
+// v1.21.0: закрытие — выходная анимация (select-menu--out,
+// 130 мс): попап доигрывает fade-out на прежнем месте
+// (позиция не сбрасывается до конца размонтирования).
 // ============================================================
 import {
   useCallback,
@@ -32,6 +35,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { useClosing } from '../hooks/useClosing';
 import { IconCheck, IconChevronDown } from './icons';
 
 /** Пункт списка: значение, лейбл, ведущая иконка (16px). */
@@ -70,6 +74,8 @@ const MENU_MAX_HEIGHT = 240;
 const MENU_GAP = 6;
 /** Отступ от краёв окна (px). */
 const VIEWPORT_MARGIN = 8;
+/** Длительность выходной анимации списка (CSS: select-menu-out 0.12s). */
+const MENU_EXIT_MS = 130;
 
 interface MenuPosition {
   left: number;
@@ -86,7 +92,10 @@ function computePosition(rect: DOMRect): MenuPosition {
   const flipUp = spaceBelow < Math.min(MENU_MAX_HEIGHT, 160) && spaceAbove > spaceBelow;
   const maxHeight = Math.min(MENU_MAX_HEIGHT, flipUp ? spaceAbove : spaceBelow);
   return {
-    left: Math.max(VIEWPORT_MARGIN, Math.min(rect.left, window.innerWidth - rect.width - VIEWPORT_MARGIN)),
+    left: Math.max(
+      VIEWPORT_MARGIN,
+      Math.min(rect.left, window.innerWidth - rect.width - VIEWPORT_MARGIN),
+    ),
     top: flipUp ? rect.top - MENU_GAP : rect.bottom + MENU_GAP,
     minWidth: Math.max(rect.width, 200),
     maxHeight: Math.max(maxHeight, 120),
@@ -120,6 +129,10 @@ export function Select<T extends string>({
   const typeaheadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const menuId = useId();
 
+  // Выходная анимация (v1.21.0): попап доигрывает fade-out и
+  // размонтируется через 130 мс после закрытия
+  const { mounted, closing } = useClosing(open, MENU_EXIT_MS);
+
   const selected = useMemo(() => options.find((o) => o.value === value), [options, value]);
 
   /** Текст лейбла пункта для typeahead (строки; ReactNode пропускаем). */
@@ -142,10 +155,12 @@ export function Select<T extends string>({
     setOpen(true);
   }, [options, value]);
 
-  /** Закрыть попап и вернуть фокус триггеру (фокус после рендера). */
+  /** Закрыть попап и вернуть фокус триггеру (фокус после рендера).
+   *  Позиция НЕ сбрасывается: выходную анимацию (130 мс) список
+   *  доигрывает на прежнем месте; свежая позиция посчитается при
+   *  следующем открытии (openMenu). */
   const closeMenu = useCallback((focusTrigger = true) => {
     setOpen(false);
-    setPosition(null);
     if (focusTrigger) triggerRef.current?.focus();
   }, []);
 
@@ -261,7 +276,12 @@ export function Select<T extends string>({
   /** Клавиатура ЗАКРЫТОГО триггера: открытие списком. */
   const handleTriggerKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
     if (disabled) return;
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter' || event.key === ' ') {
+    if (
+      event.key === 'ArrowDown' ||
+      event.key === 'ArrowUp' ||
+      event.key === 'Enter' ||
+      event.key === ' '
+    ) {
       event.preventDefault();
       if (!open) openMenu();
     }
@@ -354,65 +374,67 @@ export function Select<T extends string>({
         <IconChevronDown size={14} className="select-trigger__chevron" />
       </button>
 
-      {open && position && createPortal(
-        <div
-          ref={menuRef}
-          className="select-popover"
-          style={popoverStyle}
-          tabIndex={-1}
-          role="listbox"
-          id={menuId}
-          aria-label={ariaLabel}
-          aria-activedescendant={activeIndex >= 0 ? `${menuId}-option-${activeIndex}` : undefined}
-          onKeyDown={handleMenuKeyDown}
-        >
+      {mounted &&
+        position &&
+        createPortal(
           <div
-            className="select-menu"
-            style={{ maxHeight: position.maxHeight }}
-            role="presentation"
+            ref={menuRef}
+            className="select-popover"
+            style={popoverStyle}
+            tabIndex={-1}
+            role="listbox"
+            id={menuId}
+            aria-label={ariaLabel}
+            aria-activedescendant={activeIndex >= 0 ? `${menuId}-option-${activeIndex}` : undefined}
+            onKeyDown={handleMenuKeyDown}
           >
-            {label !== undefined && label !== '' && (
-              <div className="select-menu__label" role="presentation">
-                {label}
+            <div
+              className={closing ? 'select-menu select-menu--closing' : 'select-menu'}
+              style={{ maxHeight: position.maxHeight }}
+              role="presentation"
+            >
+              {label !== undefined && label !== '' && (
+                <div className="select-menu__label" role="presentation">
+                  {label}
+                </div>
+              )}
+              <div className="select-menu__list" ref={listRef} role="presentation">
+                {options.map((option, index) => {
+                  const isSelected = option.value === value;
+                  const isActive = index === activeIndex;
+                  return (
+                    <div
+                      key={option.value}
+                      id={`${menuId}-option-${index}`}
+                      role="option"
+                      aria-selected={isSelected}
+                      aria-disabled={option.disabled || undefined}
+                      className={
+                        `select-option${isSelected ? ' select-option--selected' : ''}` +
+                        `${isActive ? ' select-option--active' : ''}` +
+                        `${option.disabled ? ' select-option--disabled' : ''}`
+                      }
+                      tabIndex={-1}
+                      onMouseEnter={() => setActiveIndex(index)}
+                      onClick={() => choose(option)}
+                    >
+                      {option.icon ? (
+                        <span className="select-option__icon">{option.icon}</span>
+                      ) : null}
+                      <span className="select-option__label">{option.label}</span>
+                      {isSelected && (
+                        <span className="select-option__check">
+                          <IconCheck size={14} />
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
-            )}
-            <div className="select-menu__list" ref={listRef} role="presentation">
-              {options.map((option, index) => {
-                const isSelected = option.value === value;
-                const isActive = index === activeIndex;
-                return (
-                  <div
-                    key={option.value}
-                    id={`${menuId}-option-${index}`}
-                    role="option"
-                    aria-selected={isSelected}
-                    aria-disabled={option.disabled || undefined}
-                    className={
-                      `select-option${isSelected ? ' select-option--selected' : ''}` +
-                      `${isActive ? ' select-option--active' : ''}` +
-                      `${option.disabled ? ' select-option--disabled' : ''}`
-                    }
-                    tabIndex={-1}
-                    onMouseEnter={() => setActiveIndex(index)}
-                    onClick={() => choose(option)}
-                  >
-                    {option.icon ? (
-                      <span className="select-option__icon">{option.icon}</span>
-                    ) : null}
-                    <span className="select-option__label">{option.label}</span>
-                    {isSelected && (
-                      <span className="select-option__check">
-                        <IconCheck size={14} />
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
             </div>
-          </div>
-        </div>,
-        document.body,
-      )}
+          </div>,
+          document.body,
+        )}
     </>
   );
 }

@@ -11,8 +11,8 @@ export const APP_VERSION: string = typeof __APP_VERSION__ !== 'undefined' ? __AP
 /** Лицензия проекта (см. LICENSE). */
 export const APP_LICENSE = 'MIT';
 
-/** Автор (package.json → author). */
-export const APP_AUTHOR = 'Task Manager Team';
+/** Автор (package.json → author; v1.22.0 — nvrlftst1ll inc.). */
+export const APP_AUTHOR = 'nvrlftst1ll inc.';
 
 /**
  * Диагностическая строка для баг-репорта: версия, платформа,

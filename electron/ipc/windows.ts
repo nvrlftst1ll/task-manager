@@ -33,6 +33,20 @@ const SPLASH_MIN_MS = 1000;
 /** Аварийный таймаут: если 'app-ready' не пришёл, показываем окно всё равно. */
 const SPLASH_TIMEOUT_MS = 15_000;
 
+/** Подписчики 'app-ready' (выстреливают вместе с reveal окна). */
+const appReadyListeners: Array<() => void> = [];
+
+/**
+ * Подписка на событие готовности renderer (v1.22.0): слушатель
+ * вызывается в момент обработки 'app-ready'. Использует наблюдатель
+ * дедлайнов — повторная доставка недавних уведомлений в подписанное
+ * приложение. Регистрация возможна в любой момент до события.
+ * @param cb обработчик без аргументов
+ */
+export function onAppReady(cb: () => void): void {
+  appReadyListeners.push(cb);
+}
+
 let splashWindow: BrowserWindow | null = null;
 /** Date.now() в момент создания окна заставки — старт отсчёта минимума. */
 let splashStartedAt = 0;
@@ -372,6 +386,9 @@ export function registerWindowIpc(): void {
     // был готов быстрее, досылаем остаток задержки
     const delay = Math.max(0, SPLASH_MIN_MS - (Date.now() - splashStartedAt));
     setTimeout(revealMainWindow, delay);
+    // v1.22.0: renderer смонтирован и подписался — доносим ему
+    // уведомления, пришедшиеся на загрузку страницы
+    for (const listener of appReadyListeners.splice(0)) listener();
   });
 
   ipcMain.on('window:minimize', () => mainWindow?.minimize());

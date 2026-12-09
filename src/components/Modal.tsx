@@ -8,9 +8,16 @@
 // Вложенные модалы: работает общий стек — трап активен только у
 // верхнего диалога, иначе внешний модал перетягивал бы фокус
 // обратно из вложенного.
+// v1.21.0: выходная анимация — при закрытии окно остаётся в DOM
+// на 160 мс с классами overlay--closing/modal--closing (fade-out,
+// см. useClosing) и размонтируется после неё. Содержимое — снапшот
+// последнего открытого рендера: вызывающие стороны гасят children
+// по open («{open && <TaskForm/>}»), без снапшота окно схлопывалось
+// бы в пустую рамку на время анимации.
 // ============================================================
 import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { useClosing } from '../hooks/useClosing';
 import { useTranslation } from '../lib/i18n';
 import { IconX } from './icons';
 
@@ -37,6 +44,9 @@ const openModalStack: HTMLDivElement[] = [];
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/** Длительность выходной анимации (CSS: overlay-out/modal-out 0.15s). */
+const MODAL_EXIT_MS = 160;
+
 export function Modal({
   open,
   title,
@@ -48,6 +58,14 @@ export function Modal({
 }: ModalProps) {
   const { t } = useTranslation();
   const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  // Выходная анимация (v1.21.0): узел держится в DOM в фазе closing
+  const { mounted, closing } = useClosing(open, MODAL_EXIT_MS);
+
+  // Снапшот содержимого: пока окно открыто — актуальные children;
+  // в фазе закрытия рендерится последний открытый вариант
+  const lastChildren = useRef(children);
+  if (open) lastChildren.current = children;
 
   // Esc закрывает окно; слушатель вешается только пока окно открыто
   useEffect(() => {
@@ -67,9 +85,8 @@ export function Modal({
     if (!dialog) return;
 
     // Кто открыл модал — туда вернём фокус (кнопка-триггер и т.п.)
-    const previouslyFocused = document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null;
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     openModalStack.push(dialog);
     // Фокус на сам диалог (tabIndex -1): не «прыгает» на первый
@@ -113,22 +130,32 @@ export function Modal({
     };
   }, [open]);
 
-  if (!open) return null;
+  // Содержимое: при открытии — живые children, при закрытии — снапшот
+  const body = open ? children : lastChildren.current;
+
+  if (!mounted) return null;
 
   return createPortal(
     <div
-      className="overlay"
+      className={closing ? 'overlay overlay--closing' : 'overlay'}
       onMouseDown={(event) => {
-        // Закрытие только по клику именно по фону, не по содержимому
+        // Закрытие только по клику именно по фону, не по содержимому;
+        // в фазе выхода клики по растворяющемуся оверлею игнорируем
+        if (closing) return;
         if (dismissible && event.target === event.currentTarget) onClose();
       }}
     >
       <div
         ref={dialogRef}
-        className={className ? `modal ${className}` : 'modal'}
+        className={
+          (className ? `modal ${className}` : 'modal') + (closing ? ' modal--closing' : '')
+        }
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        // Закрывающийся диалог уже не существует для скринридеров:
+        // содержимое — снапшот, фокус возвращён триггеру (160 мс fade)
+        aria-hidden={closing || undefined}
         style={{ maxWidth: width }}
       >
         <header className="modal__head">
@@ -144,7 +171,7 @@ export function Modal({
             </button>
           )}
         </header>
-        <div className="modal__body">{children}</div>
+        <div className="modal__body">{body}</div>
       </div>
     </div>,
     document.body,

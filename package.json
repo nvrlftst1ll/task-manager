@@ -1,11 +1,11 @@
 {
   "name": "task-manager",
   "productName": "Task Manager",
-  "version": "1.20.0",
+  "version": "1.22.0",
   "description": "Кроссплатформенный менеджер задач: Electron + React 18 + TypeScript + Zustand + better-sqlite3 (IPC)",
   "private": true,
   "main": "dist-electron/main.js",
-  "author": "Task Manager Team",
+  "author": "nvrlftst1ll inc.",
   "license": "MIT",
   "engines": {
     "node": ">=20.19"

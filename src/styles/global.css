@@ -17,6 +17,204 @@
    в v1.13.0 после VLM-дефекта «белый текст на светлом акценте».
    ============================================================ */
 
+/* ---------- Встроенные шрифты (v1.21.0) ---------- */
+/* Вариативные woff2 лежат в src/assets/fonts (Vite эмитит их в
+   dist/assets рядом с CSS — работает и на dev-сервере, и в file://
+   сборке Electron). Roboto / Inter / JetBrains Mono — срезы latin +
+   cyrillic (+ cyrillic-ext), прямое и курсивное начертания,
+   Unicode-range как у Google Fonts: браузер грузит только нужные
+   срезы. Monaspace Neon — сабсет latin+cyrillic (исходник —
+   variable webfont GitHub Monaspace v1.400, лицензия OFL).
+   Segoe UI и SF Pro остаются системными стеками: проприетарные
+   шрифты Microsoft/Apple нельзя распространять внутри приложения. */
+@font-face {
+  font-family: 'Roboto';
+  font-style: italic;
+  font-weight: 100 900;
+  font-stretch: 100%;
+  font-display: swap;
+  src: url('../assets/fonts/roboto-italic-cyrillic-ext.woff2') format('woff2');
+  unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+
+@font-face {
+  font-family: 'Roboto';
+  font-style: italic;
+  font-weight: 100 900;
+  font-stretch: 100%;
+  font-display: swap;
+  src: url('../assets/fonts/roboto-italic-cyrillic.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: 'Roboto';
+  font-style: italic;
+  font-weight: 100 900;
+  font-stretch: 100%;
+  font-display: swap;
+  src: url('../assets/fonts/roboto-italic-latin.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Roboto';
+  font-style: normal;
+  font-weight: 100 900;
+  font-stretch: 100%;
+  font-display: swap;
+  src: url('../assets/fonts/roboto-normal-cyrillic-ext.woff2') format('woff2');
+  unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+
+@font-face {
+  font-family: 'Roboto';
+  font-style: normal;
+  font-weight: 100 900;
+  font-stretch: 100%;
+  font-display: swap;
+  src: url('../assets/fonts/roboto-normal-cyrillic.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: 'Roboto';
+  font-style: normal;
+  font-weight: 100 900;
+  font-stretch: 100%;
+  font-display: swap;
+  src: url('../assets/fonts/roboto-normal-latin.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../assets/fonts/inter-italic-cyrillic-ext.woff2') format('woff2');
+  unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../assets/fonts/inter-italic-cyrillic.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../assets/fonts/inter-italic-latin.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../assets/fonts/inter-normal-cyrillic-ext.woff2') format('woff2');
+  unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../assets/fonts/inter-normal-cyrillic.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../assets/fonts/inter-normal-latin.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: italic;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url('../assets/fonts/jetbrains-mono-italic-cyrillic-ext.woff2') format('woff2');
+  unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: italic;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url('../assets/fonts/jetbrains-mono-italic-cyrillic.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: italic;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url('../assets/fonts/jetbrains-mono-italic-latin.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url('../assets/fonts/jetbrains-mono-normal-cyrillic-ext.woff2') format('woff2');
+  unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url('../assets/fonts/jetbrains-mono-normal-cyrillic.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url('../assets/fonts/jetbrains-mono-normal-latin.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Monaspace Neon';
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('../assets/fonts/monaspace-neon-var.woff2') format('woff2');
+}
+
 /* ---------- Переменные тем ---------- */
 :root {
   --bg: #f1f5f9;
@@ -118,35 +316,14 @@
      --font-mono — выбор в настройках подменяет --font-sans инлайном
      на <html> (до первого пейнта — theme-bootstrap.js), не трогая
      компоненты. Раньше здесь было 4 разных захардкоженных стека */
-  --font-sans:
-    'Segoe UI',
-    system-ui,
-    -apple-system,
-    Roboto,
-    'Helvetica Neue',
-    Arial,
-    sans-serif;
+  --font-sans: 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-mono:
-    ui-monospace,
-    'Cascadia Code',
-    'SF Mono',
-    'SFMono-Regular',
-    Menlo,
-    Consolas,
-    'Source Code Pro',
+    ui-monospace, 'Cascadia Code', 'SF Mono', 'SFMono-Regular', Menlo, Consolas, 'Source Code Pro',
     monospace;
 
   /* Коническое «колесо» пресета «Свой цвет»: единый токен вместо
      трёх копий градиента ( ColorPicker / свотч формы / свотч меню) */
-  --hue-wheel: conic-gradient(
-    from 0deg,
-    #e11d48,
-    #d97706,
-    #059669,
-    #0d9488,
-    #64748b,
-    #e11d48
-  );
+  --hue-wheel: conic-gradient(from 0deg, #e11d48, #d97706, #059669, #0d9488, #64748b, #e11d48);
 
   /* Радиусы — чётная шкала 4–16px: «диковинные» 3/7/9px округлены к
      ближайшему чётному (при равном расстоянии — вниз), чтобы у
@@ -591,42 +768,224 @@ kbd {
   min-width: 0;
 }
 
-/* Обёртка профиля — якорь для дропдауна */
-.titlebar__profile-wrap {
-  position: relative;
-  -webkit-app-region: no-drag; /* чип кликабелен в drag-зоне шапки */
+/* ============================================================
+   [START: Сайдбар приложения (v1.22.0)]
+   Рабочая область вошедшего профиля: слева сворачиваемый сайдбар
+   (архив + профиль с дропдауном и кнопка настроек рядом), справа —
+   страница доски. Сайдбар стилизован как прочие компоненты:
+   поверхность --panel, рамки --border, акценты темы; у кастомных
+   тем перекрашивается вместе с остальным интерфейсом. Сворачивание —
+   до иконок (58px) с анимацией ширины; состояние переживает
+   перезапуск (uiStore, localStorage).
+   ============================================================ */
+.app-workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
 }
 
-.titlebar__profile {
-  display: inline-flex;
+.app-sidebar {
+  flex: none;
+  width: 232px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-3);
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+  overflow: hidden;
+  transition: width 0.18s ease;
+}
+
+.app-sidebar--collapsed {
+  width: 58px;
+}
+
+/* Кнопка сворачивания: в развёрнутом сайдбаре иконка прижата
+   вправо (метки навигации не прыгают), в свёрнутом — центр */
+.sidebar-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  width: 100%;
+  height: 30px;
+  padding: 0 var(--space-5);
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.app-sidebar--collapsed .sidebar-toggle {
+  justify-content: center;
+  padding: 0;
+}
+
+.sidebar-toggle:hover {
+  background: var(--panel-alt);
+  color: var(--text);
+}
+
+/* Пункты сайдбара (архив): иконка + метка + бейдж счётчика */
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sidebar-item {
+  display: flex;
   align-items: center;
   gap: var(--space-4);
-  max-width: 240px;
-  padding: 3px var(--space-5) 3px var(--space-2);
-  border: 1px solid transparent;
+  width: 100%;
+  padding: var(--space-4) var(--space-5);
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--text-md);
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.sidebar-item:hover {
+  background: var(--panel-alt);
+  color: var(--text);
+}
+
+.sidebar-item__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-sidebar--collapsed .sidebar-item {
+  justify-content: center;
+  padding: var(--space-4) 0;
+}
+
+.app-sidebar--collapsed .sidebar-item__label {
+  display: none;
+}
+
+/* Бейдж числа архивных задач: в развёрнутом — пилюля справа,
+   в свёрнутом — мини-точка в углу иконки */
+.sidebar-item__badge {
+  flex: none;
+  margin-left: auto;
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 var(--space-2);
   border-radius: 999px;
+  background: var(--accent);
+  /* Текст бейджа — контрастная переменная темы (как у FAB) */
+  color: var(--accent-contrast, #fff);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.app-sidebar--collapsed .sidebar-item__badge {
+  position: absolute;
+  top: 3px;
+  right: 6px;
+  margin: 0;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  font-size: 10px;
+}
+
+/* Для позиционирования бейджа в свёрнутом виде */
+.sidebar-item {
+  position: relative;
+}
+
+/* Обёртка профиля — якорь дропдауна (absolute снизу-вверх) */
+.sidebar-profile-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+/* Нижний блок: профиль + кнопка настроек рядом («рядом с ней»);
+   в свёрнутом — колонка по центру */
+.sidebar-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: auto;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.app-sidebar--collapsed .sidebar-foot {
+  flex-direction: column;
+}
+
+.sidebar-profile {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
   cursor: pointer;
   transition:
     background 0.15s,
     border-color 0.15s;
 }
 
-.titlebar__profile:hover {
-  background: var(--bg-deep);
+.sidebar-profile:hover,
+.sidebar-profile--open {
+  background: var(--panel-alt);
+  border-color: var(--border);
 }
 
-.titlebar__profile--open {
-  background: var(--bg-deep);
-  border-color: var(--border-strong);
+.sidebar-profile__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.app-sidebar--collapsed .sidebar-profile {
+  justify-content: center;
+  padding: var(--space-2) 0;
+}
+
+.app-sidebar--collapsed .sidebar-profile__name {
+  display: none;
 }
 
 /* Аватар-кружок: тинт-пары палитры тегов (--tag-*-bg/--tag-*-fg) —
-   те же пары, что у чипов тегов: контраст инициалов гарантирован в
-   обеих темах (прежде фиксированный #fff на --col-* падал до
-   2.2:1 в тёмной теме, ui-design-аудит) */
-.titlebar__avatar {
+   контраст инициалов гарантирован в обеих темах */
+.sidebar-profile__avatar {
   width: 28px;
   height: 28px;
   flex: none;
@@ -640,45 +999,37 @@ kbd {
   user-select: none;
 }
 
-.titlebar__avatar--emerald {
+.sidebar-profile__avatar--emerald {
   background: var(--tag-emerald-bg);
   color: var(--tag-emerald-fg);
 }
 
-.titlebar__avatar--amber {
+.sidebar-profile__avatar--amber {
   background: var(--tag-amber-bg);
   color: var(--tag-amber-fg);
 }
 
-.titlebar__avatar--rose {
+.sidebar-profile__avatar--rose {
   background: var(--tag-rose-bg);
   color: var(--tag-rose-fg);
 }
 
-.titlebar__avatar--teal {
+.sidebar-profile__avatar--teal {
   background: var(--tag-teal-bg);
   color: var(--tag-teal-fg);
 }
 
-.titlebar__avatar--slate {
+.sidebar-profile__avatar--slate {
   background: var(--tag-slate-bg);
   color: var(--tag-slate-fg);
 }
 
-.titlebar__profile-name {
-  max-width: 170px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-md);
-  font-weight: 600;
-}
-
-/* Дропдаун профиля (паттерн меню столбца): шапка + «Выйти» */
-.titlebar__profile-dropdown {
+/* Дропдаун профиля — раскрывается ВВЕРХ (анкор в нижнем блоке):
+   шапка + «Выйти»; fade-анимации — общие с прочими поповерами */
+.sidebar-profile__dropdown {
   position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
+  bottom: calc(100% + 8px);
+  left: 0;
   z-index: 80;
   min-width: 220px;
   display: flex;
@@ -689,6 +1040,102 @@ kbd {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
+  animation: popover-in 0.12s ease-out;
+}
+
+.sidebar-profile__dropdown--out {
+  animation: popover-out 0.12s ease-in forwards;
+  pointer-events: none;
+}
+
+.sidebar-profile__head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-4) var(--space-5) var(--space-5);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: var(--space-1);
+}
+
+.sidebar-profile__head-name {
+  font-size: var(--text-md);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.sidebar-profile__head-email {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.sidebar-profile__head-since {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.sidebar-profile__logout {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-5);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--danger);
+  text-align: left;
+  font-size: var(--text-md);
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 0.12s,
+    color 0.12s;
+}
+
+.sidebar-profile__logout:hover {
+  background: var(--danger-soft);
+}
+
+/* Кнопка настроек рядом с профилем: иконка-шестерёнка. Фон следует
+   слоту «Кнопки» кастомной темы (--btn-bg), цвет иконки — цвет
+   текста темы (как у .btn): muted-вариант терялся на насыщенных
+   слотах (VLM-ревью v1.22.0) */
+.sidebar-gear {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--btn-bg, var(--panel));
+  color: var(--text);
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    color 0.15s;
+}
+
+.sidebar-gear:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+/* ============================================================
+   [END: Сайдбар приложения]
+   ============================================================ */
+
+/* Общие фазы для флип-поповеров (v1.21.0): меню столбца,
+   палитра тега, дропдаун профиля — только прозрачность */
+@keyframes popover-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes popover-out {
+  to {
+    opacity: 0;
+  }
 }
 
 .titlebar__profile-head {
@@ -780,7 +1227,8 @@ kbd {
 /* ---------- Панель поиска и фильтров ---------- */
 .board-page {
   flex: 1;
-  min-height: 0; /* высота доски = окно − titlebar − панель поиска */
+  min-width: 0; /* в строке .app-workspace не расталкивает сайдбар */
+  min-height: 0; /* высота доски = окно − titlebar − сайдбар − панель поиска */
   display: flex;
   flex-direction: column;
   padding: var(--space-8);
@@ -852,28 +1300,6 @@ kbd {
   font-size: var(--text-md);
   color: var(--text-muted);
   white-space: nowrap;
-}
-
-/* Кнопка «Архив» в правой зоне панели + бейдж числа архивных задач */
-.toolbar__archive-btn {
-  position: relative;
-  flex: none;
-}
-
-.toolbar__archive-badge {
-  display: inline-grid;
-  place-items: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 var(--space-2);
-  border-radius: 999px;
-  background: var(--accent);
-  /* Текст бейджа — контрастная переменная: у каждой темы/профиля/
-     кастомной темы она согласована со своим акцентом (раньше
-     держали три точечных оверрайда для dark/forest/ocean) */
-  color: var(--accent-contrast, #fff);
-  font-size: var(--text-xs);
-  font-weight: 700;
 }
 
 /* ---------- Списки-селекты в стиле shadcn/ui ---------- */
@@ -1098,6 +1524,22 @@ kbd {
   to {
     opacity: 1;
     transform: none;
+  }
+}
+
+/* Закрывающийся список (v1.21.0): fade-out зеркально входу;
+   pointer-events none — растворяющийся список не ловит клики
+   (иначе можно «выбрать» пункт уже закрытого селекта) */
+.select-menu--closing,
+.dtp--closing {
+  animation: select-menu-out 0.12s ease-in forwards;
+  pointer-events: none;
+}
+
+@keyframes select-menu-out {
+  to {
+    opacity: 0;
+    transform: translateY(-2px) scale(0.98);
   }
 }
 
@@ -1451,7 +1893,6 @@ kbd {
   }
 }
 
-
 /* ---------- Канбан-доска ---------- */
 /* Горизонтальный «коридор»: при нехватке места столбцы СЖИМАЮТСЯ
    до 250px (flex-shrink: 1) — развёрнутое/полноэкранное окно
@@ -1510,7 +1951,9 @@ kbd {
   /* relative — якорь для цветной полоски ::before (верхний край) */
   position: relative;
   border-radius: var(--radius);
-  border: 1px solid var(--border);
+  /* v1.22.0: обводка столбца — отдельный слот кастомной темы
+     (--outline-column); у встроенных тем его нет — прежняя --border */
+  border: 1px solid var(--outline-column, var(--border));
   /* Поверхность столбца (v1.19.0): сплошной цвет из темы либо
      подготовленное значение кастомной темы — полупрозрачный rgba
      или градиент; встроенные темы задают только --column-bg */
@@ -1534,6 +1977,27 @@ kbd {
 .board-col--over {
   border-color: var(--accent);
   box-shadow: var(--shadow-focus);
+}
+
+/* Плавное «раскрытие» столбца при броске (v1.22.0): во время drag
+   оригинал полупрозрачен (0.45) и в пунктирной рамке, ghost живёт в
+   DragOverlay; при отпускании кнопки призрак исчезает мгновенно, и
+   без анимации столбец «вщёлкивался» скачком. Класс ставится
+   KanbanBoard на 260 мс (droppedId) — keyframe выводит столбец к
+   полному виду: проявление + лёгкое расширение из 0.94 масштаба */
+.board-col--dropped {
+  animation: col-drop-in 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.1);
+}
+
+@keyframes col-drop-in {
+  from {
+    opacity: 0.45;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 /* Компактный «призрак» столбца в DragOverlay: цвет-маркер,
@@ -1752,6 +2216,14 @@ kbd {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
+  animation: popover-in 0.12s ease-out;
+}
+
+/* Закрывающееся меню (v1.21.0): fade-out на прежнем месте —
+   сторону/сдвиг держит usePopoverFlip до размонтирования */
+.board-col__dropdown--out {
+  animation: popover-out 0.12s ease-in forwards;
+  pointer-events: none;
 }
 
 /* Флип меню столбца: у левого края окна или низа вьюпорта
@@ -1823,9 +2295,11 @@ kbd {
   max-height: 70vh;
 }
 
-/* Обёртка пикера внутри дропдауна: выравнивает по ряду свотчей */
+/* Обёртка пикера внутри дропдауна: выравнивает по ряду свотчей;
+   раскрытие — мягкий fade+сдвиг (v1.21.0) */
 .board-col__color-picker {
   padding: var(--space-1) var(--space-5) var(--space-3);
+  animation: picker-in 0.12s ease-out;
 }
 
 /* Разделитель секции массовой архивации в меню столбца */
@@ -1854,6 +2328,24 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
+  /* v1.22.0: тонкий аккуратный скроллбар по образцу .archive__list —
+     когда столбец заполнен, системная полоса не выглядит грубым
+     блоком и совпадает со скроллбаром доски */
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.board-col__list::-webkit-scrollbar {
+  width: 8px;
+}
+
+.board-col__list::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+.board-col__list::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .board-col__empty {
@@ -1918,7 +2410,8 @@ kbd {
 
 .task-card {
   background: var(--panel);
-  border: 1px solid var(--border);
+  /* v1.22.0: обводка карточки — отдельный слот кастомной темы */
+  border: 1px solid var(--outline-card, var(--border));
   border-radius: var(--radius-lg);
   padding: var(--space-5) var(--space-6);
   box-shadow: var(--shadow);
@@ -1949,21 +2442,29 @@ kbd {
   display: inline-block;
   font-size: var(--text-xs);
   font-weight: 600;
-  border-radius: 999px;
+  /* v1.22.0: скругление уменьшено (пилюля → radius-sm), синхронно
+     с чипами тегов — на карточках читаются как один ряд меток */
+  border-radius: var(--radius-sm);
   padding: var(--space-1) var(--space-4);
 }
 
+/* v1.22.0: приоритеты не «накрываются» палитрой темы — цвет чипа
+   выводится из собственного оттенка (warn/danger/текст темы)
+   колоромиксом: подложка — полупрозрачный тинт, текст — смесь
+   оттенка с цветом шрифта темы. Читается на любой поверхности
+   (карточки/модалки/списки), включая кастомные темы с любыми
+   яркостями фона и карточек */
 .chip--prio-low {
-  background: var(--bg-deep);
+  background: color-mix(in srgb, var(--text) 9%, transparent);
   color: var(--text-muted);
 }
 .chip--prio-medium {
-  background: var(--warn-soft);
-  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+  color: color-mix(in srgb, var(--warn) 70%, var(--text));
 }
 .chip--prio-high {
-  background: var(--danger-soft);
-  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: color-mix(in srgb, var(--danger) 70%, var(--text));
 }
 
 .task-card__overdue {
@@ -2036,9 +2537,11 @@ kbd {
   justify-content: center;
   gap: var(--space-3);
   padding: var(--space-4) var(--space-7);
-  border: 1px solid var(--border-strong);
+  /* v1.22.0: фон и обводка кнопок — отдельные слоты кастомной
+     темы; у встроенных тем переменных нет — прежние panel/border */
+  border: 1px solid var(--outline-btn, var(--border-strong));
   border-radius: var(--radius-md);
-  background: var(--panel);
+  background: var(--btn-bg, var(--panel));
   color: var(--text);
   font-size: var(--text-md);
   font-weight: 600;
@@ -2173,10 +2676,28 @@ kbd {
   display: flex;
   flex-direction: column;
   background: var(--modal-bg);
-  border: 1px solid var(--border);
+  /* v1.22.0: обводка окон — отдельный слот кастомной темы */
+  border: 1px solid var(--outline-window, var(--border));
   border-radius: var(--radius-2xl);
   box-shadow: var(--shadow-lg);
   animation: modal-in 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+/* v1.22.0: раздельные фоны окон в кастомных темах. Переменные
+   эмитятся на <html> только кастомной темой (слоты «Авто» = цвет
+   модалок); у встроенных тем переменных нет — сработает фолбэк.
+   Правила ниже базового .modal — та же специфичность, выше в
+   каскаде */
+.modal--task-detail {
+  background: var(--task-detail-bg, var(--modal-bg));
+}
+
+.modal--card-form {
+  background: var(--card-form-bg, var(--modal-bg));
+}
+
+.modal--settings {
+  background: var(--settings-bg, var(--modal-bg));
 }
 
 @keyframes overlay-in {
@@ -2189,6 +2710,33 @@ kbd {
   from {
     opacity: 0;
     transform: translateY(10px) scale(0.98);
+  }
+}
+
+/* Закрывающийся модал (v1.21.0): fade-out оверлея и лёгкий
+   уход окна вниз — зеркально входу; узел держится в DOM
+   до конца анимации (useClosing, 160 мс). pointer-events: none —
+   растворяющийся оверлей прозрачен для ввода: колесо/клики сразу
+   после закрытия уходят в доску, а не «съедаются» пустым фоном */
+.overlay--closing {
+  animation: overlay-out 0.15s ease-in forwards;
+  pointer-events: none;
+}
+
+.modal--closing {
+  animation: modal-out 0.15s ease-in forwards;
+}
+
+@keyframes overlay-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes modal-out {
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
   }
 }
 
@@ -2577,13 +3125,14 @@ kbd {
   gap: var(--space-2);
   font-size: var(--text-sm);
   font-weight: 600;
-  /* Модификатор tag-chip--{color} задаёт тройку --tag-bg/fg/dot;
-     фолбэк — акцентные токены (чип без модификатора) */
-  color: var(--tag-fg, var(--accent-strong));
-  background: var(--tag-bg, var(--accent-soft));
-  border: none;
-  border-radius: 999px;
-  padding: var(--space-1) var(--space-4);
+  /* v1.22.0: цвет/подложка/рамка — от оттенка точки (модификатор
+     задаёт только --tag-dot; кастомный hex — та же формула) */
+  color: color-mix(in srgb, var(--tag-dot, var(--accent-strong)) 70%, var(--text));
+  background: color-mix(in srgb, var(--tag-dot, var(--accent-strong)) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tag-dot, var(--accent-strong)) 30%, transparent);
+  /* v1.22.0: скругление уменьшено — пилюля 999px → radius-sm */
+  border-radius: var(--radius-sm);
+  padding: 1px var(--space-4);
 }
 
 /* Цветная точка чипа: насыщеннее текста (свотч того же тона) */
@@ -2606,65 +3155,49 @@ button.tag-chip:hover {
 }
 
 .tag-chip--emerald {
-  --tag-bg: var(--tag-emerald-bg);
-  --tag-fg: var(--tag-emerald-fg);
   --tag-dot: var(--tag-emerald-dot);
 }
 
 .tag-chip--amber {
-  --tag-bg: var(--tag-amber-bg);
-  --tag-fg: var(--tag-amber-fg);
   --tag-dot: var(--tag-amber-dot);
 }
 
 .tag-chip--rose {
-  --tag-bg: var(--tag-rose-bg);
-  --tag-fg: var(--tag-rose-fg);
   --tag-dot: var(--tag-rose-dot);
 }
 
 .tag-chip--teal {
-  --tag-bg: var(--tag-teal-bg);
-  --tag-fg: var(--tag-teal-fg);
   --tag-dot: var(--tag-teal-dot);
 }
 
 .tag-chip--slate {
-  --tag-bg: var(--tag-slate-bg);
-  --tag-fg: var(--tag-slate-fg);
   --tag-dot: var(--tag-slate-dot);
 }
 
 .tag-chip--orange {
-  --tag-bg: var(--tag-orange-bg);
-  --tag-fg: var(--tag-orange-fg);
   --tag-dot: var(--tag-orange-dot);
 }
 
 .tag-chip--purple {
-  --tag-bg: var(--tag-purple-bg);
-  --tag-fg: var(--tag-purple-fg);
   --tag-dot: var(--tag-purple-dot);
 }
 
 .tag-chip--pink {
-  --tag-bg: var(--tag-pink-bg);
-  --tag-fg: var(--tag-pink-fg);
   --tag-dot: var(--tag-pink-dot);
 }
 
-/* Кастомный hex-цвет тега (tag-chip--custom + --chip-color): тройка
-   тинт/текст/точка через color-mix — читается в обеих темах без
-   ветвления (Chromium 111+); --tag-dot даёт точке и hover-кольцу
-   чистый цвет, а 1px-рамка компенсирована паддингом, чтобы
-   кастомный чип не был крупнее именованных */
+/* v1.22.0: единая формула для ВСЕХ чипов тегов (именованные и
+   кастомные): текст — смесь 70% оттенка (точки) + 30% цвета шрифта
+   темы, подложка — полупрозрачный тинт 16%, рамка — 30% того же
+   оттенка. Оттенок чипа остаётся ЕГО собственным цветом во всех
+   темах — палитра темы больше не «накрывает» цвета тегов
+   фиксированными тинтами светлой/тёмной базовой темы (прежде
+   именованные теги рисовались зашитыми --tag-*-bg/fg парами,
+   рассчитанными на яркость базовых поверхностей). Пары
+   --tag-*-bg/fg остались на аватарах профиля */
 .tag-chip--custom {
   --cc: var(--chip-color, #64748b);
   --tag-dot: var(--cc);
-  color: color-mix(in srgb, var(--cc) 70%, var(--text));
-  background: color-mix(in srgb, var(--cc) 16%, transparent);
-  border: 1px solid color-mix(in srgb, var(--cc) 32%, transparent);
-  padding: 1px var(--space-4);
 }
 
 .tag-chip__x {
@@ -2697,6 +3230,12 @@ button.tag-chip:hover {
   top: calc(100% + 6px);
   left: 0;
   z-index: 45;
+  animation: popover-in 0.12s ease-out;
+}
+
+.tag-chip__palette--out {
+  animation: popover-out 0.12s ease-in forwards;
+  pointer-events: none;
 }
 
 .tag-chip__palette--br {
@@ -2731,6 +3270,36 @@ button.tag-chip:hover {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-lg);
+}
+
+/* Предпросмотр цвета (v1.22.0): слева — исходное значение (цвет
+   при открытии пикера), справа — текущий драйфт; между ними —
+   стрелка. Живой ответ на SV/hue/поля до применения */
+.cp__preview {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  height: 24px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.cp__preview-old,
+.cp__preview-new {
+  flex: 1;
+}
+
+.cp__preview-arrow {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  background: var(--panel);
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1;
+  user-select: none;
 }
 
 /* Ряд пресетов над областью выбора + индикатор «Свой цвет» */
@@ -3729,6 +4298,37 @@ button.tag-chip:hover {
   gap: var(--space-3);
 }
 
+/* v1.22.0: опциональные слоты. Строка живёт в обёртке .ct-slot__line
+   вместе с кнопкой сброса «на Авто» (icon-btn за пределами
+   кнопки-строки — вложенные кнопки запрещены) */
+.ct-slot__line {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-2);
+}
+
+.ct-slot__line .ct-row {
+  flex: 1;
+}
+
+.ct-slot__reset {
+  flex: none;
+  align-self: center;
+  width: 26px;
+  height: 26px;
+}
+
+/* Слот в «Авто»: пунктирная точка и курсивная метка «Авто» */
+.ct-row__dot--auto {
+  background: transparent;
+  border: 1px dashed var(--border-strong);
+  box-shadow: none;
+}
+
+.ct-row__hex--auto {
+  font-style: italic;
+}
+
 /* ---------- Эффекты столбцов и градиенты (v1.19.0) ---------- */
 /* Секция эффектов: слайдеры прозрачности/размытия с подписью
    и табличным значением справа (не прыгает при перетаскивании) */
@@ -3849,6 +4449,16 @@ button.tag-chip:hover {
   border-radius: var(--radius-sm);
   background: var(--panel);
   box-shadow: var(--shadow);
+  animation: picker-in 0.12s ease-out;
+}
+
+/* Раскрытие инлайн-пикеров (v1.21.0): редактор тем и «Свой цвет»
+   в меню столбца — мягкий fade с лёгким сдвигом вверх */
+@keyframes picker-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
 }
 
 .onboarding__hotkeys {
@@ -3978,6 +4588,57 @@ button.tag-chip:hover {
   grid-template-columns: 1fr 1fr;
   gap: var(--space-8);
   align-items: start;
+}
+
+/* ---------- Вкладка «Горячие клавиши» (v1.22.0) ----------
+   Список комбинаций: слева действие + пояснение, справа <kbd>-клавиши.
+   Единый источник комбинаций — хоткеи useHotkeys и меню Electron */
+.hotkeys {
+  display: flex;
+  flex-direction: column;
+}
+
+.hotkeys__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: var(--space-5) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.hotkeys__row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.hotkeys__row:first-child {
+  padding-top: 0;
+}
+
+.hotkeys__action {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.hotkeys__action b {
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.hotkeys__desc {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.hotkeys__keys {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 /* Опасная зона: красная рамка-акцент, фон — обычная панель */
@@ -4308,13 +4969,20 @@ button.tag-chip:hover {
   bottom: 96px;
 }
 
+/* v1.22.0: тост следует текущей теме оформления. База (info —
+   уведомления о дедлайнах и нейтральные): --toast-bg/--toast-fg у
+   кастомных тем, у встроенных — панель/текст темы; рамка --border.
+   Прежний зашитый тёмный #1e293b/#334155 не совпадал ни с одной
+   темой. Success/error — семантические цвета повёрх собственных
+   акцентов темы */
 .toast {
   padding: var(--space-5) var(--space-8);
   border-radius: var(--radius-lg);
   font-size: var(--text-md);
   font-weight: 600;
-  color: #fff;
-  background: #1e293b;
+  color: var(--toast-fg, var(--text));
+  background: var(--toast-bg, var(--panel));
+  border: 1px solid var(--border);
   box-shadow: var(--shadow-lg);
   animation: toast-in 0.2s ease-out;
 }
@@ -4328,10 +4996,7 @@ button.tag-chip:hover {
 
 .toast--error {
   background: var(--danger);
-}
-
-.toast--info {
-  background: #334155;
+  color: var(--danger-contrast);
 }
 
 [data-theme='dark'] .toast--success {
@@ -4342,6 +5007,19 @@ button.tag-chip:hover {
   from {
     opacity: 0;
     transform: translateY(8px);
+  }
+}
+
+/* Уходящий тост (v1.21.0): растворяется вниз до удаления
+   из стора (ToastItem держит узел 190 мс) */
+.toast--out {
+  animation: toast-out 0.18s ease-in forwards;
+}
+
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(6px);
   }
 }
 
@@ -4414,7 +5092,11 @@ button.tag-chip:hover {
   }
 }
 
-/* prefers-reduced-motion: без анимаций кнопки и сдвига тостов */
+/* prefers-reduced-motion: без анимаций кнопки и сдвига тостов.
+   v1.21.0: сюда же все входные/выходные анимации оверлеев —
+   при системной настройке «уменьшить движение» модалы, списки,
+   поповеры и тосты появляются/исчезают мгновенно (фаза выхода
+   пропускается и на TSX-стороне — см. useClosing) */
 @media (prefers-reduced-motion: reduce) {
   .fab {
     animation: none;
@@ -4434,6 +5116,37 @@ button.tag-chip:hover {
   }
 
   .select-menu {
+    animation: none;
+  }
+
+  .overlay,
+  .modal,
+  .dtp,
+  .toast,
+  .board-col__dropdown,
+  .tag-chip__palette,
+  .sidebar-profile__dropdown,
+  .ct-row__picker,
+  .board-col__color-picker,
+  .board-col--dropped {
+    animation: none;
+  }
+
+  /* Сайдбар раскрывается без анимации ширины */
+  .app-sidebar {
+    transition: none;
+  }
+
+  /* Выходные фазы — тоже без анимации (дублируем явно:
+  специфичность селекторов с модификатором выше базовых) */
+  .overlay--closing,
+  .modal--closing,
+  .select-menu--closing,
+  .dtp--closing,
+  .toast--out,
+  .board-col__dropdown--out,
+  .tag-chip__palette--out,
+  .sidebar-profile__dropdown--out {
     animation: none;
   }
 
@@ -4472,14 +5185,28 @@ button.tag-chip:hover {
   }
 }
 
-/* Узкие окна: имя профиля в чипе скрывается, остаётся аватар */
-@media (max-width: 560px) {
-  .titlebar__profile-name {
+/* Узкие окна: сайдбар автосворачивается до иконок (v1.22.0) —
+   пользователь может развернуть обратно кнопкой */
+@media (max-width: 720px) {
+  .app-sidebar {
+    width: 58px;
+  }
+
+  .app-sidebar .sidebar-item__label,
+  .app-sidebar .sidebar-profile__name {
     display: none;
   }
 
-  .titlebar__profile {
-    padding: 3px;
+  .app-sidebar .sidebar-item,
+  .app-sidebar .sidebar-profile,
+  .app-sidebar .sidebar-toggle {
+    justify-content: center;
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .app-sidebar .sidebar-foot {
+    flex-direction: column;
   }
 }
 
