@@ -275,8 +275,10 @@ function hex(c) {
 }
 function solid(color, alpha) {
   // alpha (0..1) — необязательная прозрачность заливки (Paint.opacity,
-  // как rgba в CSS); без alpha — прежнее поведение
-  const paint = { type: 'SOLID', color };
+  // как rgba в CSS); без alpha — прежнее поведение. Hex-строки палитр
+  // нормализуются в {r,g,b} — Figma API не принимает строки в Paint.color
+  const c = typeof color === 'string' ? hex(color) : color;
+  const paint = { type: 'SOLID', color: c };
   if (alpha !== undefined) paint.opacity = alpha;
   return [paint];
 }
@@ -318,8 +320,11 @@ function setStroke(f, color, weight, dash, alpha) {
 }
 function setShadow(f, c) {
   safe(() => {
+    // нормализация: hex-строка → {r,g,b}, альфа по умолчанию 1
+    const col = typeof c === 'string' ? hex(c) : Object.assign({}, c);
+    if (col.a === undefined) col.a = 1;
     f.effects = [{
-      type: 'DROP_SHADOW', color: c, offset: { x: 0, y: 1 },
+      type: 'DROP_SHADOW', color: col, offset: { x: 0, y: 1 },
       radius: 4, spread: 0, visible: true, blendMode: 'NORMAL',
     }];
   });
@@ -429,13 +434,19 @@ function box(name, o) {
   if (p.shadowLg) setShadowLg(f, p.shadowLg);
   if (p.opacity !== undefined) safe(() => { f.opacity = p.opacity; });
   if (p.layout) {
+    const isH = p.layout === 'HORIZONTAL';
     safe(() => { f.layoutMode = p.layout; });
     safe(() => { f.itemSpacing = p.gap || 0; });
     const pad = p.pad || [0, 0, 0, 0];
     safe(() => { f.paddingTop = pad[0]; f.paddingRight = pad[1]; f.paddingBottom = pad[2]; f.paddingLeft = pad[3]; });
-    const mainAuto = p.layout === 'VERTICAL' ? p.hugY !== false : p.hugX !== false;
-    safe(() => { f.primaryAxisSizingMode = (p.h === undefined && mainAuto) ? 'AUTO' : 'FIXED'; });
-    safe(() => { f.counterAxisSizingMode = (p.w === undefined) ? 'AUTO' : 'FIXED'; });
+    // Главная ось у VERTICAL — высота, у HORIZONTAL — ширина (и наоборот
+    // для контр-оси): раньше для HORIZONTAL размеры осей были перепутаны,
+    // из-за чего фрейм с одной заданной шириной обнимал её вместо фиксации
+    const mainSize = isH ? p.w : p.h;
+    const counterSize = isH ? p.h : p.w;
+    const mainAuto = isH ? p.hugX !== false : p.hugY !== false;
+    safe(() => { f.primaryAxisSizingMode = (mainSize === undefined && mainAuto) ? 'AUTO' : 'FIXED'; });
+    safe(() => { f.counterAxisSizingMode = (counterSize === undefined) ? 'AUTO' : 'FIXED'; });
     if (p.between) safe(() => { f.primaryAxisAlignItems = 'SPACE_BETWEEN'; });
     else if (p.center) safe(() => { f.primaryAxisAlignItems = 'CENTER'; });
     else if (p.end) safe(() => { f.primaryAxisAlignItems = 'MAX'; });
@@ -631,7 +642,7 @@ function selectTrigger(label, w, h, C) {
  */
 function dateTimePanel(C) {
   const W = 372;
-  const H = 262;
+  const H = 274; // высота под футер календаря «Очистить/Сегодня» (раньше 262 — футер вылезал за клип)
   const CAL_W = 222;
   const DAY_W = 30;
   const panel = box('DateTimePicker / панель', {
@@ -696,7 +707,7 @@ function dateTimePanel(C) {
   // футер календаря: «Очистить» / «Сегодня» над тонкой линией
   place(cal, rect(CAL_W, 1, C.border, { name: 'foot divider' }), 0, 224);
   place(cal, txt('Очистить', { size: 12, weight: 600, color: C.textMuted }), 2, 232);
-  place(cal, txt('Сегодня', { size: 12, weight: 600, color: C.accentStrong }), CAL_W - 48, 232);
+  place(cal, txt('Сегодня', { size: 12, weight: 600, color: C.accentStrong }), CAL_W - 54, 232);
 
   // --- зона времени (справа, за вертикальным разделителем) ---
   const timeX = 12 + CAL_W + 14;
@@ -1213,7 +1224,9 @@ function column(C, status, count, tasks, opts) {
     put(list, taskCard(C, task, { w: w - 20 }), { stretch: true });
   }
   if (!tasks.length) {
-    const empty = box('empty state', { h: 64, fill: null, radius: 10, stroke: C.borderStrong, dash: [6, 4], clip: true });
+    // w фиксируем явно: иначе setH оставляет ширину 100 и растяжка
+    // пустого бокса в списке считается от неё (текст вылезал за бокс)
+    const empty = box('empty state', { w: w - 20, h: 64, fill: null, radius: 10, stroke: C.borderStrong, dash: [6, 4], clip: true });
     place(empty, txt('Перетащите задачу сюда', { size: 13, color: C.textMuted, center: true }), 0, 25);
     safe(() => { empty.children[0].resize(w - 20, 16); });
     put(list, empty, { stretch: true });
@@ -1449,10 +1462,11 @@ function detailModalScreen() {
   put(modal, body, { stretch: true });
   put(body, txt('Собрать отчёт по спринту', { size: 18, weight: 700, lh: 22 }), { stretch: true });
 
-  // строка «Статус» с чипами-кнопками
+  // строка «Статус» с чипами-кнопками (метка — flow-ребёнок auto-layout:
+  // абсолютные координаты внутри auto-layout в Figma запрещены)
   const rowStatus = box('row / Статус', { layout: 'HORIZONTAL', gap: 10, center2: true, fill: null });
   put(body, rowStatus, { stretch: true });
-  place(rowStatus, txt('СТАТУС', { size: 12, weight: 700, color: C.textMuted, ls: 0.4 }), 0, 2);
+  put(rowStatus, txt('СТАТУС', { size: 12, weight: 700, color: C.textMuted, ls: 0.4 }));
   const stBtn = (label, active) => {
     const b = box('st / ' + label, {
       layout: 'HORIZONTAL', pad: [5, 12, 5, 12], radius: 8, center2: true,
@@ -1468,19 +1482,19 @@ function detailModalScreen() {
   // строка «Приоритет»
   const rowPrio = box('row / Приоритет', { layout: 'HORIZONTAL', gap: 10, center2: true, fill: null });
   put(body, rowPrio, { stretch: true });
-  place(rowPrio, txt('ПРИОРИТЕТ', { size: 12, weight: 700, color: C.textMuted, ls: 0.4 }), 0, 2);
+  put(rowPrio, txt('ПРИОРИТЕТ', { size: 12, weight: 700, color: C.textMuted, ls: 0.4 }));
   put(rowPrio, chip('Средний', C, C.warnSoft, C.warn));
 
   // строка «Дедлайн»
   const rowDl = box('row / Дедлайн', { layout: 'HORIZONTAL', gap: 10, center2: true, fill: null });
   put(body, rowDl, { stretch: true });
-  place(rowDl, txt('ДЕДЛАЙН', { size: 12, weight: 700, color: C.textMuted, ls: 0.4 }), 0, 2);
-  place(rowDl, txt('10 дек, 12:00', { size: 13, weight: 600, color: C.danger }), 82, 1);
+  put(rowDl, txt('ДЕДЛАЙН', { size: 12, weight: 700, color: C.textMuted, ls: 0.4 }));
+  put(rowDl, txt('10 дек, 12:00', { size: 13, weight: 600, color: C.danger }));
 
   // строка «Теги» — цветные чипы с точкой (тонированные, как TagChip.tsx)
   const rowTags = box('row / Теги', { layout: 'HORIZONTAL', gap: 10, center2: true, fill: null });
   put(body, rowTags, { stretch: true });
-  place(rowTags, txt('ТЕГИ', { size: 12, weight: 700, color: C.textMuted, ls: 0.4 }), 0, 2);
+  put(rowTags, txt('ТЕГИ', { size: 12, weight: 700, color: C.textMuted, ls: 0.4 }));
   put(rowTags, tagChip('дизайн', C, 'purple', { size: 11, pad: [2, 10, 2, 10] }));
   put(rowTags, tagChip('ui', C, 'rose', { size: 11, pad: [2, 10, 2, 10] }));
 
@@ -2323,7 +2337,7 @@ function onboardingScreen() {
       stroke: active ? C.accent : C.borderStrong,
       strokeWeight: 2,
     });
-    if (active) setShadow(card, C.accentSoft);
+    if (active) setShadow(card, hex(C.accentSoft)); // hex(): Figma ждёт {r,g,b}, не строку
     put(card, preview, { stretch: true });
     const labelRow = box('label', { layout: 'HORIZONTAL', gap: 6, center2: true, fill: null });
     put(card, labelRow, { stretch: true });
@@ -2440,9 +2454,10 @@ function uiKitScreen() {
   groupTitle('Карточка задачи (полоса приоритета)');
   const rowCards = box('cards', { layout: 'HORIZONTAL', gap: 14, fill: null });
   place(f, rowCards, 32, y);
-  put(rowCards, taskCard(C, { title: 'Низкий приоритет', prio: 'low', compact: true, deadline: '15 дек, 18:00', tags: [] }));
-  put(rowCards, taskCard(C, { title: 'Средний приоритет', prio: 'medium', compact: true, deadline: '12 дек, 14:00', tags: [] }));
-  put(rowCards, taskCard(C, { title: 'Высокий приоритет', prio: 'high', compact: true, deadline: '10 дек, 12:00', overdue: true, tags: [] }));
+  // компактные карточки у́же (CARD_W по умолчанию — 430×3 не влезали в кадр 1180)
+  put(rowCards, taskCard(C, { title: 'Низкий приоритет', prio: 'low', compact: true, deadline: '15 дек, 18:00', tags: [] }, { w: 350 }));
+  put(rowCards, taskCard(C, { title: 'Средний приоритет', prio: 'medium', compact: true, deadline: '12 дек, 14:00', tags: [] }, { w: 350 }));
+  put(rowCards, taskCard(C, { title: 'Высокий приоритет', prio: 'high', compact: true, deadline: '10 дек, 12:00', overdue: true, tags: [] }, { w: 350 }));
   y += 104;
 
   // Шапка колонки + статусы
@@ -2469,9 +2484,12 @@ function uiKitScreen() {
     place(f, r, 32, y);
     put(r, txt(label, { size: 13, weight: 600, color: C.text }));
     for (const c of PROFILE_SWATCHES[key]) {
-      const g = box('swatch / ' + c, { w: 64, fill: null, clip: true });
+      // h обязательна: без неё setW оставляет высоту 100, и 46-пиксельные
+      // ряды палитр наезжают друг на друга
+      const g = box('swatch / ' + c, { w: 64, h: 46, fill: null, clip: true });
       put(r, g);
-      place(g, rect(26, 26, c, { radius: 6, name: c }), 0, 0);
+      // тонкая рамка: светлые свотчи (#f7f7f7, #ffffff) не сливаются с фоном
+      place(g, rect(26, 26, c, { radius: 6, name: c, stroke: C.border, strokeWeight: 1 }), 0, 0);
       place(g, txt(c, { size: 10, color: C.textMuted }), 0, 30);
     }
     y += 46;

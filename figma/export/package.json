@@ -1,0 +1,16 @@
+{
+  "name": "task-manager-fig-export",
+  "private": true,
+  "description": "Скриптовый конвейер регенерации task manager.fig из плагина figma/plugin (мок Figma API + Kiwi-сериализация)",
+  "type": "commonjs",
+  "scripts": {
+    "build": "node scene-run.js && node fig-serialize.js && python3 assemble.py && node make-fig.js",
+    "metrics": "python3 font-metrics.py",
+    "render": "python3 render.py all"
+  },
+  "dependencies": {
+    "fflate": "^0.8.2",
+    "kiwi-schema": "^0.5.0",
+    "openfig-core": "^0.4.1"
+  }
+}

@@ -40,10 +40,10 @@
 | `tests/fuzz/` | Property-тесты fast-check: 37 свойств (format, color, validation, markdown, columns, tags, boardScroll) + `fuzz.setup.ts` | 6 |
 | `tests/regression/` | Контрпримеры фаззинга: `tags-prototype-key.spec.ts` (3 теста, ERR-017) | 6 |
 | `fixtures/` | Тестовые данные и seed (`.gitkeep`; наполняется по мере необходимости) | 1–6 |
-| `figma/` | Кит переноса дизайна: `design-tokens.json` (Tokens Studio, light/dark/core + 5 профилей), `plugin/` (manifest.json + code.js — генератор 13 экранов v1.21.0), `README.md` (инструкция переноса) | 4 |
+| `figma/` | Кит переноса дизайна: `design-tokens.json` (Tokens Studio, light/dark/core + 5 профилей), `plugin/` (manifest.json + code.js — генератор 13 экранов v1.22.0), `export/` (скриптовый конвейер регенерации `.fig`: мок Figma API + движок auto-layout + Kiwi-сериализация, см. figma/export/README.md), `README.md` (инструкция переноса) | 4 |
 | `user-flow.html` | Блок-схема user flow, 10 сценариев (HTML + CSS, адаптив, accessibility-расшифровка) | 4 |
 | `user-flow.drawio` | Та же схема в формате draw.io / diagrams.net (обновлена до v1.21.0: узел «Свои темы» в настройках) | 4 |
-| `task manager.fig` | Бинарный экспорт макета из Figma (регенерируется перезапуском плагина figma/plugin и реэкспортом) | 4 |
+| `task manager.fig` | Бинарный экспорт макета Figma v1.22.0: 13 экранов (темы, профили, сайдбар, пикеры, настройки, редактор темы, полноэкранный, онбординг, UI-кит), 2 675 узлов; регенерируется `npm run build` в `figma/export/` или реэкспортом из Figma Desktop | 4 |
 | `context/` | Журналы и архитектура поставки: `devlog.md` (версии 0.1.0 → 1.21.0), `context.md` (Mermaid-архитектура, места доработок), `dialog.md` (append-only аудит), `errors.md` (ERR-001…ERR-018), `testlog.md` (прогоны), `architecture-decisions.md` (ADR-001…ADR-009), `handoff.md` (передача проекта) | 1–7 |
 | `readme.md` | Описание, быстрый старт, команды, нюанс двойного ABI, CI/CD, структура | 4 |
 | `CHANGELOG.md` | История релизов 1.0.0 → 1.21.0 (Keep a Changelog 1.1.0) | 1, 4 |
