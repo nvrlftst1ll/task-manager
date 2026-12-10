@@ -31,6 +31,7 @@ const ru = {
   'common.save': 'Сохранить',
   'common.saving': 'Сохранение…',
   'common.create': 'Создать',
+  'common.rename': 'Переименовать',
 
   // Кастомный title bar
   'titlebar.browserMode': 'браузерный режим',
@@ -503,6 +504,94 @@ const ru = {
 
   // v1.22.0 — предпросмотр цвета в пикере
   'colorPicker.previewAria': 'Предпросмотр: было {from}, стало {to}',
+
+  // v1.25.0 — редактор профиля
+  'profile.edit': 'Редактировать профиль',
+  'profile.editTitle': 'Профиль',
+  'profile.nickname': 'Никнейм',
+  'profile.avatarColor': 'Цвет аватара (без фото)',
+  'profile.uploadPhoto': 'Загрузить фото',
+  'profile.removePhoto': 'Убрать фото',
+  'profile.updateFailed': 'Не удалось сохранить профиль',
+  'profile.avatarTooLarge': 'Фото слишком большое — выберите другое',
+  'profile.avatarInvalid': 'Выберите файл-картинку',
+  'auth.errorNameEmpty': 'Укажите имя',
+
+  // v1.25.0 — дерево досок в сайдбаре
+  'sidebar.boards': 'Доски',
+  'sidebar.noBoards': 'Создайте первую доску',
+  'boards.createBoardTitle': 'Новая доска',
+  'boards.renameBoardTitle': 'Переименовать доску',
+  'boards.createFolderTitle': 'Новая папка',
+  'boards.renameFolderTitle': 'Переименовать папку',
+  'boards.nameLabel': 'Название',
+  'boards.boardPlaceholder': 'например, Спринт 12',
+  'boards.folderPlaceholder': 'например, Работа',
+  'boards.folderLabel': 'Папка',
+  'boards.withoutFolder': 'Без папки',
+  'boards.defaultName': 'Мои задачи',
+  'boards.export': 'Экспортировать в архив',
+  'boards.moveTo': 'Переместить в «{name}»',
+  'boards.moveToRoot': 'Переместить в корень',
+  'boards.menuLabel': 'Меню доски «{name}»',
+  'boards.folderMenuLabel': 'Меню папки «{name}»',
+  'boards.openFolder': 'Раскрыть папку «{name}»',
+  'boards.deleteBoardTitle': 'Удалить доску',
+  'boards.deleteBoardText':
+    'Удалить доску «{name}»? Вместе с ней удалятся все её задачи и вложения — действие необратимо.',
+  'boards.deleteFolderTitle': 'Удалить папку',
+  'boards.deleteFolderText':
+    'Удалить папку «{name}»? Доски папки переедут в корень сайдбара и останутся с задачами.',
+  'boards.deleteFailed': 'Не удалось удалить',
+  'boards.moveFailed': 'Не удалось переместить доску',
+  'boards.saveFailed': 'Не удалось сохранить',
+
+  // v1.25.0 — вложения задач
+  'taskForm.attachments': 'Вложения ({count})',
+  'taskForm.pasteHint':
+    'Вставьте скриншот из буфера обмена (Ctrl+V) — в поле описания он появится картинкой в тексте, в поле вложений — файлом. Перетащите файлы сюда же.',
+  'attachments.title': 'Вложения ({count})',
+  'attachments.add': 'Прикрепить файлы',
+  'attachments.empty': 'Файлов нет. Прикрепите кнопкой, перетащите или вставьте из буфера обмена.',
+  'attachments.hint': 'Файлы, картинки и скриншоты — до 10 МБ на файл. Перетащите или вставьте из буфера (Ctrl+V).',
+  'attachments.removeLabel': 'Убрать вложение {name}',
+  'detail.export': 'Экспорт',
+
+  // v1.25.0 — экспорт в архив
+  'export.taskTitle': 'Экспорт задачи',
+  'export.boardTitle': 'Экспорт доски',
+  'export.hintTask':
+    'Архив «{name}.zip»: файл задачи (Markdown или JSON) и папка files/ с вложениями.',
+  'export.hintBoard':
+    'Архив «{name}.zip»: папка на каждую задачу (файл Markdown/JSON + files/ с вложениями) и manifest.json со сводкой.',
+  'export.format': 'Формат файла задачи',
+  'export.formatMd': 'Markdown (.md)',
+  'export.formatJson': 'JSON (.json)',
+  'export.mdHint': 'Читаемый файл: заголовок, поля списком, описание и вложения.',
+  'export.jsonHint': 'Машинночитаемые данные задачи целиком — для бэкапа и переноса.',
+  'export.run': 'Сохранить архив',
+  'export.running': 'Собираем архив…',
+  'export.done': 'Архив сохранён: {file}',
+  'export.browserDone': 'Архив скачан: {file}',
+  'export.cancelled': 'Экспорт отменён',
+  'export.failed': 'Не удалось собрать архив',
+
+  // v1.25.0 — тосты новых фич
+  'toast.profileUpdated': 'Профиль обновлён',
+  'toast.boardsLoadFailed': 'Не удалось загрузить доски',
+  'toast.boardCreated': 'Доска создана',
+  'toast.boardRenamed': 'Доска переименована',
+  'toast.boardDeleted': 'Доска удалена',
+  'toast.boardDeletedSwitched': 'Доска удалена — открыта соседняя',
+  'toast.boardDeletedRecreated': 'Последняя доска удалена — создана новая «Мои задачи»',
+  'toast.folderCreated': 'Папка создана',
+  'toast.folderRenamed': 'Папка переименована',
+  'toast.folderDeleted': 'Папка удалена — доски переехали в корень',
+  'toast.attachmentReadFailed': 'Не удалось прочитать файл',
+  'toast.attachmentSaveFailed': 'Не удалось сохранить вложение',
+  'toast.attachmentDeleteFailed': 'Не удалось удалить вложение',
+  'toast.attachmentsSaveFailed': 'Задача сохранена, но часть вложений — нет',
+  'board.taskCount': 'задач: {count}',
 };
 
 /** Ключ перевода: тип гарантирует опечатки на этапе компиляции. */
@@ -523,6 +612,7 @@ const en: Record<TranslationKey, string> = {
   'common.save': 'Save',
   'common.saving': 'Saving…',
   'common.create': 'Create',
+  'common.rename': 'Rename',
 
   // Custom title bar
   'titlebar.browserMode': 'browser mode',
@@ -995,6 +1085,95 @@ const en: Record<TranslationKey, string> = {
 
   // v1.22.0 — color preview in the picker
   'colorPicker.previewAria': 'Preview: was {from}, now {to}',
+
+  // v1.25.0 — profile editor
+  'profile.edit': 'Edit profile',
+  'profile.editTitle': 'Profile',
+  'profile.nickname': 'Nickname',
+  'profile.avatarColor': 'Avatar color (without photo)',
+  'profile.uploadPhoto': 'Upload photo',
+  'profile.removePhoto': 'Remove photo',
+  'profile.updateFailed': 'Failed to save profile',
+  'profile.avatarTooLarge': 'Photo is too large — pick another one',
+  'profile.avatarInvalid': 'Pick an image file',
+  'auth.errorNameEmpty': 'Enter a name',
+
+  // v1.25.0 — sidebar boards tree
+  'sidebar.boards': 'Boards',
+  'sidebar.noBoards': 'Create your first board',
+  'boards.createBoardTitle': 'New board',
+  'boards.renameBoardTitle': 'Rename board',
+  'boards.createFolderTitle': 'New folder',
+  'boards.renameFolderTitle': 'Rename folder',
+  'boards.nameLabel': 'Name',
+  'boards.boardPlaceholder': 'e.g. Sprint 12',
+  'boards.folderPlaceholder': 'e.g. Work',
+  'boards.folderLabel': 'Folder',
+  'boards.withoutFolder': 'No folder',
+  'boards.defaultName': 'My tasks',
+  'boards.export': 'Export to archive',
+  'boards.moveTo': 'Move to “{name}”',
+  'boards.moveToRoot': 'Move to root',
+  'boards.menuLabel': 'Board “{name}” menu',
+  'boards.folderMenuLabel': 'Folder “{name}” menu',
+  'boards.openFolder': 'Expand folder “{name}”',
+  'boards.deleteBoardTitle': 'Delete board',
+  'boards.deleteBoardText':
+    'Delete board “{name}”? All its tasks and attachments will be deleted too — this cannot be undone.',
+  'boards.deleteFolderTitle': 'Delete folder',
+  'boards.deleteFolderText':
+    'Delete folder “{name}”? Its boards will move to the sidebar root and keep their tasks.',
+  'boards.deleteFailed': 'Failed to delete',
+  'boards.moveFailed': 'Failed to move the board',
+  'boards.saveFailed': 'Failed to save',
+
+  // v1.25.0 — task attachments
+  'taskForm.attachments': 'Attachments ({count})',
+  'taskForm.pasteHint':
+    'Paste a screenshot from the clipboard (Ctrl+V) — in the description it becomes an inline image, in the attachments field — a file. Drag & drop files here as well.',
+  'attachments.title': 'Attachments ({count})',
+  'attachments.add': 'Attach files',
+  'attachments.empty': 'No files yet. Attach via the button, drag & drop, or paste from the clipboard.',
+  'attachments.hint':
+    'Files, images and screenshots — up to 10 MB each. Drag & drop or paste from the clipboard (Ctrl+V).',
+  'attachments.removeLabel': 'Remove attachment {name}',
+  'detail.export': 'Export',
+
+  // v1.25.0 — export to archive
+  'export.taskTitle': 'Export task',
+  'export.boardTitle': 'Export board',
+  'export.hintTask':
+    'Archive “{name}.zip”: a task file (Markdown or JSON) and a files/ folder with attachments.',
+  'export.hintBoard':
+    'Archive “{name}.zip”: a folder per task (Markdown/JSON file + files/ with attachments) and a manifest.json summary.',
+  'export.format': 'Task file format',
+  'export.formatMd': 'Markdown (.md)',
+  'export.formatJson': 'JSON (.json)',
+  'export.mdHint': 'A readable file: heading, fields as a list, description and attachments.',
+  'export.jsonHint': 'Machine-readable task data — for backups and migration.',
+  'export.run': 'Save archive',
+  'export.running': 'Building archive…',
+  'export.done': 'Archive saved: {file}',
+  'export.browserDone': 'Archive downloaded: {file}',
+  'export.cancelled': 'Export cancelled',
+  'export.failed': 'Failed to build the archive',
+
+  // v1.25.0 — new feature toasts
+  'toast.profileUpdated': 'Profile updated',
+  'toast.boardsLoadFailed': 'Failed to load boards',
+  'toast.boardCreated': 'Board created',
+  'toast.boardRenamed': 'Board renamed',
+  'toast.boardDeleted': 'Board deleted',
+  'toast.boardDeletedSwitched': 'Board deleted — switched to another one',
+  'toast.boardDeletedRecreated': 'Last board deleted — a new “My tasks” was created',
+  'toast.folderCreated': 'Folder created',
+  'toast.folderRenamed': 'Folder renamed',
+  'toast.folderDeleted': 'Folder deleted — boards moved to the root',
+  'toast.attachmentReadFailed': 'Failed to read the file',
+  'toast.attachmentSaveFailed': 'Failed to save the attachment',
+  'toast.attachmentDeleteFailed': 'Failed to delete the attachment',
+  'toast.attachmentsSaveFailed': 'Task saved, but some attachments were not',
+  'board.taskCount': 'tasks: {count}',
 };
 
 /** Словари по языкам (индексация языком из Settings.language). */

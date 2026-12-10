@@ -20,6 +20,7 @@ import { useColumnsStore } from './store/columnsStore';
 import { useSettingsStore } from './store/settingsStore';
 import { useSessionStore } from './store/sessionStore';
 import { useTagsStore } from './store/tagsStore';
+import { useBoardsStore } from './store/boardsStore';
 import { useCustomThemesStore } from './store/customThemesStore';
 import { useUiStore } from './store/uiStore';
 import { useTheme } from './hooks/useTheme';
@@ -34,6 +35,10 @@ import { ConfirmDialog } from './components/ConfirmDialog';
 import { OnboardingModal } from './components/OnboardingModal';
 import { ArchiveModal } from './components/ArchiveModal';
 import { SettingsModal } from './components/SettingsModal';
+import { ProfileModal } from './components/ProfileModal';
+import { BoardNameModal } from './components/BoardNameModal';
+import { BoardDeleteConfirm } from './components/BoardDeleteConfirm';
+import { ExportDialog } from './components/ExportDialog';
 import { Fab } from './components/Fab';
 import { BoardPage } from './pages/BoardPage';
 import { AuthScreen } from './components/AuthScreen';
@@ -47,6 +52,9 @@ export default function App() {
   const loadSettings = useSettingsStore((s) => s.load);
   const loadCustomThemes = useCustomThemesStore((s) => s.load);
   const loadTagColors = useTagsStore((s) => s.load);
+  const loadBoards = useBoardsStore((s) => s.load);
+  const activeBoardId = useBoardsStore((s) => s.activeBoardId);
+  const boardsLoading = useBoardsStore((s) => s.loading);
   const settingsOpen = useUiStore((s) => s.settingsOpen);
 
   // Гейт авторизации: профиль и его флаги
@@ -77,8 +85,10 @@ export default function App() {
   }, [loadSettings, loadCustomThemes, loadColumns]);
 
   // Активация профиля: сид (браузер), владелец для наблюдателя
-  // уведомлений, загрузка задач/архива и цветов тегов владельца
+  // уведомлений, дерево досок (v1.25.0) и цвета тегов владельца
   // (чипы тегов на доске/в форме/в архиве тонированы сразу).
+  // Задачи грузит отдельный эффект ниже — после появления активной
+  // доски (loadBoards валидирует сохранённую и выставляет первую).
   // Срабатывает при входе, регистрации и восстановлении сессии
   // после перезапуска
   useEffect(() => {
@@ -88,9 +98,23 @@ export default function App() {
     getTaskApi()
       .session.setOwner(profile.id)
       .catch((error) => console.error('[session] не удалось задать владельца:', error));
-    void loadTasks(profile.id);
+    void loadBoards(profile.id);
     void loadTagColors(profile.id);
-  }, [profile, loadTasks, loadTagColors]);
+  }, [profile, loadBoards, loadTagColors]);
+
+  // Задачи активной доски (v1.25.0): срабатывает при входе (когда
+  // loadBoards выставит activeBoardId) и при переключении доски в
+  // сайдбаре. Пока дерево грузится — ждём (activeBoardId null);
+  // если дерево загрузилось, а доски не пришли (ошибка чтения БД) —
+  // грузим задачи всех досок владельца, чтобы интерфейс не «завис»
+  useEffect(() => {
+    if (!profile) return;
+    if (activeBoardId === null) {
+      if (!boardsLoading) void loadTasks(profile.id, null);
+      return;
+    }
+    void loadTasks(profile.id, activeBoardId);
+  }, [profile, activeBoardId, boardsLoading, loadTasks]);
 
   // Миграция онбординга: глобальный settings.onboarded старых
   // версий означает «на этой машине онбординг уже проходили» —
@@ -106,9 +130,9 @@ export default function App() {
   // Splash-экран Electron (v1.17.0): сигнал «приложение готов»
   // (window.taskApi.appReady() → IPC 'app-ready') отправляется после
   // начальной загрузки данных — настройки, пользовательские темы,
-  // столбцы и, для восстановленного профиля, его задачи (доска).
-  // Без профиля задачи не ждём: экран входа статичен. Ошибки
-  // загрузки не блокируют показ: сторы выставляют флаги и в catch.
+  // столбцы, дерево досок и, для восстановленного профиля, задачи
+  // активной доски. Без профиля задачи не ждём: экран входа статичен.
+  // Ошибки загрузки не блокируют показ: сторы выставляют флаги и в catch.
   // В браузерном фолбэке window.taskApi нет — optional chaining
   // просто пропускает вызов; StrictMode может вызвать его дважды —
   // это безвредно (main слушает ipcMain.once).
@@ -116,9 +140,12 @@ export default function App() {
   const columnsLoading = useColumnsStore((s) => s.loading);
   useEffect(() => {
     if (!ready || !settingsLoaded || !themesLoaded || columnsLoading) return;
-    if (profile !== null && loading) return;
+    // Доски и задачи ждём только вошедшего профиля: без профиля
+    // loadBoards/loadTasks не вызываются вовсе (флаги остались бы
+    // true навсегда) — экран входа статичен и готов сразу
+    if (profile !== null && (boardsLoading || loading)) return;
     window.taskApi?.appReady?.();
-  }, [ready, settingsLoaded, themesLoaded, columnsLoading, profile, loading]);
+  }, [ready, settingsLoaded, themesLoaded, columnsLoading, boardsLoading, profile, loading]);
 
   // Язык интерфейса отражается в <html lang> — для скринридеров
   // и системных подсказок браузера
@@ -171,6 +198,10 @@ export default function App() {
       <ConfirmDialog />
       <ArchiveModal />
       <SettingsModal />
+      <ProfileModal />
+      <BoardNameModal />
+      <BoardDeleteConfirm />
+      <ExportDialog />
     </div>
   );
 }

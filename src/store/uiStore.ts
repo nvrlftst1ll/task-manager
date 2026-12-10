@@ -9,6 +9,12 @@ import { create } from 'zustand';
 /** Ключ localStorage со свёрнутостью сайдбара (переживает перезапуск). */
 const SIDEBAR_COLLAPSED_KEY = 'tm:sidebar-collapsed';
 
+/**
+ * Ключ активной доски профиля (v1.25.0): tm:active-board:<ownerId> —
+ * у каждого профиля своя последняя открытая доска.
+ */
+const ACTIVE_BOARD_PREFIX = 'tm:active-board:';
+
 /** Читает свёрнутость сайдбара (best effort — приватный режим/квоты). */
 function readSidebarCollapsed(): boolean {
   try {
@@ -25,6 +31,38 @@ export interface Toast {
   type: 'success' | 'error' | 'info';
 }
 
+/** Режим диалога имени доски/папки (v1.25.0): создание или переименование. */
+export type BoardNameDialogMode =
+  | 'create-folder'
+  | 'rename-folder'
+  | 'create-board'
+  | 'rename-board';
+
+/** Состояние диалога имени доски/папки (v1.25.0). */
+export interface BoardNameDialog {
+  mode: BoardNameDialogMode;
+  /** id переименовываемой доски/папки (null при создании). */
+  targetId: string | null;
+  /** Папка, в которой создаётся доска (null — корень). */
+  folderId: string | null;
+  /** Начальное значение поля (при переименовании). */
+  initialName: string;
+}
+
+/** Диалог подтверждения удаления доски/папки (v1.25.0). */
+export interface BoardDeleteConfirm {
+  kind: 'board' | 'folder';
+  id: string;
+  name: string;
+}
+
+/** Диалог экспорта (v1.25.0): формат выбирается внутри. */
+export interface ExportDialogState {
+  kind: 'board' | 'task';
+  id: string;
+  name: string;
+}
+
 interface UiState {
   /** Модальная форма задачи (создание/редактирование). */
   formOpen: boolean;
@@ -36,6 +74,14 @@ interface UiState {
   settingsOpen: boolean;
   /** Окно архива выполненных задач (группировка по тегам). */
   archiveOpen: boolean;
+  /** Редактор профиля (v1.25.0): аватар + никнейм. */
+  profileOpen: boolean;
+  /** Диалог имени доски/папки (v1.25.0). */
+  boardNameDialog: BoardNameDialog | null;
+  /** Подтверждение удаления доски/папки (v1.25.0). */
+  boardDeleteConfirm: BoardDeleteConfirm | null;
+  /** Диалог экспорта задачи/доски в архив (v1.25.0). */
+  exportDialog: ExportDialogState | null;
   /** Диалог подтверждения удаления. */
   confirmDeleteId: string | null;
   /** Счётчик импульсов: инкремент = сфокусировать поле поиска. */
@@ -43,6 +89,7 @@ interface UiState {
   toasts: Toast[];
   /** Сайдбар свёрнут до иконок (v1.22.0; персистится в localStorage). */
   sidebarCollapsed: boolean;
+  /** Свёрнутые папки досек (v1.25.0): множество id раскрытых папок хранится наоборот — см. boardsStore. */
 
   openForm: (mode: 'create' | 'edit', taskId?: string | null) => void;
   closeForm: () => void;
@@ -52,15 +99,48 @@ interface UiState {
   closeSettings: () => void;
   openArchive: () => void;
   closeArchive: () => void;
+  /** Открыть редактор профиля (v1.25.0). */
+  openProfile: () => void;
+  closeProfile: () => void;
+  /** Открыть диалог имени доски/папки (v1.25.0). */
+  openBoardNameDialog: (dialog: BoardNameDialog) => void;
+  closeBoardNameDialog: () => void;
+  /** Открыть подтверждение удаления доски/папки (v1.25.0). */
+  askBoardDelete: (confirm: BoardDeleteConfirm) => void;
+  cancelBoardDelete: () => void;
+  /** Открыть диалог экспорта (v1.25.0). */
+  openExportDialog: (state: ExportDialogState) => void;
+  closeExportDialog: () => void;
   askDelete: (taskId: string) => void;
   cancelDelete: () => void;
   focusSearch: () => void;
   /** Переключить свёрнутость сайдбара (v1.22.0). */
   toggleSidebar: () => void;
+  /** Развернуть сайдбар (v1.25.0: клик по папке в свёрнутом виде). */
+  expandSidebar: () => void;
   /** Закрывает все оверлеи разом (выход из профиля). */
   resetOverlays: () => void;
   showToast: (message: string, type?: Toast['type']) => void;
   dismissToast: (id: number) => void;
+}
+
+/** Читает/пишет активную доску профиля в localStorage (v1.25.0). */
+export function readActiveBoardId(ownerId: string): string | null {
+  try {
+    const value = window.localStorage.getItem(ACTIVE_BOARD_PREFIX + ownerId);
+    return typeof value === 'string' && value !== '' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeActiveBoardId(ownerId: string, boardId: string | null): void {
+  try {
+    if (boardId === null) window.localStorage.removeItem(ACTIVE_BOARD_PREFIX + ownerId);
+    else window.localStorage.setItem(ACTIVE_BOARD_PREFIX + ownerId, boardId);
+  } catch {
+    // localStorage недоступен — активная доска живёт до перезапуска
+  }
 }
 
 let toastSeq = 0;
@@ -72,6 +152,10 @@ export const useUiStore = create<UiState>()((set) => ({
   detailTaskId: null,
   settingsOpen: false,
   archiveOpen: false,
+  profileOpen: false,
+  boardNameDialog: null,
+  boardDeleteConfirm: null,
+  exportDialog: null,
   confirmDeleteId: null,
   searchFocusSignal: 0,
   toasts: [],
@@ -95,6 +179,18 @@ export const useUiStore = create<UiState>()((set) => ({
   openArchive: () => set({ archiveOpen: true }),
   closeArchive: () => set({ archiveOpen: false }),
 
+  openProfile: () => set({ profileOpen: true }),
+  closeProfile: () => set({ profileOpen: false }),
+
+  openBoardNameDialog: (dialog) => set({ boardNameDialog: dialog }),
+  closeBoardNameDialog: () => set({ boardNameDialog: null }),
+
+  askBoardDelete: (confirm) => set({ boardDeleteConfirm: confirm }),
+  cancelBoardDelete: () => set({ boardDeleteConfirm: null }),
+
+  openExportDialog: (state) => set({ exportDialog: state }),
+  closeExportDialog: () => set({ exportDialog: null }),
+
   askDelete: (taskId) => set({ confirmDeleteId: taskId, detailTaskId: null }),
   cancelDelete: () => set({ confirmDeleteId: null }),
 
@@ -113,6 +209,18 @@ export const useUiStore = create<UiState>()((set) => ({
       return { sidebarCollapsed: next };
     }),
 
+  // Развернуть сайдбар из свёрнутого состояния (клик по папке/доске
+  // в свёрнутом виде — дерево досок читаемо только развёрнутым)
+  expandSidebar: () =>
+    set(() => {
+      try {
+        window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, '0');
+      } catch {
+        // localStorage недоступен — состояние живёт до перезапуска
+      }
+      return { sidebarCollapsed: false };
+    }),
+
   // Модалки, архив и настройки принадлежат вошедшему профилю —
   // при выходе все экраны закрываются, чтобы новый вход начинался
   // с чистой доски
@@ -123,6 +231,10 @@ export const useUiStore = create<UiState>()((set) => ({
       detailTaskId: null,
       settingsOpen: false,
       archiveOpen: false,
+      profileOpen: false,
+      boardNameDialog: null,
+      boardDeleteConfirm: null,
+      exportDialog: null,
       confirmDeleteId: null,
     }),
 

@@ -11,12 +11,15 @@ import {
   CUSTOM_THEME_COLOR_KEYS,
   CUSTOM_THEME_SLOT_KEYS,
   DEADLINE_THRESHOLDS,
+  DEFAULT_BOARD_NAME,
   DEFAULT_COLUMNS,
   DEFAULT_SETTINGS,
   FONT_FAMILIES,
   LANGUAGES,
   TAG_COLORS,
+  type Board,
   type BoardColumn,
+  type BoardFolder,
   type ColorProfile,
   type CustomTheme,
   type FontFamily,
@@ -24,13 +27,16 @@ import {
   type Settings,
   type TagColorValue,
   type Task,
+  type TaskAttachment,
   type TaskInput,
   type ThemeMode,
 } from '../../src/types';
 import {
+  assertAttachmentInput,
   assertCustomThemeInput,
   assertOwnerId,
   assertTaskInput,
+  isBoardTitleUnique,
   isColumnTitleUnique,
   MAX_TAG_LENGTH,
   MAX_CUSTOM_THEME_ID_LENGTH,
@@ -38,6 +44,7 @@ import {
   normalizeColumnEffects,
   normalizeSurfaceEffects,
   normalizeSurfaceGradient,
+  validateBoardTitle,
   validateColumnTitle,
 } from '../../src/lib/validation';
 import {
@@ -63,6 +70,8 @@ interface TaskRow {
   status: string;
   /** Столбец доски (ссылка на columns.id). */
   column_id: string | null;
+  /** Доска задачи (v1.25.0, ссылка на boards.id). */
+  board_id: string | null;
   /** Владелец задачи (id профиля; 'local' — до появления авторизации). */
   owner_id: string;
   created_at: string;
@@ -80,6 +89,35 @@ interface ColumnRow {
   position: number;
   color: string;
   is_done: number;
+  created_at: string;
+}
+
+/** Сырая строка таблицы board_folders (v1.25.0). */
+interface BoardFolderRow {
+  id: string;
+  owner_id: string;
+  name: string;
+  position: number;
+  created_at: string;
+}
+
+/** Сырая строка таблицы boards (v1.25.0). */
+interface BoardRow {
+  id: string;
+  owner_id: string;
+  folder_id: string | null;
+  name: string;
+  position: number;
+  created_at: string;
+}
+
+/** Сырая строка таблицы task_attachments без BLOB-данных (v1.25.0). */
+interface AttachmentRow {
+  id: string;
+  task_id: string;
+  name: string;
+  mime: string;
+  size: number;
   created_at: string;
 }
 
@@ -155,6 +193,36 @@ export function prepareDatabase(db: Database.Database): void {
       colors     TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
+    /* v1.25.0: папки досек и доски в сайдбаре + вложения задач.
+       Доски и папки изолированы по владельцу (как задачи и цвета
+       тегов); вложения ссылаются на tasks.id, данные — BLOB. */
+    CREATE TABLE IF NOT EXISTS board_folders (
+      id         TEXT PRIMARY KEY,
+      owner_id   TEXT NOT NULL,
+      name       TEXT NOT NULL,
+      position   INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_board_folders_owner ON board_folders(owner_id);
+    CREATE TABLE IF NOT EXISTS boards (
+      id         TEXT PRIMARY KEY,
+      owner_id   TEXT NOT NULL,
+      folder_id  TEXT,
+      name       TEXT NOT NULL,
+      position   INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_boards_owner ON boards(owner_id);
+    CREATE TABLE IF NOT EXISTS task_attachments (
+      id         TEXT PRIMARY KEY,
+      task_id    TEXT NOT NULL,
+      name       TEXT NOT NULL,
+      mime       TEXT NOT NULL,
+      size       INTEGER NOT NULL,
+      data       BLOB NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_task_attachments_task ON task_attachments(task_id);
   `);
 
   // Защищённый ALTER: добавляем column_id только если его ещё нет
@@ -191,6 +259,47 @@ export function prepareDatabase(db: Database.Database): void {
   }
   db.exec("UPDATE tasks SET owner_id = 'local' WHERE owner_id IS NULL OR owner_id = ''");
   db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_owner_id ON tasks(owner_id)');
+
+  // v1.25.0: доска задачи. Защищённый ALTER (базы до многодосочности
+  // колонки не имеют), затем дефолтная доска каждому владельцу задач
+  // без единой доски + бэкфилл его задач в неё — одной транзакцией
+  const taskColumnsWithBoard = db.prepare('PRAGMA table_info(tasks)').all() as { name: string }[];
+  if (!taskColumnsWithBoard.some((column) => column.name === 'board_id')) {
+    db.exec('ALTER TABLE tasks ADD COLUMN board_id TEXT');
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_board_id ON tasks(board_id)');
+  const ownersWithoutBoards = db.prepare(
+    `SELECT DISTINCT owner_id AS owner FROM tasks
+     WHERE owner_id NOT IN (SELECT owner_id FROM boards)`,
+  ).all() as { owner: string }[];
+  if (ownersWithoutBoards.length > 0) {
+    const insertDefaultBoard = db.prepare(
+      `INSERT INTO boards (id, owner_id, folder_id, name, position, created_at)
+       VALUES (?, ?, NULL, ?, 0, ?)`,
+    );
+    const backfillBoard = db.prepare(
+      `UPDATE tasks SET board_id = ? WHERE owner_id = ? AND (board_id IS NULL OR board_id = '')`,
+    );
+    const migrateBoards = db.transaction(() => {
+      const createdAt = new Date().toISOString();
+      for (const { owner } of ownersWithoutBoards) {
+        const boardId = randomUUID();
+        insertDefaultBoard.run(boardId, owner, DEFAULT_BOARD_NAME, createdAt);
+        backfillBoard.run(boardId, owner);
+      }
+    });
+    migrateBoards();
+  }
+  // Страховка: задачи владельца с досками, но без board_id (после
+  // миграций такие не появляются, но тихий фикс безопаснее ошибки)
+  db.exec(
+    `UPDATE tasks SET board_id = COALESCE(
+       (SELECT b.id FROM boards b
+        WHERE b.owner_id = tasks.owner_id
+        ORDER BY b.position ASC, datetime(b.created_at) ASC LIMIT 1),
+       board_id)
+     WHERE board_id IS NULL OR board_id = ''`,
+  );
 
   seedDefaultColumns(db);
 }
@@ -244,6 +353,9 @@ export function rowToTask(row: TaskRow): Task {
     priority: row.priority as Task['priority'],
     tags,
     columnId: row.column_id ?? 'todo',
+    // Доска (v1.25.0): после миграции пустых board_id не остаётся;
+    // пустая строка — только у осиротевших строк (доску удалили в обход)
+    boardId: row.board_id ?? '',
     ownerId: row.owner_id ?? 'local',
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -267,13 +379,119 @@ function rowToColumn(row: ColumnRow): BoardColumn {
   };
 }
 
+/**
+ * Преобразует строку БД в доменную модель BoardFolder (v1.25.0).
+ * @param row строка таблицы board_folders
+ */
+function rowToBoardFolder(row: BoardFolderRow): BoardFolder {
+  return {
+    id: row.id,
+    ownerId: row.owner_id,
+    name: row.name,
+    position: row.position,
+    createdAt: row.created_at,
+  };
+}
+
+/**
+ * Преобразует строку БД в доменную модель Board (v1.25.0).
+ * @param row строка таблицы boards
+ */
+function rowToBoard(row: BoardRow): Board {
+  return {
+    id: row.id,
+    ownerId: row.owner_id,
+    folderId: row.folder_id ?? null,
+    name: row.name,
+    position: row.position,
+    createdAt: row.created_at,
+  };
+}
+
+/**
+ * Преобразует строку БД (без BLOB) в доменную модель TaskAttachment (v1.25.0).
+ * @param row строка таблицы task_attachments
+ */
+function rowToAttachment(row: AttachmentRow): TaskAttachment {
+  return {
+    id: row.id,
+    taskId: row.task_id,
+    name: row.name,
+    mime: row.mime,
+    size: row.size,
+    createdAt: row.created_at,
+  };
+}
+
+/**
+ * Первая доска владельца по порядку сайдбара либо null.
+ * @param db открытое соединение (схема уже создана)
+ * @param ownerId идентификатор владельца
+ */
+function getFirstBoard(db: Database.Database, ownerId: string): Board | null {
+  const row = db
+    .prepare(
+      `SELECT * FROM boards WHERE owner_id = ?
+       ORDER BY position ASC, datetime(created_at) ASC LIMIT 1`,
+    )
+    .get(ownerId) as BoardRow | undefined;
+  return row ? rowToBoard(row) : null;
+}
+
+/**
+ * Возвращает первую доску владельца, создавая дефолтную «Мои задачи»,
+ * если досок нет вовсе (v1.25.0). Вызывается при list/create: у каждого
+ * владельца всегда есть хотя бы одна доска — как три дефолтных столбца.
+ * @param db открытое соединение (схема уже создана)
+ * @param ownerId идентификатор владельца
+ */
+function ensureDefaultBoard(db: Database.Database, ownerId: string): Board {
+  const existing = getFirstBoard(db, ownerId);
+  if (existing !== null) return existing;
+  const board: Board = {
+    id: randomUUID(),
+    ownerId,
+    folderId: null,
+    name: DEFAULT_BOARD_NAME,
+    position: 0,
+    createdAt: new Date().toISOString(),
+  };
+  db.prepare(
+    `INSERT INTO boards (id, owner_id, folder_id, name, position, created_at)
+     VALUES (?, ?, NULL, ?, 0, ?)`,
+  ).run(board.id, ownerId, board.name, board.createdAt);
+  return board;
+}
+
+/**
+ * Гарантирует, что доска существует и принадлежит владельцу: чужая
+ * доска неотличима от несуществующей (security-check, как SEC-004).
+ * @param db открытое соединение (схема уже создана)
+ * @param boardId идентификатор доски
+ * @param ownerId идентификатор владельца
+ * @throws Error «Доска не найдена»
+ */
+function assertBoardOwnedBy(db: Database.Database, boardId: string, ownerId: string): void {
+  const row = db
+    .prepare('SELECT id FROM boards WHERE id = ? AND owner_id = ?')
+    .get(boardId, ownerId) as { id: string } | undefined;
+  if (!row) throw new Error('Доска не найдена');
+}
+
 /** Контракт репозитория задач (используется и в integration-тестах). */
 export interface TaskRepository {
-  /** Только НЕархивированные задачи владельца (для доски). */
-  list(ownerId: string): Task[];
+  /**
+   * Только НЕархивированные задачи владельца (для доски). boardId
+   * (v1.25.0) опционален: без него — задачи всех досок владельца.
+   */
+  list(ownerId: string, boardId?: string): Task[];
   /** Только архивные задачи владельца, новые сверху (для окна архива). */
   listArchived(ownerId: string): Task[];
   get(id: string): Task | null;
+  /** Задача владельца либо null — для экспорта (без раскрытия чужих). */
+  getByOwner(id: string, ownerId: string): Task | null;
+  /** ВСЕ задачи доски владельца (включая архив) — для экспорта доски. */
+  listByBoard(ownerId: string, boardId: string): Task[];
   /** Создаёт задачу; владелец приходит аргументом, а не в input. */
   create(input: unknown, ownerId: string): Task;
   /** Обновляет задачу ВЛАДЕЛЬЦА (чужая — «не найдена», security-check SEC-004). */
@@ -324,6 +542,18 @@ export function createTaskRepository(db: Database.Database): TaskRepository {
      WHERE archived = 0 AND owner_id = ?
      ORDER BY (deadline IS NULL) ASC, datetime(deadline) ASC, datetime(created_at) DESC`,
   );
+  // Тот же список в пределах одной доски (v1.25.0)
+  const selectAllSortedByBoard = db.prepare(
+    `SELECT * FROM tasks
+     WHERE archived = 0 AND owner_id = ? AND board_id = ?
+     ORDER BY (deadline IS NULL) ASC, datetime(deadline) ASC, datetime(created_at) DESC`,
+  );
+  // ВСЕ задачи доски (включая архив) — экспорт доски (v1.25.0)
+  const selectAllByBoard = db.prepare(
+    `SELECT * FROM tasks
+     WHERE owner_id = ? AND board_id = ?
+     ORDER BY datetime(created_at) ASC`,
+  );
   // Архив: новые сверху (по моменту архивации)
   const selectArchived = db.prepare(
     `SELECT * FROM tasks
@@ -357,8 +587,8 @@ export function createTaskRepository(db: Database.Database): TaskRepository {
   // archived/archived_at не пишем: перевод в архив — отдельная операция.
   // owner_id пишется только при создании: владелец не меняется через update
   const insertTask = db.prepare(
-    `INSERT INTO tasks (id, title, description, deadline, priority, tags, column_id, owner_id, created_at, updated_at)
-     VALUES (@id, @title, @description, @deadline, @priority, @tags, @column_id, @owner_id, @created_at, @updated_at)`,
+    `INSERT INTO tasks (id, title, description, deadline, priority, tags, column_id, board_id, owner_id, created_at, updated_at)
+     VALUES (@id, @title, @description, @deadline, @priority, @tags, @column_id, @board_id, @owner_id, @created_at, @updated_at)`,
   );
   const updateTask = db.prepare(
     `UPDATE tasks
@@ -367,6 +597,26 @@ export function createTaskRepository(db: Database.Database): TaskRepository {
      WHERE id = @id AND owner_id = @owner_id`,
   );
   const deleteTask = db.prepare('DELETE FROM tasks WHERE id = ? AND owner_id = ?');
+  // Вложения удаляются вместе с задачей (v1.25.0): транзакция ниже
+  const deleteAttachmentsByTask = db.prepare(
+    'DELETE FROM task_attachments WHERE task_id = ?',
+  );
+  const deleteAttachmentsByOwner = db.prepare(
+    `DELETE FROM task_attachments
+     WHERE task_id IN (SELECT id FROM tasks WHERE owner_id = ?)`,
+  );
+  // Удаление задачи + её вложений одной транзакцией: без неё сбой
+  // между двумя DELETE оставил бы «осиротевшие» BLOB-ы в базе
+  const removeTaskTx = db.transaction((id: string, owner: string): boolean => {
+    const info = deleteTask.run(id, owner);
+    if (info.changes > 0) deleteAttachmentsByTask.run(id);
+    return info.changes > 0;
+  });
+  const deleteAllTx = db.transaction((owner: string): number => {
+    // вложения ПЕРВЫМИ: после удаления задач подзапрос стал бы пустым
+    deleteAttachmentsByOwner.run(owner);
+    return deleteAllByOwner.run(owner).changes;
+  });
   const markArchived = db.prepare(
     'UPDATE tasks SET archived = 1, archived_at = ? WHERE id = ? AND owner_id = ?',
   );
@@ -402,9 +652,15 @@ export function createTaskRepository(db: Database.Database): TaskRepository {
   }
 
   return {
-    list(ownerId: string): Task[] {
+    list(ownerId: string, boardId?: string): Task[] {
       const owner = assertOwnerId(ownerId);
-      return (selectAllSorted.all(owner) as TaskRow[]).map(rowToTask);
+      // Доска опциональна: без неё — задачи всех досок владельца
+      // (обратная совместимость наблюдателя дедлайнов и тестов)
+      const rows =
+        boardId === undefined
+          ? (selectAllSorted.all(owner) as TaskRow[])
+          : (selectAllSortedByBoard.all(owner, boardId) as TaskRow[]);
+      return rows.map(rowToTask);
     },
 
     get(id: string): Task | null {
@@ -412,10 +668,28 @@ export function createTaskRepository(db: Database.Database): TaskRepository {
       return row ? rowToTask(row) : null;
     },
 
+    getByOwner(id: string, ownerId: string): Task | null {
+      const owner = assertOwnerId(ownerId);
+      const row = selectByIdAndOwner.get(id, owner) as TaskRow | undefined;
+      return row ? rowToTask(row) : null;
+    },
+
+    listByBoard(ownerId: string, boardId: string): Task[] {
+      const owner = assertOwnerId(ownerId);
+      return (selectAllByBoard.all(owner, boardId) as TaskRow[]).map(rowToTask);
+    },
+
     create(input: unknown, ownerId: string): Task {
       const taskInput = assertTaskInput(input);
       const owner = assertOwnerId(ownerId);
       assertColumnExists(taskInput.columnId);
+      // Доска задачи (v1.25.0): явная из input либо дефолтная доска
+      // владельца (создаётся при необходимости — как сид данных)
+      const boardId =
+        taskInput.boardId !== undefined && taskInput.boardId !== ''
+          ? taskInput.boardId
+          : ensureDefaultBoard(db, owner).id;
+      assertBoardOwnedBy(db, boardId, owner);
       const now = new Date().toISOString();
       const task: Task = {
         id: randomUUID(),
@@ -424,6 +698,7 @@ export function createTaskRepository(db: Database.Database): TaskRepository {
         updatedAt: now,
         archived: false,
         archivedAt: null,
+        boardId,
         ...taskInput,
       };
       insertTask.run({
@@ -434,6 +709,7 @@ export function createTaskRepository(db: Database.Database): TaskRepository {
         priority: task.priority,
         tags: JSON.stringify(task.tags),
         column_id: task.columnId,
+        board_id: boardId,
         owner_id: owner,
         created_at: task.createdAt,
         updated_at: task.updatedAt,
@@ -480,8 +756,8 @@ export function createTaskRepository(db: Database.Database): TaskRepository {
 
     remove(id: string, ownerId: string): boolean {
       const owner = assertOwnerId(ownerId);
-      const info = deleteTask.run(id, owner);
-      return info.changes > 0;
+      // Задача и её вложения удаляются атомарно (removeTaskTx)
+      return removeTaskTx(id, owner);
     },
 
     listArchived(ownerId: string): Task[] {
@@ -554,8 +830,8 @@ export function createTaskRepository(db: Database.Database): TaskRepository {
 
     deleteAll(ownerId: string): number {
       const owner = assertOwnerId(ownerId);
-      const info = deleteAllByOwner.run(owner);
-      return info.changes;
+      // Задачи и их вложения удаляются атомарно (deleteAllTx)
+      return deleteAllTx(owner);
     },
 
     findWithDeadlines(ownerId: string): Task[] {
@@ -726,6 +1002,352 @@ export function createColumnRepository(db: Database.Database): ColumnRepository 
         deleteColumn.run(id);
       });
       removeTx();
+    },
+  };
+}
+
+// ------------------------------------------------------------
+// Доски и папки досек (v1.25.0)
+// ------------------------------------------------------------
+
+/** Контракт репозитория досок и папок (используется и в тестах). */
+export interface BoardRepository {
+  /** Доска по id (экспорт) либо null. */
+  get(id: string): Board | null;
+  /** Все папки и доски владельца (+ сид дефолтной доски при пустоте). */
+  list(ownerId: string): { folders: BoardFolder[]; boards: Board[] };
+  createFolder(ownerId: string, input: unknown): BoardFolder;
+  renameFolder(id: string, title: string): BoardFolder;
+  /** Удаляет папку: её доски переезжают в корень сайдбара. */
+  removeFolder(id: string): void;
+  createBoard(ownerId: string, input: unknown): Board;
+  renameBoard(id: string, title: string): Board;
+  /** Переносит доску в папку (null — в корень), позиция — в конец папки. */
+  moveBoard(id: string, folderId: string | null): Board;
+  /** Удаляет доску вместе с её задачами и вложениями (транзакционно). */
+  removeBoard(id: string, ownerId: string): void;
+}
+
+/**
+ * Создаёт репозиторий досок и папок поверх готового соединения.
+ * Инварианты: название 1..40 символов и уникально у владельца без
+ * учёта регистра (доски — среди всех досок, папки — среди папок);
+ * папка и доска принадлежат владельцу — чужие «не найдены».
+ * @param db открытое соединение better-sqlite3 (схема уже создана)
+ */
+export function createBoardRepository(db: Database.Database): BoardRepository {
+  const selectBoardById = db.prepare('SELECT * FROM boards WHERE id = ?');
+  const selectFolderById = db.prepare('SELECT * FROM board_folders WHERE id = ?');
+  const selectFoldersByOwner = db.prepare(
+    `SELECT * FROM board_folders WHERE owner_id = ?
+     ORDER BY position ASC, datetime(created_at) ASC`,
+  );
+  const selectBoardsByOwner = db.prepare(
+    `SELECT * FROM boards WHERE owner_id = ?
+     ORDER BY position ASC, datetime(created_at) ASC`,
+  );
+  const selectMaxFolderPosition = db.prepare(
+    'SELECT MAX(position) AS p FROM board_folders WHERE owner_id = ?',
+  );
+  const selectMaxBoardPosition = db.prepare(
+    'SELECT MAX(position) AS p FROM boards WHERE owner_id = ? AND COALESCE(folder_id, \'\') = COALESCE(?, \'\')',
+  );
+  const insertFolder = db.prepare(
+    `INSERT INTO board_folders (id, owner_id, name, position, created_at)
+     VALUES (@id, @owner_id, @name, @position, @created_at)`,
+  );
+  const insertBoard = db.prepare(
+    `INSERT INTO boards (id, owner_id, folder_id, name, position, created_at)
+     VALUES (@id, @owner_id, @folder_id, @name, @position, @created_at)`,
+  );
+  const updateFolderTitle = db.prepare('UPDATE board_folders SET name = ? WHERE id = ?');
+  const updateBoardTitle = db.prepare('UPDATE boards SET name = ? WHERE id = ?');
+  const updateBoardFolder = db.prepare(
+    'UPDATE boards SET folder_id = ?, position = ? WHERE id = ?',
+  );
+  const deleteFolder = db.prepare('DELETE FROM board_folders WHERE id = ?');
+  const deleteBoardById = db.prepare('DELETE FROM boards WHERE id = ?');
+  const deleteTasksOfBoard = db.prepare('DELETE FROM tasks WHERE board_id = ?');
+  const deleteAttachmentsOfBoardTasks = db.prepare(
+    `DELETE FROM task_attachments
+     WHERE task_id IN (SELECT id FROM tasks WHERE board_id = ?)`,
+  );
+
+  function folders(ownerId: string): BoardFolder[] {
+    return (selectFoldersByOwner.all(ownerId) as BoardFolderRow[]).map(rowToBoardFolder);
+  }
+
+  function boards(ownerId: string): Board[] {
+    return (selectBoardsByOwner.all(ownerId) as BoardRow[]).map(rowToBoard);
+  }
+
+  /**
+   * Валидирует название и проверяет уникальность среди папок/досок
+   * владельца (без учёта регистра, исключая excludeId).
+   * @throws Error с сообщением на русском
+   */
+  function assertFolderTitle(rawTitle: unknown, ownerId: string, excludeId?: string): string {
+    if (typeof rawTitle !== 'string') throw new Error('Укажите название папки');
+    const titleError = validateBoardTitle(rawTitle);
+    if (titleError) throw new Error(titleError);
+    const title = rawTitle.trim();
+    if (!isBoardTitleUnique(title, folders(ownerId), excludeId)) {
+      throw new Error(`Папка «${title}» уже существует`);
+    }
+    return title;
+  }
+
+  function assertBoardTitle(rawTitle: unknown, ownerId: string, excludeId?: string): string {
+    if (typeof rawTitle !== 'string') throw new Error('Укажите название доски');
+    const titleError = validateBoardTitle(rawTitle);
+    if (titleError) throw new Error(titleError);
+    const title = rawTitle.trim();
+    if (!isBoardTitleUnique(title, boards(ownerId), excludeId)) {
+      throw new Error(`Доска «${title}» уже существует`);
+    }
+    return title;
+  }
+
+  /** Следующая позиция в папке (null — корень сайдбара). */
+  function nextBoardPosition(ownerId: string, folderId: string | null): number {
+    const row = selectMaxBoardPosition.get(ownerId, folderId) as { p: number | null };
+    return (row.p ?? -1) + 1;
+  }
+
+  return {
+    get(id: string): Board | null {
+      const row = selectBoardById.get(id) as BoardRow | undefined;
+      return row ? rowToBoard(row) : null;
+    },
+
+    list(ownerId: string): { folders: BoardFolder[]; boards: Board[] } {
+      const owner = assertOwnerId(ownerId);
+      // Сид: у владельца всегда есть хотя бы одна доска — как дефолтные
+      // столбцы. Заодно бэкфиллим задачи без доски (после миграций
+      // таких не остаётся — страховка для вручную правленных баз)
+      const first = ensureDefaultBoard(db, owner);
+      db.prepare(
+        `UPDATE tasks SET board_id = ? WHERE owner_id = ? AND (board_id IS NULL OR board_id = '')`,
+      ).run(first.id, owner);
+      return { folders: folders(owner), boards: boards(owner) };
+    },
+
+    createFolder(ownerId: string, input: unknown): BoardFolder {
+      const owner = assertOwnerId(ownerId);
+      if (typeof input !== 'object' || input === null) {
+        throw new Error('Некорректные данные папки');
+      }
+      const name = assertFolderTitle((input as { name?: unknown }).name, owner);
+      const positionRow = selectMaxFolderPosition.get(owner) as { p: number | null };
+      const folder: BoardFolder = {
+        id: randomUUID(),
+        ownerId: owner,
+        name,
+        position: (positionRow.p ?? -1) + 1,
+        createdAt: new Date().toISOString(),
+      };
+      insertFolder.run({
+        id: folder.id,
+        owner_id: folder.ownerId,
+        name: folder.name,
+        position: folder.position,
+        created_at: folder.createdAt,
+      });
+      return folder;
+    },
+
+    renameFolder(id: string, title: string): BoardFolder {
+      const row = selectFolderById.get(id) as BoardFolderRow | undefined;
+      if (!row) throw new Error('Папка не найдена');
+      const name = assertFolderTitle(title, row.owner_id, id);
+      updateFolderTitle.run(name, id);
+      return rowToBoardFolder(selectFolderById.get(id) as BoardFolderRow);
+    },
+
+    removeFolder(id: string): void {
+      const row = selectFolderById.get(id) as BoardFolderRow | undefined;
+      if (!row) throw new Error('Папка не найдена');
+      // Атомарно: доски папки переезжают в корень (позиции — в конец),
+      // затем папка удаляется. Задачи не трогаем — они остаются на досках.
+      const moveToRoot = db.transaction(() => {
+        const affected = db
+          .prepare(
+            `SELECT id FROM boards WHERE folder_id = ?
+             ORDER BY position ASC, datetime(created_at) ASC`,
+          )
+          .all(id) as { id: string }[];
+        let position = nextBoardPosition(row.owner_id, null);
+        for (const board of affected) {
+          updateBoardFolder.run(null, position, board.id);
+          position += 1;
+        }
+        deleteFolder.run(id);
+      });
+      moveToRoot();
+    },
+
+    createBoard(ownerId: string, input: unknown): Board {
+      const owner = assertOwnerId(ownerId);
+      if (typeof input !== 'object' || input === null) {
+        throw new Error('Некорректные данные доски');
+      }
+      const { name: rawName, folderId } = input as { name?: unknown; folderId?: unknown };
+      const name = assertBoardTitle(rawName, owner);
+      // Папка опциональна: null/undefined — корень сайдбара
+      let targetFolder: string | null = null;
+      if (folderId !== undefined && folderId !== null && folderId !== '') {
+        if (typeof folderId !== 'string') throw new Error('Папка не найдена');
+        const folderRow = selectFolderById.get(folderId) as BoardFolderRow | undefined;
+        if (!folderRow || folderRow.owner_id !== owner) throw new Error('Папка не найдена');
+        targetFolder = folderId;
+      }
+      const board: Board = {
+        id: randomUUID(),
+        ownerId: owner,
+        folderId: targetFolder,
+        name,
+        position: nextBoardPosition(owner, targetFolder),
+        createdAt: new Date().toISOString(),
+      };
+      insertBoard.run({
+        id: board.id,
+        owner_id: board.ownerId,
+        folder_id: board.folderId,
+        name: board.name,
+        position: board.position,
+        created_at: board.createdAt,
+      });
+      return board;
+    },
+
+    renameBoard(id: string, title: string): Board {
+      const row = selectBoardById.get(id) as BoardRow | undefined;
+      if (!row) throw new Error('Доска не найдена');
+      const name = assertBoardTitle(title, row.owner_id, id);
+      updateBoardTitle.run(name, id);
+      return rowToBoard(selectBoardById.get(id) as BoardRow);
+    },
+
+    moveBoard(id: string, folderId: string | null): Board {
+      const row = selectBoardById.get(id) as BoardRow | undefined;
+      if (!row) throw new Error('Доска не найдена');
+      if (folderId !== null) {
+        const folderRow = selectFolderById.get(folderId) as BoardFolderRow | undefined;
+        if (!folderRow || folderRow.owner_id !== row.owner_id) {
+          throw new Error('Папка не найдена');
+        }
+      }
+      updateBoardFolder.run(folderId, nextBoardPosition(row.owner_id, folderId), id);
+      return rowToBoard(selectBoardById.get(id) as BoardRow);
+    },
+
+    removeBoard(id: string, ownerId: string): void {
+      const owner = assertOwnerId(ownerId);
+      // Скоуп владельца: чужая доска «не найдена» (security-check)
+      assertBoardOwnedBy(db, id, owner);
+      // Атомарно: вложения задач доски → задачи → сама доска
+      const removeTx = db.transaction(() => {
+        deleteAttachmentsOfBoardTasks.run(id);
+        deleteTasksOfBoard.run(id);
+        deleteBoardById.run(id);
+      });
+      removeTx();
+    },
+  };
+}
+
+// ------------------------------------------------------------
+// Вложения задач (v1.25.0)
+// ------------------------------------------------------------
+
+/** Контракт репозитория вложений (используется и в тестах). */
+export interface AttachmentRepository {
+  /** Метаданные вложений задачи (новые сверху), без BLOB-данных. */
+  list(taskId: string): TaskAttachment[];
+  /** Добавляет вложение; задача обязана существовать. */
+  add(taskId: string, input: unknown): TaskAttachment;
+  remove(id: string): void;
+  /** data:-URL данных вложения (превью картинок, рендер markdown). */
+  dataUrl(id: string): string;
+  /** Бинарные данные + MIME (экспорт задачи/доски). */
+  getData(id: string): { mime: string; data: Uint8Array };
+}
+
+/**
+ * Создаёт репозиторий вложений поверх готового соединения. Данные
+ * хранятся BLOB-ом в SQLite (лимит — MAX_ATTACHMENT_SIZE, проверяется
+ * на границе API в assertAttachmentInput).
+ * @param db открытое соединение better-sqlite3 (схема уже создана)
+ */
+export function createAttachmentRepository(db: Database.Database): AttachmentRepository {
+  const selectByTask = db.prepare(
+    `SELECT id, task_id, name, mime, size, created_at FROM task_attachments
+     WHERE task_id = ? ORDER BY datetime(created_at) DESC, id ASC`,
+  );
+  const selectByIdFull = db.prepare('SELECT id, mime, data FROM task_attachments WHERE id = ?');
+  const selectTaskExists = db.prepare('SELECT id FROM tasks WHERE id = ?');
+  const insertAttachment = db.prepare(
+    `INSERT INTO task_attachments (id, task_id, name, mime, size, data, created_at)
+     VALUES (@id, @task_id, @name, @mime, @size, @data, @created_at)`,
+  );
+  const deleteAttachment = db.prepare('DELETE FROM task_attachments WHERE id = ?');
+
+  return {
+    list(taskId: string): TaskAttachment[] {
+      return (selectByTask.all(taskId) as AttachmentRow[]).map(rowToAttachment);
+    },
+
+    add(taskId: string, input: unknown): TaskAttachment {
+      const attachment = assertAttachmentInput(input);
+      if (typeof taskId !== 'string' || taskId.trim() === '') {
+        throw new Error('Некорректный идентификатор задачи');
+      }
+      // Задача обязана существовать: вложения добавляются после
+      // сохранения задачи (форма грузит их отдельными вызовами)
+      const task = selectTaskExists.get(taskId) as { id: string } | undefined;
+      if (!task) throw new Error('Задача не найдена');
+      const meta: TaskAttachment = {
+        id: attachment.id ?? randomUUID(),
+        taskId,
+        name: attachment.name,
+        mime: attachment.mime,
+        size: attachment.data.byteLength,
+        createdAt: new Date().toISOString(),
+      };
+      insertAttachment.run({
+        id: meta.id,
+        task_id: meta.taskId,
+        name: meta.name,
+        mime: meta.mime,
+        size: meta.size,
+        // better-sqlite3 принимает Buffer/Uint8Array в BLOB-параметрах
+        data: Buffer.from(attachment.data.buffer, attachment.data.byteOffset, attachment.data.byteLength),
+        created_at: meta.createdAt,
+      });
+      return meta;
+    },
+
+    remove(id: string): void {
+      const info = deleteAttachment.run(id);
+      if (info.changes === 0) throw new Error('Вложение не найдено');
+    },
+
+    dataUrl(id: string): string {
+      const row = selectByIdFull.get(id) as { id: string; mime: string; data: Uint8Array } | undefined;
+      if (!row) throw new Error('Вложение не найдено');
+      const buffer = Buffer.from(row.data.buffer, row.data.byteOffset, row.data.byteLength);
+      return `data:${row.mime};base64,${buffer.toString('base64')}`;
+    },
+
+    getData(id: string): { mime: string; data: Uint8Array } {
+      const row = selectByIdFull.get(id) as { id: string; mime: string; data: Uint8Array } | undefined;
+      if (!row) throw new Error('Вложение не найдено');
+      return {
+        mime: row.mime,
+        data: new Uint8Array(
+          row.data.buffer.slice(row.data.byteOffset, row.data.byteOffset + row.data.byteLength),
+        ),
+      };
     },
   };
 }

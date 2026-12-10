@@ -1,36 +1,95 @@
 <!DOCTYPE html>
 <!-- ============================================================
      [START: Экран заставки (splash screen)]
-     Отдельная статическая страница для маленького frameless-окна,
-     которое показывается на время загрузки renderer-приложения.
+     Отдельная статическая страница для frameless-окна, которое
+     показывается на время загрузки renderer-приложения.
      Локация: public/ — в dev Vite отдаёт файл как /splash.html,
      в проде он копируется в dist/ и загружается main-процессом
      через loadFile('../dist/splash.html') (см. electron/ipc/windows.ts).
 
-     Требования к анимации (запрос пользователя): только пульсация
-     логотипа — короткое fade/scale-появление ~350 мс при старте,
-     дальше бесконечная пульсация масштаба ~1.2 с на цикл,
-     ease-in-out. Без спиннеров, прогресс-баров, внешних библиотек
-     и ассетов: логотип — градиентный квадрат со скруглёнными
-     углами и мягким box-shadow, нарисован чистым CSS.
+     v1.25.0 (запрос пользователя): (1) НОВАЯ иконка — список задач
+     с галочками (inline-SVG внутри логотипа, внешних ассетов нет);
+     (2) заставка красится ЦВЕТОМ ТЕКУЩЕЙ ТЕМЫ — main передаёт
+     query-параметры bg/accent/fg/mode (палитра из настроек и
+     активной пользовательской темы, см. electron/ipc/themePalette.ts
+     и src/lib/appPalette.ts), бутстрап-скрипт в <head> валидирует
+     их и раскладывает в CSS-переменные до первого пейнта;
+     (3) окно заставки — 80% от размера главного окна (windows.ts).
 
-     Фон #0f172a (v1.23.1 красит .splash, не body) — то же значение,
-     что backgroundColor у окон заставки и главного окна (и --bg
-     тёмной темы): между фоном окна до первого пейнта и фоном
-     страницы нет вспышек.
+     Требования к анимации сохранены с прежних версий: короткое
+     fade/scale-появление ~350 мс при старте на обёртке логотипа,
+     дальше бесконечная пульсация масштаба ~1.2 с на цикл,
+     ease-in-out; подпись «Загрузка…» появляется fade-up с задержкой
+     ~150 мс. Без спиннеров, прогресс-баров, внешних библиотек.
+
+     Фон — var(--splash-bg) (v1.25.0: цвет темы; прежде — фиксированный
+     #0f172a), .splash красит его, не body: то же значение приходит
+     и как backgroundColor окна (windows.ts), и query-параметром —
+     между фоном окна до первого пейнта и фоном страницы вспышек нет.
      ============================================================ -->
 <html lang="ru">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="dark" />
+    <!-- Оба режима: страницу красит data-mode из бутстрап-скрипта,
+         мета лишь сообщает браузеру, что они оба «свои» -->
+    <meta name="color-scheme" content="dark light" />
     <!-- CSP — как у index.html: только локальные ресурсы; inline-стили
-         разрешены блоку <style> ниже. Скриптов на странице нет вообще. -->
+         разрешены блоку <style> ниже. Единственный скрипт — бутстрап
+         темы в этом же <head>: читает query-параметры (цвета текущей
+         темы от main-процесса) и раскладывает их в CSS-переменные.
+         Страница статическая, удалённого контента нет, поэтому для
+         ЭТОГО инлайн-скрипта добавлен script-src 'unsafe-inline' -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self' 'unsafe-inline'"
     />
     <title>Task Manager</title>
+    <script>
+      'use strict';
+      // [START: Бутстрап темы заставки (v1.25.0)]
+      // main-процесс передаёт палитру текущего оформления query-параметрами
+      // (см. electron/ipc/windows.ts → createSplashWindow): bg/accent/fg —
+      // канонические #rrggbb, mode — light|dark. Валидация свободная:
+      // всё, что не похоже на #rrggbb / light|dark, заменяется дефолтом
+      // тёмной темы (те же значения, что DEFAULT_APP_PALETTE в
+      // src/lib/appPalette.ts и фолбэк фона окна в windows.ts) — так
+      // страница остаётся рабочей и при прямом открытии без параметров.
+      (function () {
+        var FALLBACK = { bg: '#0f172a', accent: '#10b981', fg: '#052e21', mode: 'dark' };
+        var HEX = /^#[0-9a-fA-F]{6}$/;
+
+        /** hex из query либо дефолт (канонический нижний регистр). */
+        function readColor(value, fallback) {
+          return typeof value === 'string' && HEX.test(value) ? value.toLowerCase() : fallback;
+        }
+
+        var params = new URLSearchParams(window.location.search);
+        var bg = readColor(params.get('bg'), FALLBACK.bg);
+        var accent = readColor(params.get('accent'), FALLBACK.accent);
+        var fg = readColor(params.get('fg'), FALLBACK.fg);
+        var mode = params.get('mode');
+        if (mode !== 'light' && mode !== 'dark') mode = FALLBACK.mode;
+
+        // Переменные ставятся до разбора <style> — первый пейнт уже
+        // с цветами темы, без мигания дефолта. Единственная производная —
+        // rgb акцента для цветного свечения логотипа (box-shadow ниже,
+        // подставляется в rgba): чистая арифметика каналов, color-mix
+        // не нужен
+        var root = document.documentElement;
+        root.style.setProperty('--splash-bg', bg);
+        root.style.setProperty('--splash-accent', accent);
+        root.style.setProperty('--splash-fg', fg);
+        var rgb = [1, 3, 5].map(function (i) {
+          return parseInt(accent.slice(i, i + 2), 16);
+        });
+        root.style.setProperty('--splash-accent-rgb', rgb.join(', '));
+        // Режим темы — атрибутом: селекторы [data-mode='light'] ниже
+        // перекрашивают приглушённые тексты под светлый фон
+        root.setAttribute('data-mode', mode);
+      })();
+      // [END: Бутстрап темы заставки (v1.25.0)]
+    </script>
     <style>
       html,
       body {
@@ -41,7 +100,7 @@
            по правилу распространения CSS Background он поднимался
            на канвас окна и красил его целиком, без обрезки по
            border-radius — углы прозрачного окна Windows 10
-           оставались залитыми #0f172a вместо прозрачности.
+           оставались залитыми фоном вместо прозрачности.
            overflow в паре html+body: одиночный overflow у body
            «уезжает» на viewport и не обрезает детей.
            v1.23.2: радиус 10px → 20px синхронно с global.css */
@@ -72,17 +131,18 @@
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 28px;
-        /* Фон заставки (v1.23.1, переехал с body): совпадает с
-           backgroundColor BrowserWindow (см. windows.ts) — окно не
+        gap: 40px;
+        /* Фон заставки (v1.23.1, переехал с body; v1.25.0 — цвет
+           текущей темы): совпадает с backgroundColor BrowserWindow
+           (windows.ts передаёт тот же bg query-параметром) — окно не
            «мигает» другим цветом до первого пейнта. Собственный
            радиус .splash обрезает заливку и контент: на Windows 10
            окно прозрачное, за дугой виден рабочий стол; на
            непрозрачных платформах (Win11/macOS/Linux) углы заливаются
-           backgroundColor окна #0f172a — тем же цветом, визуально
+           backgroundColor окна — тем же цветом, визуально
            неотличимы от прямых. Радиус 20px — синхронно с окном
            приложения (v1.23.2, прежде 10px) */
-        background: #0f172a;
+        background: var(--splash-bg, #0f172a);
         border-radius: 20px;
         overflow: hidden;
         /* Заставку нельзя выделить или «потянуть» — это не интерактив */
@@ -98,29 +158,90 @@
       }
 
       .logo {
-        width: 88px;
-        height: 88px;
-        /* Скруглённый градиентный квадрат: мятный → изумрудный
-           (акцент приложения #059669) → тил; смежные оттенки акцента,
-           без синего */
-        border-radius: 22px;
-        background: linear-gradient(140deg, #34d399 0%, #059669 48%, #0d9488 100%);
-        /* Мягкая тень: цветное свечение акцента + нейтральная глубина */
+        width: 140px;
+        height: 140px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        /* Скруглённый квадрат ПЛОСКОГО акцентного цвета текущей
+           темы (v1.25.0; прежде — фиксированный градиент мятный →
+           изумрудный → тил): заливка var(--splash-accent), мягкое
+           цветное свечение того же акцента — box-shadow ниже */
+        border-radius: 34px;
+        background: var(--splash-accent, #10b981);
+        /* Мягкая тень: цветное свечение акцента (rgb приходит
+           переменной — подставляется в rgba; фолбэк — rgb дефолтного
+           акцента #10b981, как FALLBACK бутстрапа) + нейтральная
+           глубина; размер увеличен под крупный логотип */
         box-shadow:
-          0 24px 64px -20px rgba(5, 150, 105, 0.55),
-          0 12px 32px -12px rgba(0, 0, 0, 0.55);
+          0 32px 80px -24px rgba(var(--splash-accent-rgb, 16, 185, 129), 0.55),
+          0 16px 40px -14px rgba(0, 0, 0, 0.5);
         /* Бесконечная пульсация: 1.2 с на цикл, ease-in-out */
         animation: splash-logo-pulse 1.2s ease-in-out infinite;
       }
 
-      /* Статичный вордмарк (не анимируется — по ТЗ движется только логотип) */
+      /* НОВАЯ иконка (v1.25.0): список задач — три горизонтальные
+         строки, у первых двух слева галочки «выполнено». Inline-SVG
+         без внешних ассетов; штрих цветом --splash-fg (контрастный
+         цвет иконки на акцентной заливке, выбирается main-процессом
+         по яркости акцента — как --accent-contrast приложения) */
+      .logo__icon {
+        width: 84px;
+        height: 84px;
+        display: block;
+      }
+
+      .logo__icon path {
+        fill: none;
+        stroke: var(--splash-fg, #052e21);
+        stroke-width: 7;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      /* Текстовый блок: вордмарк + подпись, компактный столбик */
+      .splash-text {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+      }
+
+      /* Статичный вордмарк (не анимируется — движется только логотип
+         и подпись); крупнее прежнего: окно заставки с v1.25.0
+         занимает 80% главного окна, прежние 15px тонули бы в нём */
       .wordmark {
         margin: 0;
-        font-size: 15px;
+        font-size: 24px;
         font-weight: 600;
         letter-spacing: 0.04em;
-        /* slate-400 на #0f172a — контраст ~6.8:1 */
+        /* slate-400 на тёмном фоне — контраст ~6.8:1 */
         color: #94a3b8;
+      }
+
+      /* Подпись загрузки: приглушённая (slate-500 — на ступень
+         тише вордмарка), появляется fade-up с задержкой ~150 мс
+         после логотипа (both — до старта анимации и после её
+         конца держится конечное/начальное состояние, без «прыжка»
+         видимости) */
+      .caption {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 400;
+        letter-spacing: 0.02em;
+        color: #64748b;
+        animation: splash-caption-entrance 400ms ease-out 150ms both;
+      }
+
+      /* Светлая тема (data-mode ставит бутстрап-скрипт): приглушённые
+         тексты темнеют — slate-700 у вордмарка, slate-500 у подписи,
+         иначе на светлом фоне не читаются */
+      [data-mode='light'] .wordmark {
+        color: #334155;
+      }
+
+      [data-mode='light'] .caption {
+        color: #64748b;
       }
 
       @keyframes splash-logo-entrance {
@@ -144,10 +265,22 @@
         }
       }
 
+      @keyframes splash-caption-entrance {
+        from {
+          opacity: 0;
+          transform: translateY(8px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
       /* Доступность: без анимации по системной настройке */
       @media (prefers-reduced-motion: reduce) {
         .logo-entrance,
-        .logo {
+        .logo,
+        .caption {
           animation: none;
         }
       }
@@ -156,9 +289,22 @@
   <body>
     <main class="splash" aria-label="Загрузка Task Manager">
       <div class="logo-entrance">
-        <div class="logo" aria-hidden="true"></div>
+        <div class="logo" aria-hidden="true">
+          <!-- Иконка «список задач»: три строки, у первых двух —
+               галочки (штрих var(--splash-fg), viewBox 96) -->
+          <svg class="logo__icon" viewBox="0 0 96 96" focusable="false" aria-hidden="true">
+            <path d="M46 30 H80" />
+            <path d="M46 48 H80" />
+            <path d="M46 66 H80" />
+            <path d="M16 31 l8 8 l14 -16" />
+            <path d="M16 49 l8 8 l14 -16" />
+          </svg>
+        </div>
       </div>
-      <p class="wordmark">Task Manager</p>
+      <div class="splash-text">
+        <p class="wordmark">Task Manager</p>
+        <p class="caption">Загрузка…</p>
+      </div>
     </main>
   </body>
 </html>

@@ -3,9 +3,12 @@
 // Окно создаётся frameless (frame: false) — рамку рисует renderer
 // (компонент TitleBar), а управление окном идёт по IPC.
 // ============================================================
-import { app, BrowserWindow, ipcMain, shell, type WebContents } from 'electron';
+import { app, BrowserWindow, ipcMain, screen, shell, type WebContents } from 'electron';
 import os from 'node:os';
 import path from 'node:path';
+import { getDb } from './database';
+import { createThemePaletteReader } from './themePalette';
+import { DEFAULT_APP_PALETTE, type AppPalette } from '../../src/lib/appPalette';
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -13,8 +16,9 @@ let mainWindow: BrowserWindow | null = null;
 // [START: Экран заставки и показ главного окна]
 // Главное окно создаётся скрытым (show: false) и показывается
 // только после готовности renderer-приложения: пока React грузит
-// начальные данные, пользователь видит отдельное маленькое окно
-// заставки (public/splash.html). Заставка закрывается, а главное
+// начальные данные, пользователь видит отдельное окно заставки
+// (public/splash.html; с v1.25.0 — 80% от размера главного окна).
+// Заставка закрывается, а главное
 // окно показывается по IPC-сигналу 'app-ready' из renderer
 // (эффект в App.tsx после начальной загрузки), но не раньше
 // SPLASH_MIN_MS от старта заставки. Аварийный таймаут
@@ -24,15 +28,43 @@ let mainWindow: BrowserWindow | null = null;
 // ==========================================
 
 /**
- * Фон окна до первого пейнта: общий у заставки и главного окна.
- * Равен --bg тёмной темы (global.css) — вспышек при показе окон
- * и при смене «заставка → приложение» нет.
+ * Фон окна до первого пейнта по умолчанию (фолбэк чтения палитры):
+ * равен --bg тёмной темы (global.css). С v1.25.0 окна красятся
+ * цветом ТЕКУЩЕГО оформления — см. windowPalette() ниже.
  */
 const WINDOW_BACKGROUND = '#0f172a';
 /** Минимальное время показа заставки, мс. */
 const SPLASH_MIN_MS = 1000;
 /** Аварийный таймаут: если 'app-ready' не пришёл, показываем окно всё равно. */
 const SPLASH_TIMEOUT_MS = 15_000;
+/** Минимальный размер окна заставки (пол для 80% от главного окна). */
+const SPLASH_MIN_WIDTH = 460;
+const SPLASH_MIN_HEIGHT = 300;
+
+/**
+ * Читатель палитры текущего оформления (настройки + активная
+ * пользовательская тема из БД). Сам по себе не трогает БД —
+ * соединение открывается только при вызове (уже после getDb()
+ * в bootstrap, циклического импорта с database.ts нет).
+ */
+const readThemePalette = createThemePaletteReader(getDb);
+
+/**
+ * Палитра текущего оформления (v1.25.0): фон окна до первого
+ * пейнта и цвета заставки теперь цвет ТЕМЫ приложения, а не
+ * фиксированный тёмный слейт. Читатель не бросает исключений,
+ * но подстраховываемся и на случай ошибки самого вызова: фон
+ * фолбэка жёстко закреплён за WINDOW_BACKGROUND (прежним цветом
+ * окон), чтобы дефолт не «уехал» при будущих правках палитры.
+ * @returns палитра (дефолтная тёмная при любой ошибке чтения)
+ */
+function windowPalette(): AppPalette {
+  try {
+    return readThemePalette();
+  } catch {
+    return { ...DEFAULT_APP_PALETTE, bg: WINDOW_BACKGROUND };
+  }
+}
 
 // ==========================================
 // [START: Скруглённые углы окна]
@@ -231,18 +263,35 @@ function resolveDevServerUrl(): string | null {
  * Загружает страницу renderer ('index.html' приложения или
  * 'splash.html' заставки): dev — с Vite-сервера (файлы public/
  * отдаются по корневому пути), прод — из dist/ по file://
- * (base './' у Vite критичен для file://).
+ * (base './' у Vite критичен для file://). Опциональный query
+ * (v1.25.0) добавляет URL-параметры — так заставка получает цвета
+ * текущей темы (bg/accent/fg/mode); решётка в hex кодируется
+ * в %23 и URLSearchParams, и loadFile-опцией автоматически.
  * @param win целевое окно
  * @param page имя html-файла в корне renderer
+ * @param query опциональные URL-параметры страницы
  * @returns URL dev-сервера (dev-режим) либо null (прод)
  */
-function loadRendererPage(win: BrowserWindow, page: string): string | null {
+function loadRendererPage(
+  win: BrowserWindow,
+  page: string,
+  query?: Record<string, string>,
+): string | null {
   const devServerUrl = resolveDevServerUrl();
   if (devServerUrl) {
     // new URL корректно склеивает и 'http://host', и 'http://host/'
-    void win.loadURL(new URL(page, devServerUrl).href);
+    const url = new URL(page, devServerUrl);
+    if (query !== undefined) {
+      const params = new URLSearchParams();
+      for (const [key, value] of Object.entries(query)) params.set(key, value);
+      url.search = params.toString();
+    }
+    void win.loadURL(url.href);
+  } else if (query !== undefined) {
+    // dist-electron/main.js → соседний каталог dist/; query —
+    // штатная опция loadFile (кодируется так же, как выше)
+    void win.loadFile(path.join(__dirname, '../dist', page), { query });
   } else {
-    // dist-electron/main.js → соседний каталог dist/
     void win.loadFile(path.join(__dirname, '../dist', page));
   }
   return devServerUrl;
@@ -254,6 +303,11 @@ function loadRendererPage(win: BrowserWindow, page: string): string | null {
  * в проде — собранный dist/index.html по file://.
  */
 export function createMainWindow(): BrowserWindow {
+  // Фон окна до первого пейнта — цвет текущей темы (v1.25.0):
+  // и у главного окна, и у заставки один источник, вспышек между
+  // «показ окна → пейнт страницы» нет при любом оформлении
+  const palette = windowPalette();
+
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 800,
@@ -269,11 +323,11 @@ export function createMainWindow(): BrowserWindow {
     // contain: paint на body клипает порталы модалок. Win11/macOS —
     // системное скругление frameless-окон (+ тень), Linux — прямые
     // углы. Прозрачное окно не может иметь непрозрачный backgroundColor —
-    // его задаёт только вторая ветка (фон до первого пейнта там
-    // по-прежнему без вспышек)
+    // его задаёт только вторая ветка: с v1.25.0 это цвет текущей темы
+    // (WINDOW_BACKGROUND остаётся фолбэком чтения палитры)
     ...(WINDOW_CSS_ROUNDED
       ? { transparent: true }
-      : { backgroundColor: WINDOW_BACKGROUND, roundedCorners: true }),
+      : { backgroundColor: palette.bg, roundedCorners: true }),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, // включён по умолчанию, но фиксируем явно
@@ -343,18 +397,41 @@ export function createMainWindow(): BrowserWindow {
 // ==========================================
 
 /**
- * Создаёт окно заставки: маленькое, по центру, без рамки, всегда
- * поверх, не в таскбаре, не ресайзится. Показывается на
- * 'ready-to-show' (backgroundColor совпадает с фоном страницы
- * public/splash.html — вспышки до первого пейнта нет). Здесь же
- * стартуют отсчёт минимума (splashStartedAt) и аварийный таймаут.
+ * Создаёт окно заставки: по центру, без рамки, всегда поверх,
+ * не в таскбаре, не ресайзится. Показывается на 'ready-to-show'
+ * (backgroundColor совпадает с фоном страницы public/splash.html —
+ * вспышки до первого пейнта нет). Здесь же стартуют отсчёт
+ * минимума (splashStartedAt) и аварийный таймаут.
+ *
+ * Размер (v1.25.0, запрос пользователя): 80% от главного окна —
+ * оно уже создано (bootstrap: createMainWindow → createSplashWindow).
+ * Без главного окна — 80% от его дефолтных 1280×800 = 1024×640;
+ * дальше зажимаем в рабочую область экрана (заставка не должна
+ * вылезать за пределы монитора) и не даём упасть ниже 460×300
+ * (минимально читаемый размер прежней заставки).
  */
 export function createSplashWindow(): BrowserWindow {
   splashStartedAt = Date.now();
 
+  // Палитра текущей темы: фон окна (до первого пейнта) и query-параметры
+  // страницы заставки (она красится ими же)
+  const palette = windowPalette();
+
+  // 80% от габаритов главного окна с зажимом в рабочую область
+  const mainBounds = getMainWindow()?.getBounds();
+  const workArea = screen.getPrimaryDisplay().workAreaSize;
+  const width = Math.max(
+    SPLASH_MIN_WIDTH,
+    Math.min(Math.round((mainBounds?.width ?? 1280) * 0.8), workArea.width),
+  );
+  const height = Math.max(
+    SPLASH_MIN_HEIGHT,
+    Math.min(Math.round((mainBounds?.height ?? 800) * 0.8), workArea.height),
+  );
+
   splashWindow = new BrowserWindow({
-    width: 460,
-    height: 300,
+    width,
+    height,
     frame: false,
     alwaysOnTop: true,
     skipTaskbar: true,
@@ -362,11 +439,9 @@ export function createSplashWindow(): BrowserWindow {
     center: true,
     show: false,
     // Скругление заставки — как у главного окна (v1.23.0): Win10 —
-    // прозрачное окно, радиус в самом splash.html; Win11/macOS —
-    // система, Linux — прямые углы
-    ...(WINDOW_CSS_ROUNDED
-      ? { transparent: true }
-      : { backgroundColor: WINDOW_BACKGROUND }),
+    // прозрачное окно, радиус и фон в самом splash.html (bg из query);
+    // Win11/macOS — система, Linux — прямые углы
+    ...(WINDOW_CSS_ROUNDED ? { transparent: true } : { backgroundColor: palette.bg }),
     webPreferences: {
       // Статической странице не нужен ни preload, ни какой-либо API:
       // песочница и изоляция контекста остаются включёнными по умолчанию
@@ -380,7 +455,14 @@ export function createSplashWindow(): BrowserWindow {
     splashWindow = null;
   });
 
-  loadRendererPage(splashWindow, 'splash.html');
+  // Цвета текущей темы страница заставки получает query-параметрами
+  // (решётка hex уходит в %23 — кодирует и URLSearchParams, и loadFile)
+  loadRendererPage(splashWindow, 'splash.html', {
+    bg: palette.bg,
+    accent: palette.accent,
+    fg: palette.fg,
+    mode: palette.mode,
+  });
 
   // Аварийный fallback: если renderer не пришлёт 'app-ready'
   // (ошибка загрузки, зависание) — показать окно всё равно

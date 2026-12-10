@@ -15,6 +15,7 @@ import type { Task, TaskInput } from '../types';
 import { getTaskApi } from '../lib/api';
 import { pluralizeTasks } from '../lib/archive';
 import { getCurrentLanguage, t } from '../lib/i18n';
+import { useBoardsStore } from './boardsStore';
 import { useUiStore } from './uiStore';
 
 /**
@@ -43,13 +44,16 @@ interface TasksState {
   archived: Task[];
   /** Владелец загруженных списков: id профиля либо 'local'. */
   ownerId: string;
+  /** Доска загруженных задач (v1.25.0): null — все доски владельца. */
+  boardId: string | null;
   loading: boolean;
   error: string | null;
   /**
-   * Загружает задачи и архив владельца. Без аргумента — текущий
-   * владелец стора (перезагрузка после мутаций).
+   * Загружает задачи и архив владельца. Без аргументов — текущий
+   * владелец и текущая доска стора (перезагрузка после мутаций).
+   * boardId = null — задачи всех досок (архивный обзор).
    */
-  load: (ownerId?: string) => Promise<void>;
+  load: (ownerId?: string, boardId?: string | null) => Promise<void>;
   /** Сбрасывает списки без обращения к API (выход из профиля). */
   reset: () => void;
   createTask: (input: TaskInput) => Promise<Task>;
@@ -81,16 +85,20 @@ export const useTasksStore = create<TasksState>()((set, get) => ({
   tasks: [],
   archived: [],
   ownerId: 'local',
+  boardId: null,
   loading: true,
   error: null,
 
-  load: async (ownerId) => {
+  load: async (ownerId, boardId) => {
     const owner = ownerId ?? get().ownerId;
-    set({ ownerId: owner, loading: true, error: null });
+    // boardId: undefined — не менять текущую доску; null — все доски
+    const board = boardId === undefined ? get().boardId : boardId;
+    set({ ownerId: owner, boardId: board, loading: true, error: null });
     try {
-      // list() не возвращает архив — читаем оба списка параллельно
+      // list() не возвращает архив — читаем оба списка параллельно;
+      // архив глобален по владельцу (все доски), список — по доске
       const [tasks, archived] = await Promise.all([
-        getTaskApi().tasks.list(owner),
+        getTaskApi().tasks.list(owner, board ?? undefined),
         getTaskApi().tasks.listArchived(owner),
       ]);
       // Владелец успел смениться, пока шёл запрос — ответ устарел
@@ -106,12 +114,18 @@ export const useTasksStore = create<TasksState>()((set, get) => ({
   },
 
   reset: () => {
-    set({ tasks: [], archived: [], ownerId: 'local', loading: true, error: null });
+    set({ tasks: [], archived: [], ownerId: 'local', boardId: null, loading: true, error: null });
   },
 
   createTask: async (input) => {
+    // Доска задачи — активная доска сайдбара (v1.25.0): FAB/горячие
+    // клавиши создают задачу в открытой пользователем доске
+    const boardId = useBoardsStore.getState().activeBoardId ?? undefined;
     // Ошибки валидации намеренно пробрасываются в форму
-    const task = await getTaskApi().tasks.create(input, get().ownerId);
+    const task = await getTaskApi().tasks.create(
+      boardId === undefined ? input : { ...input, boardId },
+      get().ownerId,
+    );
     set((s) => ({ tasks: [task, ...s.tasks] }));
     return task;
   },

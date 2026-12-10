@@ -9,6 +9,7 @@ import {
   COLUMN_COLORS,
   CUSTOM_THEME_COLOR_KEYS,
   CUSTOM_THEME_SLOT_KEYS,
+  MAX_ATTACHMENT_SIZE,
   PRIORITIES,
   type ColumnBackgroundEffects,
   type ColumnColorValue,
@@ -34,6 +35,16 @@ export const MAX_COLUMN_ID_LENGTH = 64;
 export const MAX_COLUMN_TITLE_LENGTH = 40;
 /** Максимальная длина идентификатора владельца задачи (id профиля). */
 export const MAX_OWNER_ID_LENGTH = 64;
+/** Максимальная длина названия доски/папки досек (v1.25.0). */
+export const MAX_BOARD_TITLE_LENGTH = 40;
+/** Максимальная длина имени файла вложения (v1.25.0). */
+export const MAX_ATTACHMENT_NAME_LENGTH = 200;
+/** Максимальная длина MIME-типа вложения (v1.25.0). */
+export const MAX_ATTACHMENT_MIME_LENGTH = 100;
+/** Максимальная длина id вложения (uuid, v1.25.0). */
+export const MAX_ATTACHMENT_ID_LENGTH = 64;
+/** Максимальная длина идентификатора доски/папки (uuid, v1.25.0). */
+export const MAX_BOARD_ID_LENGTH = 64;
 
 // ------------------------------------------------------------
 // Валидация формы (renderer)
@@ -215,7 +226,7 @@ export function assertTaskInput(input: unknown): TaskInput {
     throw new Error('Некорректные данные задачи');
   }
 
-  const { title, description, deadline, priority, tags, columnId } = input;
+  const { title, description, deadline, priority, tags, columnId, boardId } = input;
 
   if (typeof title !== 'string' || title.trim().length === 0) {
     throw new Error('Укажите название задачи');
@@ -248,6 +259,17 @@ export function assertTaskInput(input: unknown): TaskInput {
     }
   }
 
+  // Доска задачи (v1.25.0): опциональна — отсутствие означает
+  // дефолтную доску владельца (подставляет бэкенд)
+  if (boardId !== undefined && boardId !== null) {
+    if (typeof boardId !== 'string' || boardId.trim().length === 0) {
+      throw new Error('Некорректная доска задачи');
+    }
+    if (boardId.trim().length > MAX_BOARD_ID_LENGTH) {
+      throw new Error(`Идентификатор доски: не больше ${MAX_BOARD_ID_LENGTH} символов`);
+    }
+  }
+
   let normalizedTags: string[] = [];
   if (tags !== undefined && tags !== null) {
     if (!Array.isArray(tags)) {
@@ -269,6 +291,7 @@ export function assertTaskInput(input: unknown): TaskInput {
     priority: (priority as Priority) ?? 'medium',
     tags: normalizedTags,
     columnId: (columnId as string) ?? 'todo',
+    ...(typeof boardId === 'string' && boardId.trim() !== '' ? { boardId: boardId.trim() } : {}),
   };
 }
 
@@ -290,6 +313,93 @@ export function normalizeTags(tags: unknown[]): string[] {
     result.push(tag);
   }
   return result;
+}
+
+// ------------------------------------------------------------
+// Доски и папки досек (v1.25.0)
+// ------------------------------------------------------------
+
+/**
+ * Проверяет название доски или папки: непустое, 1..40 символов
+ * после обрезки пробелов (как заголовки столбцов).
+ * @param title сырое название
+ * @returns сообщение об ошибке либо null
+ */
+export function validateBoardTitle(title: string): string | null {
+  const trimmed = title.trim();
+  if (trimmed.length === 0) {
+    return 'Укажите название';
+  }
+  if (trimmed.length > MAX_BOARD_TITLE_LENGTH) {
+    return `Название: не больше ${MAX_BOARD_TITLE_LENGTH} символов`;
+  }
+  return null;
+}
+
+/**
+ * Проверяет, что название доски уникально среди досок владельца без
+ * учёта регистра (сравнение со всеми досками, кроме исключаемой).
+ * @param title проверяемое название (уже обрезанное)
+ * @param boards доски владельца
+ * @param excludeId id доски, которая не участвует в сравнении
+ */
+export function isBoardTitleUnique(
+  title: string,
+  boards: ReadonlyArray<{ id: string; name: string }>,
+  excludeId?: string,
+): boolean {
+  const key = title.trim().toLowerCase();
+  return !boards.some(
+    (board) => board.id !== excludeId && board.name.trim().toLowerCase() === key,
+  );
+}
+
+/**
+ * Строгая проверка входа вложения задачи на границе API (v1.25.0):
+ * имя непустое до 200 символов, MIME до 100, данные — Uint8Array
+ * не больше MAX_ATTACHMENT_SIZE байт; опциональный id — до 64.
+ * @param value сырое значение из IPC/адаптера
+ * @returns нормализованные данные { id?, name, mime, data }
+ * @throws Error с человекочитаемым сообщением на русском
+ */
+export function assertAttachmentInput(value: unknown): {
+  id?: string;
+  name: string;
+  mime: string;
+  data: Uint8Array;
+} {
+  if (!isRecord(value)) {
+    throw new Error('Некорректные данные вложения');
+  }
+  const name = typeof value.name === 'string' ? value.name.trim() : '';
+  if (name.length === 0 || name.length > MAX_ATTACHMENT_NAME_LENGTH) {
+    throw new Error(`Имя файла: от 1 до ${MAX_ATTACHMENT_NAME_LENGTH} символов`);
+  }
+  const mime = typeof value.mime === 'string' ? value.mime.trim() : '';
+  if (mime.length === 0 || mime.length > MAX_ATTACHMENT_MIME_LENGTH) {
+    throw new Error('Некорректный тип файла');
+  }
+  // ArrayBuffer и просмотровые массивы приходят по IPC как Uint8Array;
+  // Buffer — подкласс Uint8Array, поэтому принимается тоже
+  const data = value.data;
+  if (!(data instanceof Uint8Array)) {
+    throw new Error('Некорректные данные файла');
+  }
+  if (data.byteLength > MAX_ATTACHMENT_SIZE) {
+    throw new Error(`Файл больше ${Math.floor(MAX_ATTACHMENT_SIZE / (1024 * 1024))} МБ`);
+  }
+  let id: string | undefined;
+  if (value.id !== undefined && value.id !== null) {
+    if (
+      typeof value.id !== 'string' ||
+      value.id.length === 0 ||
+      value.id.length > MAX_ATTACHMENT_ID_LENGTH
+    ) {
+      throw new Error('Некорректный идентификатор вложения');
+    }
+    id = value.id;
+  }
+  return id === undefined ? { name, mime, data } : { id, name, mime, data };
 }
 
 // ------------------------------------------------------------

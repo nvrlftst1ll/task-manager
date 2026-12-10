@@ -16,9 +16,12 @@ import {
   signIn as signInLib,
   signOut as signOutLib,
   signUp as signUpLib,
+  updateProfile as updateProfileLib,
+  type ProfilePatch,
   type UserProfile,
 } from '../lib/auth';
 import { getCurrentLanguage, t } from '../lib/i18n';
+import { useBoardsStore } from './boardsStore';
 import { useTagsStore } from './tagsStore';
 import { useTasksStore } from './tasksStore';
 import { useUiStore } from './uiStore';
@@ -34,6 +37,8 @@ interface SessionState {
   signIn: (email: string, password: string) => Promise<UserProfile>;
   /** Смена пароля активного профиля (подтверждается старым). */
   changePassword: (oldPassword: string, newPassword: string) => Promise<UserProfile>;
+  /** Редактирование профиля (v1.25.0): никнейм, аватар. */
+  updateProfile: (patch: ProfilePatch) => Promise<UserProfile>;
   /** Выход: чистит сессию, списки задач и оверлеи интерфейса. */
   signOut: () => void;
   /** Помечает онбординг текущего профиля пройденным. */
@@ -75,11 +80,21 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
     return profile;
   },
 
+  updateProfile: async (patch) => {
+    // Ошибки валидации (пустое имя, кривая аватарка) пробрасываются
+    // в форму редактора профиля; успех — тост и обновление стора
+    const profile = updateProfileLib(patch);
+    set({ profile });
+    useUiStore.getState().showToast(t(getCurrentLanguage(), 'toast.profileUpdated'));
+    return profile;
+  },
+
   signOut: () => {
     signOutLib();
-    // Списки задач и цвета тегов сбрасываются БЕЗ загрузки: следующий
-    // профиль загрузит свои данные эффектом в App
+    // Списки задач, дерево досок и цвета тегов сбрасываются БЕЗ
+    // загрузки: следующий профиль загрузит свои данные эффектом в App
     useTasksStore.getState().reset();
+    useBoardsStore.getState().reset();
     useTagsStore.getState().reset();
     useUiStore.getState().resetOverlays();
     useUiStore.getState().showToast(t(getCurrentLanguage(), 'toast.signedOut'), 'info');

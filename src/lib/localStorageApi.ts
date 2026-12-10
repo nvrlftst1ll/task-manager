@@ -12,30 +12,38 @@ import {
   COLOR_PROFILES,
   CUSTOM_THEME_COLOR_KEYS,
   CUSTOM_THEME_SLOT_KEYS,
+  DEFAULT_BOARD_NAME,
   DEFAULT_COLUMNS,
   DEFAULT_SETTINGS,
   FONT_FAMILIES,
   LANGUAGES,
   TAG_COLORS,
+  type Board,
   type BoardColumn,
+  type BoardFolder,
   type ColorProfile,
   type ColumnColorValue,
   type ColumnInput,
   type CustomTheme,
   type CustomThemeInput,
+  type ExportFormat,
   type FontFamily,
   type Language,
   type Settings,
   type TagColorValue,
   type Task,
   type TaskApi,
+  type TaskAttachment,
+  type TaskAttachmentInput,
   type TaskInput,
   type ThemeMode,
 } from '../types';
 import {
+  assertAttachmentInput,
   assertCustomThemeInput,
   assertOwnerId,
   assertTaskInput,
+  isBoardTitleUnique,
   isColumnTitleUnique,
   MAX_CUSTOM_THEME_ID_LENGTH,
   MAX_TAG_LENGTH,
@@ -43,10 +51,17 @@ import {
   normalizeColumnEffects,
   normalizeSurfaceEffects,
   normalizeSurfaceGradient,
+  validateBoardTitle,
   validateColumnTitle,
 } from './validation';
 import { isValidColumnColorValue, isValidTagColorValue, normalizeHexColor } from './color';
 import { assertReorderIds } from './columns';
+import {
+  buildBoardExportEntries,
+  buildTaskExportEntries,
+  sanitizeFileName,
+} from './taskExport';
+import { buildZip } from './zip';
 
 export type { TaskApi };
 
@@ -64,6 +79,15 @@ const SETTINGS_KEY = 'tm:settings';
 const TAG_COLORS_KEY = 'tm:tag-colors';
 /** Пользовательские темы: массив CustomTheme (глобальны, как настройки). */
 const CUSTOM_THEMES_KEY = 'tm:custom-themes';
+/** Доски и папки досек (v1.25.0): изолированы по владельцу, как задачи. */
+const BOARDS_KEY = 'tm:boards';
+const BOARD_FOLDERS_KEY = 'tm:board-folders';
+/**
+ * Вложения задач (v1.25.0): массив записей с data в base64 — в браузере
+ * нет BLOB-хранилища; квота localStorage ~5 МБ осозна́нно принята
+ * (фолбэк существует для разработки, прод-режим живёт в SQLite).
+ */
+const ATTACHMENTS_KEY = 'tm:attachments';
 /** Старый флаг сида (до профилей) — валиден только для владельца 'local'. */
 const SEED_FLAG_KEY = 'tm:seeded';
 /** Префикс флага сида конкретного владельца: tm:seeded:<ownerId>. */
@@ -95,6 +119,40 @@ function makeId(): string {
     return crypto.randomUUID();
   }
   return `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+/**
+ * Кодирует байты в base64 без Node API: частями по 0x8000 (лимит
+ * String.fromCharCode на разыменованный массив в V8).
+ * @param bytes произвольные байты
+ */
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunk));
+  }
+  return btoa(binary);
+}
+
+/** Декодирует base64 в байты (парная к bytesToBase64). */
+function base64ToBytes(encoded: string): Uint8Array {
+  const binary = atob(encoded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+/** Запись вложения в хранилище: метаданные + данные в base64. */
+interface StoredAttachment {
+  id: string;
+  taskId: string;
+  name: string;
+  mime: string;
+  size: number;
+  createdAt: string;
+  /** Данные вложения в base64. */
+  data: string;
 }
 
 /**
@@ -385,6 +443,139 @@ export class LocalStorageApi implements TaskApi {
       .map((column) => column.id);
   }
 
+  // ------------------------------------------------------------
+  // Доски, папки и вложения (v1.25.0) — зеркала SQLite-репозиториев
+  // ------------------------------------------------------------
+
+  /** Читает доски всех владельцев (массив Board). */
+  private readBoards(): Board[] {
+    try {
+      const raw = this.storage.getItem(BOARDS_KEY);
+      const parsed: unknown = raw ? JSON.parse(raw) : null;
+      return Array.isArray(parsed) ? (parsed as Board[]) : [];
+    } catch (error) {
+      console.error('[localStorage-api] не удалось прочитать доски:', error);
+      return [];
+    }
+  }
+
+  private writeBoards(boards: Board[]): void {
+    this.storage.setItem(BOARDS_KEY, JSON.stringify(boards));
+  }
+
+  /** Читает папки досек всех владельцев. */
+  private readBoardFolders(): BoardFolder[] {
+    try {
+      const raw = this.storage.getItem(BOARD_FOLDERS_KEY);
+      const parsed: unknown = raw ? JSON.parse(raw) : null;
+      return Array.isArray(parsed) ? (parsed as BoardFolder[]) : [];
+    } catch (error) {
+      console.error('[localStorage-api] не удалось прочитать папки:', error);
+      return [];
+    }
+  }
+
+  private writeBoardFolders(folders: BoardFolder[]): void {
+    this.storage.setItem(BOARD_FOLDERS_KEY, JSON.stringify(folders));
+  }
+
+  /** Читает вложения всех задач (с data в base64). */
+  private readAttachments(): StoredAttachment[] {
+    try {
+      const raw = this.storage.getItem(ATTACHMENTS_KEY);
+      const parsed: unknown = raw ? JSON.parse(raw) : null;
+      return Array.isArray(parsed) ? (parsed as StoredAttachment[]) : [];
+    } catch (error) {
+      console.error('[localStorage-api] не удалось прочитать вложения:', error);
+      return [];
+    }
+  }
+
+  private writeAttachments(attachments: StoredAttachment[]): void {
+    this.storage.setItem(ATTACHMENTS_KEY, JSON.stringify(attachments));
+  }
+
+  /**
+   * Первая доска владельца либо null (по порядку сайдбара).
+   * @param ownerId идентификатор владельца
+   */
+  private firstBoardOf(ownerId: string): Board | null {
+    const boards = this.readBoards()
+      .filter((board) => board.ownerId === ownerId)
+      .sort(
+        (a, b) =>
+          a.position - b.position || Date.parse(a.createdAt) - Date.parse(b.createdAt),
+      );
+    return boards[0] ?? null;
+  }
+
+  /**
+   * Первая доска владельца, создавая дефолтную «Мои задачи» при
+   * пустоте (зеркалит ensureDefaultBoard репозитория) + бэкфилл
+   * задач владельца без доски в неё.
+   */
+  private ensureDefaultBoard(ownerId: string): Board {
+    const existing = this.firstBoardOf(ownerId);
+    const board: Board =
+      existing ??
+      {
+        id: makeId(),
+        ownerId,
+        folderId: null,
+        name: DEFAULT_BOARD_NAME,
+        position: 0,
+        createdAt: new Date().toISOString(),
+      };
+    if (existing === null) {
+      this.writeBoards([...this.readBoards(), board]);
+    }
+    // Бэкфилл задач без доски (миграция браузерного хранилища)
+    const tasks = this.readTasks();
+    let mutated = false;
+    const backfilled = tasks.map((task) => {
+      if (task.ownerId === ownerId && (!task.boardId || task.boardId === '')) {
+        mutated = true;
+        return { ...task, boardId: board.id };
+      }
+      return task;
+    });
+    if (mutated) this.writeTasks(backfilled);
+    return board;
+  }
+
+  /** Гарантирует, что доска существует и принадлежит владельцу. */
+  private assertBoardOwned(boardId: string, ownerId: string): Board {
+    const board = this.readBoards().find((item) => item.id === boardId);
+    if (!board || board.ownerId !== ownerId) throw new Error('Доска не найдена');
+    return board;
+  }
+
+  /**
+   * Валидирует и проверяет уникальность названия доски/папки
+   * владельца без учёта регистра (зеркалит репозиторий).
+   */
+  private assertBoardName(
+    rawName: unknown,
+    kind: 'board' | 'folder',
+    ownerId: string,
+    excludeId?: string,
+  ): string {
+    const label = kind === 'board' ? 'доски' : 'папки';
+    if (typeof rawName !== 'string') throw new Error(`Укажите название ${label}`);
+    const titleError = validateBoardTitle(rawName);
+    if (titleError) throw new Error(titleError);
+    const name = rawName.trim();
+    const peers =
+      kind === 'board'
+        ? this.readBoards().filter((item) => item.ownerId === ownerId)
+        : this.readBoardFolders().filter((item) => item.ownerId === ownerId);
+    if (!isBoardTitleUnique(name, peers, excludeId)) {
+      const what = kind === 'board' ? 'Доска' : 'Папка';
+      throw new Error(`${what} «${name}» уже существует`);
+    }
+    return name;
+  }
+
   /**
    * Однократно наполняет хранилище демо-задачами для конкретного
    * владельца (только для браузера). Флаг — tm:seeded:<ownerId>;
@@ -409,6 +600,9 @@ export class LocalStorageApi implements TaskApi {
       archived: false,
       archivedAt: null,
       ownerId: owner,
+      // Доску подставит ensureDefaultBoard при первом boards.list —
+      // сид выполняется раньше загрузки дерева (как миграция старых задач)
+      boardId: '',
       ...(offsetHours === null ? { deadline: null } : { deadline: iso(offsetHours) }),
       title,
     });
@@ -451,16 +645,30 @@ export class LocalStorageApi implements TaskApi {
   }
 
   readonly tasks = {
-    /** Только НЕархивированные задачи владельца (доска не видит архив). */
-    list: async (ownerId: string): Promise<Task[]> => {
+    /**
+     * Только НЕархивированные задачи владельца (доска не видит
+     * архив). boardId (v1.25.0) опционален: без него — все доски.
+     */
+    list: async (ownerId: string, boardId?: string): Promise<Task[]> => {
       const owner = assertOwnerId(ownerId);
-      return this.readTasks().filter((task) => !task.archived && task.ownerId === owner);
+      return this.readTasks().filter(
+        (task) =>
+          !task.archived &&
+          task.ownerId === owner &&
+          (boardId === undefined || task.boardId === boardId),
+      );
     },
 
     create: async (input: TaskInput, ownerId: string): Promise<Task> => {
       const owner = assertOwnerId(ownerId);
       const taskInput = assertTaskInput(input);
       this.assertColumnExists(taskInput.columnId);
+      // Доска (v1.25.0): явная из input либо дефолтная владельца
+      const boardId =
+        taskInput.boardId !== undefined && taskInput.boardId !== ''
+          ? taskInput.boardId
+          : this.ensureDefaultBoard(owner).id;
+      this.assertBoardOwned(boardId, owner);
       const now = new Date().toISOString();
       const task: Task = {
         id: makeId(),
@@ -469,6 +677,7 @@ export class LocalStorageApi implements TaskApi {
         archived: false,
         archivedAt: null,
         ownerId: owner,
+        boardId,
         ...taskInput,
       };
       this.writeTasks([task, ...this.readTasks()]);
@@ -494,13 +703,15 @@ export class LocalStorageApi implements TaskApi {
       return updated;
     },
 
-    /** Удаляет задачу (только принадлежащую владельцу). */
+    /** Удаляет задачу (только принадлежащую владельцу) вместе с вложениями. */
     remove: async (id: string, ownerId: string): Promise<boolean> => {
       const owner = assertOwnerId(ownerId);
       const tasks = this.readTasks();
       const next = tasks.filter((t) => t.id !== id || t.ownerId !== owner);
       if (next.length === tasks.length) return false;
       this.writeTasks(next);
+      // Вложения удаляются вместе с задачей (зеркалит removeTaskTx)
+      this.writeAttachments(this.readAttachments().filter((a) => a.taskId !== id));
       return true;
     },
 
@@ -619,6 +830,13 @@ export class LocalStorageApi implements TaskApi {
       const remaining = tasks.filter((task) => task.ownerId !== owner);
       const removed = tasks.length - remaining.length;
       this.writeTasks(remaining);
+      // Вложения удалённых задач вычищаются (зеркалит deleteAllTx)
+      if (removed > 0) {
+        const removedIds = new Set(tasks.filter((t) => t.ownerId === owner).map((t) => t.id));
+        this.writeAttachments(
+          this.readAttachments().filter((a) => !removedIds.has(a.taskId)),
+        );
+      }
       return removed;
     },
   };
@@ -630,6 +848,268 @@ export class LocalStorageApi implements TaskApi {
       // поэтому реального наблюдателя нет — фиксируем владельца
       // для симметрии с main-процессом (см. currentOwnerId)
       this.declaredOwnerId = assertOwnerId(ownerId);
+    },
+  };
+
+  /** Папки и доски сайдбара (v1.25.0) — зеркало SQLite-репозитория. */
+  readonly boards = {
+    list: async (ownerId: string): Promise<{ folders: BoardFolder[]; boards: Board[] }> => {
+      const owner = assertOwnerId(ownerId);
+      // Сид дефолтной доски + бэкфилл задач без доски (миграция)
+      this.ensureDefaultBoard(owner);
+      const folders = this.readBoardFolders()
+        .filter((folder) => folder.ownerId === owner)
+        .sort(
+          (a, b) =>
+            a.position - b.position || Date.parse(a.createdAt) - Date.parse(b.createdAt),
+        );
+      const boards = this.readBoards()
+        .filter((board) => board.ownerId === owner)
+        .sort(
+          (a, b) =>
+            a.position - b.position || Date.parse(a.createdAt) - Date.parse(b.createdAt),
+        );
+      return { folders, boards };
+    },
+
+    createFolder: async (ownerId: string, input: { name: string }): Promise<BoardFolder> => {
+      const owner = assertOwnerId(ownerId);
+      const name = this.assertBoardName(input?.name, 'folder', owner);
+      const folders = this.readBoardFolders().filter((f) => f.ownerId === owner);
+      const folder: BoardFolder = {
+        id: makeId(),
+        ownerId: owner,
+        name,
+        position: folders.reduce((max, f) => Math.max(max, f.position), -1) + 1,
+        createdAt: new Date().toISOString(),
+      };
+      this.writeBoardFolders([...this.readBoardFolders(), folder]);
+      return folder;
+    },
+
+    renameFolder: async (id: string, name: string): Promise<BoardFolder> => {
+      const folders = this.readBoardFolders();
+      const index = folders.findIndex((f) => f.id === id);
+      if (index === -1) throw new Error('Папка не найдена');
+      const next = this.assertBoardName(name, 'folder', folders[index].ownerId, id);
+      const updated: BoardFolder = { ...folders[index], name: next };
+      const list = [...folders];
+      list[index] = updated;
+      this.writeBoardFolders(list);
+      return updated;
+    },
+
+    removeFolder: async (id: string): Promise<void> => {
+      const folders = this.readBoardFolders();
+      const folder = folders.find((f) => f.id === id);
+      if (!folder) throw new Error('Папка не найдена');
+      // Доски папки переезжают в корень (позиции — в конец), задачи не трогаем
+      const ownerBoards = this.readBoards().filter((b) => b.ownerId === folder.ownerId);
+      const rootCount = ownerBoards.filter((b) => b.folderId === null).length;
+      this.writeBoards(
+        this.readBoards().map((board) =>
+          board.folderId === id ? { ...board, folderId: null, position: rootCount } : board,
+        ),
+      );
+      this.writeBoardFolders(folders.filter((f) => f.id !== id));
+    },
+
+    createBoard: async (
+      ownerId: string,
+      input: { name: string; folderId?: string | null },
+    ): Promise<Board> => {
+      const owner = assertOwnerId(ownerId);
+      const name = this.assertBoardName(input?.name, 'board', owner);
+      const folderId =
+        input?.folderId !== undefined && input?.folderId !== null && input?.folderId !== ''
+          ? input.folderId
+          : null;
+      if (folderId !== null) {
+        const folder = this.readBoardFolders().find((f) => f.id === folderId);
+        if (!folder || folder.ownerId !== owner) throw new Error('Папка не найдена');
+      }
+      const ownerBoards = this.readBoards().filter(
+        (b) => b.ownerId === owner && (b.folderId ?? null) === folderId,
+      );
+      const board: Board = {
+        id: makeId(),
+        ownerId: owner,
+        folderId,
+        name,
+        position: ownerBoards.reduce((max, b) => Math.max(max, b.position), -1) + 1,
+        createdAt: new Date().toISOString(),
+      };
+      this.writeBoards([...this.readBoards(), board]);
+      return board;
+    },
+
+    renameBoard: async (id: string, name: string): Promise<Board> => {
+      const boards = this.readBoards();
+      const index = boards.findIndex((b) => b.id === id);
+      if (index === -1) throw new Error('Доска не найдена');
+      const next = this.assertBoardName(name, 'board', boards[index].ownerId, id);
+      const updated: Board = { ...boards[index], name: next };
+      const list = [...boards];
+      list[index] = updated;
+      this.writeBoards(list);
+      return updated;
+    },
+
+    moveBoard: async (id: string, folderId: string | null): Promise<Board> => {
+      const boards = this.readBoards();
+      const index = boards.findIndex((b) => b.id === id);
+      if (index === -1) throw new Error('Доска не найдена');
+      if (folderId !== null) {
+        const folder = this.readBoardFolders().find((f) => f.id === folderId);
+        if (!folder || folder.ownerId !== boards[index].ownerId) {
+          throw new Error('Папка не найдена');
+        }
+      }
+      const ownerBoards = boards.filter(
+        (b) => b.ownerId === boards[index].ownerId && (b.folderId ?? null) === folderId,
+      );
+      const updated: Board = {
+        ...boards[index],
+        folderId,
+        position: ownerBoards.reduce((max, b) => Math.max(max, b.position), -1) + 1,
+      };
+      const list = [...boards];
+      list[index] = updated;
+      this.writeBoards(list);
+      return updated;
+    },
+
+    removeBoard: async (id: string, ownerId: string): Promise<void> => {
+      const owner = assertOwnerId(ownerId);
+      this.assertBoardOwned(id, owner);
+      // Доска удаляется вместе с задачами и вложениями
+      const tasks = this.readTasks();
+      const removedIds = new Set(tasks.filter((t) => t.boardId === id).map((t) => t.id));
+      this.writeTasks(tasks.filter((t) => t.boardId !== id));
+      this.writeAttachments(this.readAttachments().filter((a) => !removedIds.has(a.taskId)));
+      this.writeBoards(this.readBoards().filter((b) => b.id !== id));
+    },
+  };
+
+  /** Вложения задач (v1.25.0) — данные в base64 внутри записи. */
+  readonly attachments = {
+    list: async (taskId: string): Promise<TaskAttachment[]> => {
+      if (typeof taskId !== 'string' || taskId === '') {
+        throw new Error('Некорректный идентификатор задачи');
+      }
+      return this.readAttachments()
+        .filter((a) => a.taskId === taskId)
+        .map((a) => ({
+          id: a.id,
+          taskId: a.taskId,
+          name: a.name,
+          mime: a.mime,
+          size: a.size,
+          createdAt: a.createdAt,
+        }))
+        .sort(
+          (a, b) =>
+            Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.id.localeCompare(b.id),
+        );
+    },
+
+    add: async (taskId: string, input: TaskAttachmentInput): Promise<TaskAttachment> => {
+      const attachment = assertAttachmentInput(input);
+      if (typeof taskId !== 'string' || taskId === '') {
+        throw new Error('Некорректный идентификатор задачи');
+      }
+      if (!this.readTasks().some((task) => task.id === taskId)) {
+        throw new Error('Задача не найдена');
+      }
+      // Квота браузера: сверх ~5 МБ localStorage бросит QuotaExceededError
+      // — пробрасываем как есть, UI покажет тост об ошибке
+      const record: StoredAttachment = {
+        id: attachment.id ?? makeId(),
+        taskId,
+        name: attachment.name,
+        mime: attachment.mime,
+        size: attachment.data.byteLength,
+        createdAt: new Date().toISOString(),
+        data: bytesToBase64(attachment.data),
+      };
+      try {
+        this.writeAttachments([...this.readAttachments(), record]);
+      } catch (error) {
+        console.error('[localStorage-api] не удалось сохранить вложение:', error);
+        throw new Error('Не удалось сохранить вложение (хранилище переполнено)');
+      }
+      return {
+        id: record.id,
+        taskId: record.taskId,
+        name: record.name,
+        mime: record.mime,
+        size: record.size,
+        createdAt: record.createdAt,
+      };
+    },
+
+    remove: async (id: string): Promise<void> => {
+      const attachments = this.readAttachments();
+      if (!attachments.some((a) => a.id === id)) throw new Error('Вложение не найдено');
+      this.writeAttachments(attachments.filter((a) => a.id !== id));
+    },
+
+    dataUrl: async (id: string): Promise<string> => {
+      const record = this.readAttachments().find((a) => a.id === id);
+      if (!record) throw new Error('Вложение не найдено');
+      return `data:${record.mime};base64,${record.data}`;
+    },
+  };
+
+  /** Экспорт в zip (v1.25.0): сборка локально + скачивание Blob-ом. */
+  readonly export = {
+    run: async (payload: {
+      kind: 'board' | 'task';
+      id: string;
+      ownerId: string;
+      format: ExportFormat;
+    }): Promise<string | null> => {
+      const owner = assertOwnerId(payload?.ownerId);
+      const columns = this.readColumns();
+      const buildPayload = (task: Task) => ({
+        task,
+        columnTitle: columns.find((c) => c.id === task.columnId)?.title ?? '—',
+        attachments: this.readAttachments()
+          .filter((a) => a.taskId === task.id)
+          .map((a) => ({ attachment: a, data: base64ToBytes(a.data) })),
+      });
+      let entries;
+      let fileName: string;
+      if (payload.kind === 'board') {
+        const board = this.assertBoardOwned(payload.id, owner);
+        const tasks = this.readTasks().filter(
+          (task) => task.boardId === payload.id && task.ownerId === owner,
+        );
+        entries = buildBoardExportEntries({
+          boardName: board.name,
+          tasks: tasks.map(buildPayload),
+          format: payload.format,
+        });
+        fileName = `${sanitizeFileName(board.name, 'Доска')}.zip`;
+      } else {
+        const task = this.readTasks().find((t) => t.id === payload.id && t.ownerId === owner);
+        if (!task) throw new Error('Задача не найдена');
+        entries = buildTaskExportEntries(buildPayload(task), payload.format);
+        fileName = `${sanitizeFileName(task.title, 'Задача')}.zip`;
+      }
+      const zip = buildZip(entries);
+      // Скачивание: Blob URL + программный клик по <a download>
+      // (браузерный фолбэк — системного диалога нет)
+      const blob = new Blob([zip as BlobPart], { type: 'application/zip' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = fileName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      return fileName;
     },
   };
 

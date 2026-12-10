@@ -6,16 +6,21 @@
 // ============================================================
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import type {
+  Board,
   BoardColumn,
+  BoardFolder,
   ColumnColorValue,
   ColumnInput,
   CustomTheme,
   CustomThemeInput,
   DeadlineNotification,
+  ExportFormat,
   MenuAction,
   Settings,
   TagColorValue,
   Task,
+  TaskAttachment,
+  TaskAttachmentInput,
   TaskInput,
   WindowState,
 } from '../src/types';
@@ -47,7 +52,9 @@ const api = {
   appReady: () => ipcRenderer.send('app-ready'),
 
   tasks: {
-    list: (ownerId: string): Promise<Task[]> => ipcRenderer.invoke('tasks:list', ownerId),
+    // Доска (v1.25.0) опциональна: undefined — задачи всех досок владельца
+    list: (ownerId: string, boardId?: string): Promise<Task[]> =>
+      ipcRenderer.invoke('tasks:list', ownerId, boardId),
     create: (input: TaskInput, ownerId: string): Promise<Task> =>
       ipcRenderer.invoke('tasks:create', input, ownerId),
     update: (id: string, patch: Partial<TaskInput>, ownerId: string): Promise<Task> =>
@@ -82,6 +89,59 @@ const api = {
   session: {
     // main запоминает владельца для наблюдателя дедлайнов
     setOwner: (ownerId: string): Promise<void> => ipcRenderer.invoke('session:owner', ownerId),
+  },
+
+  // Папки и доски сайдбара (v1.25.0)
+  boards: {
+    list: (ownerId: string): Promise<{ folders: BoardFolder[]; boards: Board[] }> =>
+      ipcRenderer.invoke('boards:list', ownerId),
+    createFolder: (ownerId: string, input: { name: string }): Promise<BoardFolder> =>
+      ipcRenderer.invoke('boards:create-folder', { ownerId, name: input.name }),
+    renameFolder: (id: string, name: string): Promise<BoardFolder> =>
+      ipcRenderer.invoke('boards:rename-folder', { id, title: name }),
+    removeFolder: (id: string): Promise<void> => ipcRenderer.invoke('boards:delete-folder', id),
+    createBoard: (
+      ownerId: string,
+      input: { name: string; folderId?: string | null },
+    ): Promise<Board> =>
+      ipcRenderer.invoke('boards:create', {
+        ownerId,
+        name: input.name,
+        folderId: input.folderId ?? null,
+      }),
+    renameBoard: (id: string, name: string): Promise<Board> =>
+      ipcRenderer.invoke('boards:rename', { id, title: name }),
+    moveBoard: (id: string, folderId: string | null): Promise<Board> =>
+      ipcRenderer.invoke('boards:move', { id, folderId }),
+    removeBoard: (id: string, ownerId: string): Promise<void> =>
+      ipcRenderer.invoke('boards:delete', { id, ownerId }),
+  },
+
+  // Вложения задач (v1.25.0): файлы, картинки, скриншоты из буфера
+  attachments: {
+    list: (taskId: string): Promise<TaskAttachment[]> =>
+      ipcRenderer.invoke('attachments:list', taskId),
+    add: (taskId: string, input: TaskAttachmentInput): Promise<TaskAttachment> =>
+      // Uint8Array передаётся по IPC как есть (structured clone)
+      ipcRenderer.invoke('attachments:add', {
+        taskId,
+        id: input.id ?? null,
+        name: input.name,
+        mime: input.mime,
+        data: input.data,
+      }),
+    remove: (id: string): Promise<void> => ipcRenderer.invoke('attachments:remove', id),
+    dataUrl: (id: string): Promise<string> => ipcRenderer.invoke('attachments:data-url', id),
+  },
+
+  // Экспорт задач/досок в zip-архив (v1.25.0): диалог сохранения в main
+  export: {
+    run: (payload: {
+      kind: 'board' | 'task';
+      id: string;
+      ownerId: string;
+      format: ExportFormat;
+    }): Promise<string | null> => ipcRenderer.invoke('export:run', payload),
   },
 
   columns: {

@@ -6,6 +6,7 @@
 // ============================================================
 import { app, BrowserWindow } from 'electron';
 import { closeDb, getDb, getTaskRepository, registerDatabaseIpc } from './ipc/database';
+import { registerExportIpc } from './ipc/export';
 import { createSettingsReader, registerSettingsIpc } from './ipc/settings';
 import { registerCustomThemesIpc } from './ipc/customThemes';
 import { createDeadlineWatcher, type DeadlineWatcher } from './ipc/notifications';
@@ -82,6 +83,9 @@ function bootstrap(): void {
   });
   registerSettingsIpc({ getDb });
   registerCustomThemesIpc({ getDb });
+  // Экспорт задач/досок в zip (v1.25.0): диалог сохранения — модальный
+  // к главному окну, поэтомуgetWindow указывает на него
+  registerExportIpc({ getDb, getWindow: getMainWindow });
   // ==========================================
   // [END: ЭТАП 1.2 - БД и IPC-каналы]
   // ==========================================

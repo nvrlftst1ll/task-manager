@@ -18,6 +18,7 @@ import {
 import { useTranslation } from '../lib/i18n';
 import { useTasksStore } from '../store/tasksStore';
 import { useColumnsStore } from '../store/columnsStore';
+import { useBoardsStore } from '../store/boardsStore';
 import { useUiStore } from '../store/uiStore';
 import { KanbanBoard } from '../components/KanbanBoard';
 import { SearchFilterBar } from '../components/SearchFilterBar';
@@ -28,9 +29,15 @@ export function BoardPage() {
   const loading = useTasksStore((s) => s.loading);
   const columns = useColumnsStore((s) => s.columns);
   const columnsLoading = useColumnsStore((s) => s.loading);
+  const boards = useBoardsStore((s) => s.boards);
+  const activeBoardId = useBoardsStore((s) => s.activeBoardId);
   const openForm = useUiStore((s) => s.openForm);
   const { t } = useTranslation();
   const [filters, setFilters] = useState<TaskFilters>(DEFAULT_FILTERS);
+
+  // Активная доска (v1.25.0): заголовок над доской — пользователь
+  // видит, в какой доске работает (в сайдбаре — только подсветка)
+  const activeBoard = boards.find((board) => board.id === activeBoardId) ?? null;
 
   // Если столбец из активного фильтра удалён — сбрасываем фильтр,
   // чтобы доска не «зависала» в пустом результате
@@ -54,6 +61,14 @@ export function BoardPage() {
 
   return (
     <div className="board-page">
+      {activeBoard !== null && (
+        <header className="board-heading">
+          <h2 className="board-heading__title" title={activeBoard.name}>
+            {activeBoard.name}
+          </h2>
+          <span className="board-heading__count">{t('board.taskCount', { count: tasks.length })}</span>
+        </header>
+      )}
       <SearchFilterBar
         filters={filters}
         onChange={setFilters}

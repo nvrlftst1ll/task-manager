@@ -27,6 +27,9 @@ export type TagColorValue = TagColor | HexColor;
 /** Приоритет задачи. */
 export type Priority = 'low' | 'medium' | 'high';
 
+/** Формат файла задачи в экспортном архиве (v1.25.0, диалог экспорта). */
+export type ExportFormat = 'markdown' | 'json';
+
 /** Режим темы оформления. */
 export type ThemeMode = 'light' | 'dark' | 'system';
 
@@ -301,7 +304,8 @@ export interface BoardColumn {
 
 /**
  * Задача (доменная модель). Даты — строки ISO 8601 для нативного
- * JSON-сериализации. columnId ссылается на BoardColumn.id.
+ * JSON-сериализации. columnId ссылается на BoardColumn.id,
+ * boardId — на Board.id (v1.25.0: доски в папках сайдбара).
  * archived вынесен из доски: архивная задача не участвует в поиске,
  * фильтрах, счётчиках и уведомлениях о дедлайнах.
  */
@@ -317,6 +321,8 @@ export interface Task {
   tags: string[];
   /** Столбец доски, в котором находится задача. */
   columnId: string;
+  /** Доска задачи (v1.25.0); задачи старых баз бэкфиллятся дефолтной доской владельца. */
+  boardId: string;
   /**
    * Владелец задачи — id профиля из lib/auth. 'local' — задачи,
    * созданные до появления авторизации (бэкфилл миграции).
@@ -335,18 +341,99 @@ export interface Task {
  * archived/archivedAt сюда не входят: перевод в архив и возврат —
  * отдельные операции API (archive/restore), а не поля формы.
  * ownerId также не входит: владельца проставляет уровень API из
- * аргумента (tasks.create(input, ownerId)), а не форма.
+ * аргумента (tasks.create(input, ownerId)), а не форма. boardId
+ * (v1.25.0) опционален: его подставляет стор из активной доски;
+ * отсутствие означает дефолтную доску владельца (бэкенд).
  */
 export type TaskInput = Omit<
   Task,
-  'id' | 'createdAt' | 'updatedAt' | 'archived' | 'archivedAt' | 'ownerId'
->;
+  'id' | 'createdAt' | 'updatedAt' | 'archived' | 'archivedAt' | 'ownerId' | 'boardId'
+> & {
+  /** Доска задачи; undefined — дефолтная доска владельца. */
+  boardId?: string;
+};
 
 /** Данные для создания пользовательского столбца. */
 export interface ColumnInput {
   title: string;
   /** Цвет нового столбца: именованный пресет либо кастомный hex. */
   color: ColumnColorValue;
+}
+
+// ------------------------------------------------------------
+// Доски, папки и вложения (v1.25.0)
+// ------------------------------------------------------------
+
+/** Максимальный размер одного вложения задачи, байт (10 МБ). */
+export const MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024;
+
+/** Название доски, создаваемой владельцу по умолчанию (v1.25.0). */
+export const DEFAULT_BOARD_NAME = 'Мои задачи';
+
+/**
+ * Папка с досками в сайдбаре (v1.25.0). Принадлежит владельцу —
+ * профили не видят папки друг друга; доски «в корне» сайдбара
+ * имеют folderId = null.
+ */
+export interface BoardFolder {
+  id: string;
+  /** Владелец (id профиля). */
+  ownerId: string;
+  name: string;
+  /** Порядок в сайдбаре (сортировка по возрастанию). */
+  position: number;
+  createdAt: string;
+}
+
+/** Доска задач (v1.25.0): канбан-доска внутри папки или в корне сайдбара. */
+export interface Board {
+  id: string;
+  /** Владелец (id профиля). */
+  ownerId: string;
+  /** Папка BoardFolder.id либо null — корень сайдбара. */
+  folderId: string | null;
+  name: string;
+  /** Порядок внутри папки/корня (сортировка по возрастанию). */
+  position: number;
+  createdAt: string;
+}
+
+/** Данные для создания папки досек. */
+export interface BoardFolderInput {
+  name: string;
+}
+
+/** Данные для создания доски; folderId опционален (null — корень). */
+export interface BoardInput {
+  name: string;
+  folderId?: string | null;
+}
+
+/** Вложение задачи (v1.25.0): файл/картинка/скриншот (метаданные без данных). */
+export interface TaskAttachment {
+  id: string;
+  /** Задача-владелец вложения. */
+  taskId: string;
+  /** Исходное имя файла (для списка и экспорта). */
+  name: string;
+  /** MIME-тип (image/png, application/pdf, …). */
+  mime: string;
+  /** Размер данных, байт. */
+  size: number;
+  createdAt: string;
+}
+
+/** Данные для добавления вложения: байты файла + метаданные. */
+export interface TaskAttachmentInput {
+  /**
+   * Заранее сгенерированный id: markdown-ссылки attachment:<id> в
+   * описании задачи ссылаются на него ещё до загрузки файла.
+   */
+  id?: string;
+  name: string;
+  mime: string;
+  /** Бинарные данные файла (≤ MAX_ATTACHMENT_SIZE байт). */
+  data: Uint8Array;
 }
 
 /** Настройки приложения (персистятся в SQLite, таблица settings). */
@@ -518,8 +605,12 @@ export interface TaskApi {
    */
   appReady?(): void;
   tasks: {
-    /** Только НЕархивированные задачи указанного владельца (доска). */
-    list(ownerId: string): Promise<Task[]>;
+    /**
+     * НЕархивированные задачи указанного владельца (доска).
+     * boardId (v1.25.0) опционален: без него — задачи всех досок
+     * владельца (обратная совместимость, наблюдатель дедлайнов).
+     */
+    list(ownerId: string, boardId?: string): Promise<Task[]>;
     /** Создаёт задачу; ownerId проставляется на уровне API, не в форме. */
     create(input: TaskInput, ownerId: string): Promise<Task>;
     /** Обновляет задачу ВЛАДЕЛЬЦА (чужая — «не найдена», security-check SEC-004). */
@@ -566,6 +657,45 @@ export interface TaskApi {
      * с запоминанием значения).
      */
     setOwner(ownerId: string): Promise<void>;
+  };
+  /** Папки и доски сайдбара (v1.25.0). */
+  boards: {
+    /** Список папок и досок владельца (+ сид дефолтной доски при пустоте). */
+    list(ownerId: string): Promise<{ folders: BoardFolder[]; boards: Board[] }>;
+    createFolder(ownerId: string, input: BoardFolderInput): Promise<BoardFolder>;
+    renameFolder(id: string, name: string): Promise<BoardFolder>;
+    /** Удаляет папку: её доски переезжают в корень сайдбара. */
+    removeFolder(id: string): Promise<void>;
+    createBoard(ownerId: string, input: BoardInput): Promise<Board>;
+    renameBoard(id: string, name: string): Promise<Board>;
+    /** Переносит доску в папку (folderId = null — в корень). */
+    moveBoard(id: string, folderId: string | null): Promise<Board>;
+    /** Удаляет доску вместе с её задачами и вложениями. */
+    removeBoard(id: string, ownerId: string): Promise<void>;
+  };
+  /** Вложения задач (v1.25.0): файлы, картинки, скриншоты из буфера. */
+  attachments: {
+    /** Метаданные вложений задачи (без бинарных данных). */
+    list(taskId: string): Promise<TaskAttachment[]>;
+    /** Добавляет вложение; задача обязана существовать. */
+    add(taskId: string, input: TaskAttachmentInput): Promise<TaskAttachment>;
+    remove(id: string): Promise<void>;
+    /** data:-URL данных вложения (превью картинок, рендер markdown). */
+    dataUrl(id: string): Promise<string>;
+  };
+  /** Экспорт задач/досок в zip-архив (v1.25.0): .json/.md + папка files/. */
+  export: {
+    /**
+     * Собирает архив и предлагает сохранить его системным диалогом
+     * (в браузерном фолбэке — скачивание). Возвращает путь к файлу
+     * либо null, если пользователь отменил сохранение.
+     */
+    run(payload: {
+      kind: 'board' | 'task';
+      id: string;
+      ownerId: string;
+      format: ExportFormat;
+    }): Promise<string | null>;
   };
   columns: {
     list(): Promise<BoardColumn[]>;

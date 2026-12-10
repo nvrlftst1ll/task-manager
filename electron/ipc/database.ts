@@ -10,10 +10,14 @@ import { app, ipcMain, type IpcMainInvokeEvent } from 'electron';
 import path from 'node:path';
 import { assertOwnerId } from '../../src/lib/validation';
 import {
+  createAttachmentRepository,
+  createBoardRepository,
   createColumnRepository,
   createTagRepository,
   createTaskRepository,
   prepareDatabase,
+  type AttachmentRepository,
+  type BoardRepository,
   type ColumnRepository,
   type TagRepository,
   type TaskRepository,
@@ -23,6 +27,8 @@ let db: Database.Database | null = null;
 let repository: TaskRepository | null = null;
 let columnRepository: ColumnRepository | null = null;
 let tagRepository: TagRepository | null = null;
+let boardRepository: BoardRepository | null = null;
+let attachmentRepository: AttachmentRepository | null = null;
 
 /**
  * Возвращает singleton-соединение с БД, создавая его при первом вызове.
@@ -57,6 +63,18 @@ export function getTagRepository(): TagRepository {
   return tagRepository;
 }
 
+/** Возвращает singleton-репозиторий досок и папок (v1.25.0). */
+export function getBoardRepository(): BoardRepository {
+  if (!boardRepository) boardRepository = createBoardRepository(getDb());
+  return boardRepository;
+}
+
+/** Возвращает singleton-репозиторий вложений задач (v1.25.0). */
+export function getAttachmentRepository(): AttachmentRepository {
+  if (!attachmentRepository) attachmentRepository = createAttachmentRepository(getDb());
+  return attachmentRepository;
+}
+
 /** Аккуратно закрывает соединение (вызывается при выходе из приложения). */
 export function closeDb(): void {
   try {
@@ -68,6 +86,8 @@ export function closeDb(): void {
     repository = null;
     columnRepository = null;
     tagRepository = null;
+    boardRepository = null;
+    attachmentRepository = null;
   }
 }
 
@@ -210,6 +230,54 @@ function normalizeArchiveTag(tag: unknown): string | undefined {
   return trimmed === '' ? undefined : trimmed;
 }
 
+/** Разбирает payload канала boards:create-folder / boards:create: { ownerId; name; folderId? }. */
+function parseBoardCreatePayload(payload: unknown): {
+  ownerId: unknown;
+  name: unknown;
+  folderId: unknown;
+} {
+  if (typeof payload !== 'object' || payload === null) {
+    throw new Error('Некорректные данные доски');
+  }
+  return {
+    ownerId: (payload as { ownerId?: unknown }).ownerId,
+    name: (payload as { name?: unknown }).name,
+    folderId: (payload as { folderId?: unknown }).folderId,
+  };
+}
+
+/** Разбирает payload каналов переименования/переноса/удаления досок и папок. */
+function parseBoardTargetPayload(payload: unknown): {
+  id: unknown;
+  title: unknown;
+  folderId: unknown;
+  ownerId: unknown;
+} {
+  if (typeof payload !== 'object' || payload === null) {
+    throw new Error('Некорректный запрос');
+  }
+  return {
+    id: (payload as { id?: unknown }).id,
+    title: (payload as { title?: unknown }).title,
+    folderId: (payload as { folderId?: unknown }).folderId,
+    ownerId: (payload as { ownerId?: unknown }).ownerId,
+  };
+}
+
+/** Разбирает payload канала attachments:add: { taskId; id?; name; mime; data }. */
+function parseAttachmentAddPayload(payload: unknown): {
+  taskId: unknown;
+  input: unknown;
+} {
+  if (typeof payload !== 'object' || payload === null) {
+    throw new Error('Некорректные данные вложения');
+  }
+  const { taskId, id, name, mime, data } = payload as Record<string, unknown>;
+  const input: Record<string, unknown> = { name, mime, data };
+  if (id !== undefined && id !== null) input.id = id;
+  return { taskId, input };
+}
+
 /**
  * Оборачивает IPC-обработчик: логирует ошибку в main-процесс
  * и пробрасывает её в renderer (invoke-промис отклоняется).
@@ -243,8 +311,12 @@ export function registerDatabaseIpc(
 ): void {
   ipcMain.handle(
     'tasks:list',
-    logErrors((_event: IpcMainInvokeEvent, ownerId: unknown) =>
-      getTaskRepository().list(assertOwnerId(ownerId)),
+    logErrors((_event: IpcMainInvokeEvent, ownerId: unknown, boardId?: unknown) =>
+      // Доска (v1.25.0) опциональна: undefined/пустая строка — все доски
+      getTaskRepository().list(
+        assertOwnerId(ownerId),
+        typeof boardId === 'string' && boardId !== '' ? boardId : undefined,
+      ),
     ),
   );
 
@@ -419,6 +491,145 @@ export function registerDatabaseIpc(
       getColumnRepository().remove(id, moveToColumnId);
     }),
   );
+
+  // ==========================================
+  // [START: Доски и папки досек (v1.25.0)]
+  // ==========================================
+  ipcMain.handle(
+    'boards:list',
+    logErrors((_event: IpcMainInvokeEvent, ownerId: unknown) =>
+      getBoardRepository().list(assertOwnerId(ownerId)),
+    ),
+  );
+
+  ipcMain.handle(
+    'boards:create-folder',
+    logErrors((_event: IpcMainInvokeEvent, payload: unknown) => {
+      const { ownerId, name } = parseBoardCreatePayload(payload);
+      return getBoardRepository().createFolder(assertOwnerId(ownerId), { name });
+    }),
+  );
+
+  ipcMain.handle(
+    'boards:rename-folder',
+    logErrors((_event: IpcMainInvokeEvent, payload: unknown) => {
+      const { id, title } = parseBoardTargetPayload(payload);
+      if (typeof id !== 'string' || typeof title !== 'string') {
+        throw new Error('Некорректный запрос переименования папки');
+      }
+      return getBoardRepository().renameFolder(id, title);
+    }),
+  );
+
+  ipcMain.handle(
+    'boards:delete-folder',
+    logErrors((_event: IpcMainInvokeEvent, id: unknown) => {
+      if (typeof id !== 'string' || id === '') {
+        throw new Error('Некорректный идентификатор папки');
+      }
+      getBoardRepository().removeFolder(id);
+    }),
+  );
+
+  ipcMain.handle(
+    'boards:create',
+    logErrors((_event: IpcMainInvokeEvent, payload: unknown) => {
+      const { ownerId, name, folderId } = parseBoardCreatePayload(payload);
+      return getBoardRepository().createBoard(assertOwnerId(ownerId), {
+        name,
+        // null/'' — корень сайдбара; репозиторий проверит принадлежность
+        folderId: typeof folderId === 'string' && folderId !== '' ? folderId : null,
+      });
+    }),
+  );
+
+  ipcMain.handle(
+    'boards:rename',
+    logErrors((_event: IpcMainInvokeEvent, payload: unknown) => {
+      const { id, title } = parseBoardTargetPayload(payload);
+      if (typeof id !== 'string' || typeof title !== 'string') {
+        throw new Error('Некорректный запрос переименования доски');
+      }
+      return getBoardRepository().renameBoard(id, title);
+    }),
+  );
+
+  ipcMain.handle(
+    'boards:move',
+    logErrors((_event: IpcMainInvokeEvent, payload: unknown) => {
+      const { id, folderId } = parseBoardTargetPayload(payload);
+      if (typeof id !== 'string') {
+        throw new Error('Некорректный идентификатор доски');
+      }
+      // folderId: строка — в папку, null — в корень сайдбара
+      const target = folderId === null || folderId === undefined ? null : folderId;
+      if (target !== null && typeof target !== 'string') {
+        throw new Error('Некорректный идентификатор папки');
+      }
+      return getBoardRepository().moveBoard(id, target);
+    }),
+  );
+
+  ipcMain.handle(
+    'boards:delete',
+    logErrors((_event: IpcMainInvokeEvent, payload: unknown) => {
+      const { id, ownerId } = parseBoardTargetPayload(payload);
+      if (typeof id !== 'string' || id === '') {
+        throw new Error('Некорректный идентификатор доски');
+      }
+      getBoardRepository().removeBoard(id, assertOwnerId(ownerId));
+    }),
+  );
+  // ==========================================
+  // [END: Доски и папки досек]
+  // ==========================================
+
+  // ==========================================
+  // [START: Вложения задач (v1.25.0)]
+  // ==========================================
+  ipcMain.handle(
+    'attachments:list',
+    logErrors((_event: IpcMainInvokeEvent, taskId: unknown) => {
+      if (typeof taskId !== 'string' || taskId === '') {
+        throw new Error('Некорректный идентификатор задачи');
+      }
+      return getAttachmentRepository().list(taskId);
+    }),
+  );
+
+  ipcMain.handle(
+    'attachments:add',
+    logErrors((_event: IpcMainInvokeEvent, payload: unknown) => {
+      const { taskId, input } = parseAttachmentAddPayload(payload);
+      if (typeof taskId !== 'string' || taskId === '') {
+        throw new Error('Некорректный идентификатор задачи');
+      }
+      return getAttachmentRepository().add(taskId, input);
+    }),
+  );
+
+  ipcMain.handle(
+    'attachments:remove',
+    logErrors((_event: IpcMainInvokeEvent, id: unknown) => {
+      if (typeof id !== 'string' || id === '') {
+        throw new Error('Некорректный идентификатор вложения');
+      }
+      getAttachmentRepository().remove(id);
+    }),
+  );
+
+  ipcMain.handle(
+    'attachments:data-url',
+    logErrors((_event: IpcMainInvokeEvent, id: unknown) => {
+      if (typeof id !== 'string' || id === '') {
+        throw new Error('Некорректный идентификатор вложения');
+      }
+      return getAttachmentRepository().dataUrl(id);
+    }),
+  );
+  // ==========================================
+  // [END: Вложения задач]
+  // ==========================================
 }
 // ============================================================
 // [END: IPC задач, столбцов и тегов + управление соединением с SQLite]

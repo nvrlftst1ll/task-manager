@@ -16,8 +16,10 @@
 // (чистая логика переключения — src/lib/markdown.ts, toggleCheckboxAt).
 // ============================================================
 import { memo, useMemo, useRef } from 'react';
-import ReactMarkdown, { type Components } from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { ATTACHMENT_URL_PREFIX } from '../lib/attachments';
+import { AttachmentImage } from './AttachmentImage';
 
 interface MarkdownViewProps {
   /** Markdown-текст (пустая строка или одни пробелы — null). */
@@ -32,11 +34,31 @@ interface MarkdownViewProps {
 }
 
 /**
+ * urlTransform: пропускает внутренние ссылки вложений attachment:<id>
+ * (дефолтный фильтр вырезает незнакомые схемы), остальное — как
+ * обычно (http/https/mailto; опасные схемы вырезаны).
+ */
+function markdownUrlTransform(url: string): string {
+  if (url.startsWith(ATTACHMENT_URL_PREFIX)) return url;
+  return defaultUrlTransform(url);
+}
+
+/**
  * Кастомные рендереры react-markdown. Инлайн-код всегда рендерится
  * span'ом .markdown__code; блочный код различается обёрткой
  * .markdown__pre — стили инлайн-вида внутри неё сбрасываются в CSS.
+ * Картинки attachment:<id> (вложения задачи, v1.25.0) рендерятся
+ * AttachmentImage — асинхронная загрузка data:-URL из хранилища.
  */
 const markdownComponents: Components = {
+  // Картинки: вложения — через AttachmentImage, внешние http(s) —
+  // обычным <img> (CSP их ограничивает локальными/data: адресами)
+  img({ src, alt }) {
+    if (typeof src === 'string' && src.startsWith(ATTACHMENT_URL_PREFIX)) {
+      return <AttachmentImage id={src.slice(ATTACHMENT_URL_PREFIX.length)} alt={alt ?? ''} className="markdown__img" />;
+    }
+    return <img src={src} alt={alt ?? ''} className="markdown__img" loading="lazy" />;
+  },
   // Ссылки: открываются в системном браузере (не в окне приложения).
   // Опасные схемы (javascript: и пр.) уже вырезаны urlTransform —
   // такой «адрес» приходит пустым, якорь не рендерим вовсе
@@ -149,7 +171,11 @@ function InteractiveMarkdownView({
 
   return (
     <div className="markdown">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={components}
+        urlTransform={markdownUrlTransform}
+      >
         {text}
       </ReactMarkdown>
     </div>
@@ -180,7 +206,11 @@ export const MarkdownView = memo(function MarkdownView({
   }
   return (
     <div className="markdown">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={markdownComponents}
+        urlTransform={markdownUrlTransform}
+      >
         {text}
       </ReactMarkdown>
     </div>

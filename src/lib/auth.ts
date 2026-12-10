@@ -27,8 +27,14 @@ export interface UserProfile {
   salt: string;
   /** Момент создания профиля в ISO 8601. */
   createdAt: string;
-  /** Цвет аватара, детерминированно вычисленный из id. */
+  /** Цвет аватара (монохрамма), выбирается в редакторе профиля (v1.25.0). */
   avatarColor: AvatarColor;
+  /**
+   * Кастомная аватарка — data:-URL картинки (v1.25.0, редактор
+   * профиля): null — монохрамма с avatarColor. Хранится в самом
+   * профиле (localStorage), поэтому ограничена по длине.
+   */
+  avatarImage: string | null;
 }
 
 /** Ключ списка профилей. */
@@ -39,12 +45,20 @@ const SESSION_KEY = 'tm:session';
 const ONBOARDED_KEY_PREFIX = 'tm:onboarded:';
 /** Палитра аватаров — те же цвета, что и у столбцов доски. */
 const AVATAR_COLORS: readonly AvatarColor[] = ['emerald', 'amber', 'rose', 'teal', 'slate'];
+/** Ре-экспорт палитры для редактора профиля (свайотчи цвета). */
+export const AVATAR_PALETTE: readonly AvatarColor[] = AVATAR_COLORS;
 /** Pragmatic-проверка почты: без пробелов, один @, домен с зоной. */
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 /** Минимальная длина пароля. */
 const MIN_PASSWORD_LENGTH = 6;
 /** Максимальная длина отображаемого имени. */
 const MAX_NAME_LENGTH = 40;
+/**
+ * Максимальная длина data:-URL аватарки (v1.25.0): 256×256 JPEG
+ * ~30–60 КБ → base64 ~40–80 КБ символов; запас до 400 КБ отсекает
+ * «руками» подставленные гигантские картинки в tm:users.
+ */
+const MAX_AVATAR_IMAGE_LENGTH = 400_000;
 
 // ------------------------------------------------------------
 // Хранилище профилей (внедряемое для тестов)
@@ -345,6 +359,7 @@ function readUsers(): UserProfile[] {
     return parsed.filter(isProfileLike).map((entry) => ({
       ...entry,
       avatarColor: getAvatarColor(entry.id),
+      avatarImage: typeof entry.avatarImage === 'string' ? entry.avatarImage : null,
     }));
   } catch (error) {
     console.error('[auth] не удалось прочитать профили:', error);
@@ -423,6 +438,7 @@ export function signUp(email: string, password: string, name?: string): UserProf
     passwordHash: '',
     createdAt: new Date().toISOString(),
     avatarColor: getAvatarColor(id),
+    avatarImage: null,
   };
   profile.passwordHash = sha256Hex(profile.salt + password);
 
@@ -517,7 +533,89 @@ export function changePassword(oldPassword: string, newPassword: string): UserPr
   const next = [...users];
   next[index] = updated;
   writeUsers(next);
-  return { ...updated, avatarColor: getAvatarColor(updated.id) };
+  return { ...updated, avatarColor: getAvatarColor(updated.id), avatarImage: updated.avatarImage ?? null };
+}
+
+/**
+ * Проверяет data:-URL аватарки: только картинки, в пределах лимита длины.
+ * @param image сырое значение (data:...)
+ * @returns сообщение об ошибке либо null
+ */
+function validateAvatarImage(image: string): string | null {
+  if (!image.startsWith('data:image/')) {
+    return t(getCurrentLanguage(), 'profile.avatarInvalid');
+  }
+  if (image.length > MAX_AVATAR_IMAGE_LENGTH) {
+    return t(getCurrentLanguage(), 'profile.avatarTooLarge');
+  }
+  return null;
+}
+
+/** Патч редактирования профиля: каждое поле опционально. */
+export interface ProfilePatch {
+  /** Новое отображаемое имя (1..40 символов). */
+  name?: string;
+  /** Новый цвет монохраммы аватара. */
+  avatarColor?: AvatarColor;
+  /** Новая аватарка (data:-URL) либо null — вернуть монохрамму. */
+  avatarImage?: string | null;
+}
+
+/**
+ * Редактирует АКТИВНЫЙ профиль (v1.25.0): никнейм, цвет и картинка
+ * аватара. Почта и пароль не меняются (пароль — отдельная операция
+ * changePassword). Обновлённый профиль пишется в tm:users и
+ * возвращается вызывающему стору.
+ * @param patch изменяемые поля профиля
+ * @returns обновлённый профиль
+ * @throws Error с сообщением на текущем языке интерфейса при
+ *               некорректных данных или отсутствии активной сессии
+ */
+export function updateProfile(patch: ProfilePatch): UserProfile {
+  const sessionId = getAuthStorage().getItem(SESSION_KEY);
+  if (sessionId === null) {
+    throw new Error(t(getCurrentLanguage(), 'auth.errorNoSession'));
+  }
+
+  const users = readUsers();
+  const index = users.findIndex((user) => user.id === sessionId);
+  if (index === -1) {
+    getAuthStorage().removeItem(SESSION_KEY);
+    throw new Error(t(getCurrentLanguage(), 'auth.errorNoSession'));
+  }
+
+  const current = users[index];
+  const updated: UserProfile = { ...current };
+
+  if (patch.name !== undefined) {
+    const trimmed = patch.name.trim();
+    const nameError = validateName(trimmed);
+    if (nameError) throw new Error(nameError);
+    if (trimmed.length === 0) {
+      throw new Error(t(getCurrentLanguage(), 'auth.errorNameEmpty'));
+    }
+    updated.name = trimmed;
+  }
+
+  if (patch.avatarColor !== undefined) {
+    if (!(AVATAR_COLORS as readonly string[]).includes(patch.avatarColor)) {
+      throw new Error(t(getCurrentLanguage(), 'profile.avatarInvalid'));
+    }
+    updated.avatarColor = patch.avatarColor;
+  }
+
+  if (patch.avatarImage !== undefined) {
+    if (patch.avatarImage !== null) {
+      const imageError = validateAvatarImage(patch.avatarImage);
+      if (imageError) throw new Error(imageError);
+    }
+    updated.avatarImage = patch.avatarImage;
+  }
+
+  const next = [...users];
+  next[index] = updated;
+  writeUsers(next);
+  return updated;
 }
 
 /** Закрывает активную сессию (профиль остаётся в tm:users). */

@@ -31,6 +31,7 @@ function makeTask(overrides: Partial<Task> = {}, deadlineOffsetHours: number | n
     priority: 'medium',
     tags: [],
     columnId: 'todo',
+    boardId: 'board-1',
     ownerId: 'local',
     createdAt: now,
     updatedAt: now,

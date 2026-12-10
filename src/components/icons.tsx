@@ -364,6 +364,82 @@ export function IconInfo({ size = 16, ...rest }: IconProps) {
     </svg>
   );
 }
+
+// ============================================================
+// [START: Иконки v1.25.0 — папки/доски сайдбара, вложения, профиль]
+// ============================================================
+
+/** Папка досек в сайдбаре. */
+export function IconFolder({ size = 16, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <path d="M4 20h16a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9L9.2 3.9A2 2 0 0 0 7.5 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
+    </svg>
+  );
+}
+
+/** Доска (канбан) в сайдбаре. */
+export function IconBoard({ size = 16, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <path d="M8 7v10M16 7v10" />
+    </svg>
+  );
+}
+
+/** Скрепка — поле вложений задачи. */
+export function IconPaperclip({ size = 16, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <path d="m21.4 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+    </svg>
+  );
+}
+
+/** Файл — строка вложения. */
+export function IconFile({ size = 16, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+      <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+    </svg>
+  );
+}
+
+/** Картинка — превью вложения-изображения. */
+export function IconImage({ size = 16, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <circle cx="9" cy="9" r="2" />
+      <path d="m21 15-4.6-4.6a2 2 0 0 0-2.8 0L3 21" />
+    </svg>
+  );
+}
+
+/** Пользователь — редактор профиля. */
+export function IconUser({ size = 16, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+      <circle cx="12" cy="7" r="4" />
+    </svg>
+  );
+}
+
+/** Экспорт в архив (стрелка в коробку). */
+export function IconExportBox({ size = 16, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <path d="M7 10l5 5 5-5M12 15V3" />
+    </svg>
+  );
+}
+// ============================================================
+// [END: Иконки v1.25.0]
+// ============================================================
 // ============================================================
 // [END: Набор инлайн-SVG-иконок]
 // ============================================================

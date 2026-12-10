@@ -4,9 +4,15 @@
 // у полей; ошибка от main-процесса (IPC) — общей строкой формы.
 // Внутренний компонент монтируется только при открытии, поэтому
 // локальное состояние формы инициализируется без эффектов.
+// v1.25.0: окно 80% от размеров приложения + вложения — файлы
+// кнопкой/drag&drop/из буфера обмена; картинки из буфера в поле
+// описания вставляются markdown-ссылкой attachment:<id>; сама
+// загрузка — после сохранения задачи (в режиме создания задачи
+// ещё нет). Удалённые existing-вложения вычитаются тем же
+// сохранением.
 // ============================================================
-import { useMemo, useState, type FormEvent } from 'react';
-import { PRIORITIES, type Priority, type Task } from '../types';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { PRIORITIES, type Priority, type Task, type TaskAttachment } from '../types';
 import {
   MAX_TAGS_COUNT,
   toTaskInput,
@@ -18,10 +24,17 @@ import { colorToHex } from '../lib/color';
 import { isoToLocalInput } from '../lib/format';
 import { useTranslation } from '../lib/i18n';
 import { resolveTagColor } from '../lib/tags';
+import {
+  attachmentMarkdown,
+  readAttachmentFile,
+  type PendingAttachment,
+} from '../lib/attachments';
+import { getTaskApi } from '../lib/api';
 import { useColumnsStore } from '../store/columnsStore';
 import { useTagsStore } from '../store/tagsStore';
 import { useTasksStore } from '../store/tasksStore';
 import { useUiStore } from '../store/uiStore';
+import { AttachmentsField, appendPendingFiles } from './AttachmentsField';
 import { DateTimePicker } from './DateTimePicker';
 import { MarkdownView } from './Markdown';
 import { Modal } from './Modal';
@@ -87,6 +100,83 @@ function TaskForm({ mode, task }: TaskFormProps) {
   // поэтому при переключении вкладок введённое не теряется
   const [descMode, setDescMode] = useState<DescriptionMode>('editor');
 
+  // Вложения (v1.25.0): сохранённые (редактирование), новые
+  // (читаются в pending и грузятся после сохранения задачи) и
+  // список удалённых существующих
+  const [existingAttachments, setExistingAttachments] = useState<TaskAttachment[]>([]);
+  const [pending, setPending] = useState<PendingAttachment[]>([]);
+  const [removedExisting, setRemovedExisting] = useState<Set<string>>(new Set());
+  const descriptionRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // Загрузка сохранённых вложений редактируемой задачи (создание —
+  // пусто: у задачи ещё нет id)
+  useEffect(() => {
+    if (task === null) return;
+    let cancelled = false;
+    getTaskApi()
+      .attachments.list(task.id)
+      .then((list) => {
+        if (!cancelled) setExistingAttachments(list);
+      })
+      .catch((error) => console.error('[attachments] не удалось прочитать вложения:', error));
+    return () => {
+      cancelled = true;
+    };
+  }, [task]);
+
+  // Вставка из буфера обмена (v1.25.0): картинки в поле описания —
+  // markdown-ссылкой attachment:<id> (вставка в позицию курсора),
+  // прочие файлы и вставка вне описания — в поле вложений. Вставка
+  // текста не перехватывается — она работает как обычно
+  useEffect(() => {
+    const handlePaste = (event: globalThis.ClipboardEvent) => {
+      const files = event.clipboardData?.files;
+      if (files === undefined || files.length === 0) return;
+      event.preventDefault();
+      const list = Array.from(files);
+      const target = event.target;
+      const inDescription =
+        target instanceof HTMLElement && target.id === 'task-form-description';
+      // Позицию курсора фиксируем ДО await: чтение файла асинхронно,
+      // а выделение textarea за это время может измениться
+      const cursor = descriptionRef.current?.selectionStart ?? values.description.length;
+      // Читаем файлы РОВНО ОДИН раз: id pending-вложений и markdown-
+      // ссылок в описании обязаны совпадать
+      void Promise.all(
+        list.map((file) =>
+          readAttachmentFile(file).catch((error) => {
+            console.error('[attachments] не удалось прочитать файл:', error);
+            showToast(
+              error instanceof Error ? error.message : t('toast.attachmentReadFailed'),
+              'error',
+            );
+            return null;
+          }),
+        ),
+      ).then((read) => {
+        const added = read.filter((a): a is PendingAttachment => a !== null);
+        if (added.length === 0) return;
+        setPending((prev) => [...prev, ...added]);
+        if (!inDescription) return;
+        // Ссылки — только на картинки: у прочих файлов нет превью,
+        // они остаются в списке вложений
+        const insertion = added
+          .filter((a) => a.mime.startsWith('image/'))
+          .map((a) => `\n${attachmentMarkdown(a.name, a.id)}\n`)
+          .join('');
+        if (insertion === '') return;
+        setValues((prev) => ({
+          ...prev,
+          description:
+            prev.description.slice(0, cursor) + insertion + prev.description.slice(cursor),
+        }));
+      });
+    };
+    document.addEventListener('paste', handlePaste);
+    return () => document.removeEventListener('paste', handlePaste);
+    // values.description — только для фолбэка позиции курсора
+  }, [values.description, showToast, t]);
+
   // Опции списка столбцов: точка цвета столбца + название
   const columnOptions = useMemo<ReadonlyArray<SelectOption<string>>>(
     () =>
@@ -120,6 +210,47 @@ function TaskForm({ mode, task }: TaskFormProps) {
 
   const removeTag = (tag: string) => setField({ tags: values.tags.filter((t) => t !== tag) });
 
+  /** Добавляет выбранные файлы в pending (кнопка/drag&drop поля). */
+  const addFiles = (files: File[]) => {
+    void appendPendingFiles(files, pending, (next) => setPending(next));
+  };
+
+  /** Убирает сохранённое вложение (вычитается при сохранении). */
+  const removeExistingAttachment = (id: string) => {
+    setRemovedExisting((prev) => new Set(prev).add(id));
+    setExistingAttachments((prev) => prev.filter((a) => a.id !== id));
+  };
+
+  /** Убирает ещё не загруженное вложение. */
+  const removePendingAttachment = (id: string) => {
+    setPending((prev) => prev.filter((a) => a.id !== id));
+  };
+
+  /**
+   * Загружает новые вложения и удаляет вычеркнутые ПОСЛЕ сохранения
+   * задачи: в режиме создания задачи до сохранения ещё нет id.
+   * Ошибка загрузки не отменяет сохранение — тост сообщит о ней.
+   * @param taskId id сохранённой задачи
+   */
+  const syncAttachments = async (taskId: string): Promise<void> => {
+    try {
+      for (const id of removedExisting) {
+        await getTaskApi().attachments.remove(id);
+      }
+      for (const attachment of pending) {
+        await getTaskApi().attachments.add(taskId, {
+          id: attachment.id,
+          name: attachment.name,
+          mime: attachment.mime,
+          data: attachment.data,
+        });
+      }
+    } catch (error) {
+      console.error('[attachments] не удалось сохранить вложения:', error);
+      showToast(t('toast.attachmentsSaveFailed'), 'error');
+    }
+  };
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
 
@@ -132,10 +263,12 @@ function TaskForm({ mode, task }: TaskFormProps) {
       // Столбец выбирается в самой форме (селект «Столбец»)
       const input = toTaskInput(values);
       if (mode === 'create') {
-        await createTask(input);
+        const created = await createTask(input);
+        await syncAttachments(created.id);
         showToast(t('toast.taskCreated'));
       } else if (task) {
         await updateTask(task.id, input);
+        await syncAttachments(task.id);
         showToast(t('toast.taskUpdated'));
       }
       closeForm();
@@ -209,12 +342,13 @@ function TaskForm({ mode, task }: TaskFormProps) {
         >
           {descMode === 'editor' ? (
             <textarea
-              className="input input--area"
+              className="input input--area input--area-lg"
               id="task-form-description"
+              ref={descriptionRef}
               value={values.description}
               onChange={(e) => setField({ description: e.target.value })}
               placeholder={t('taskForm.descriptionPlaceholder')}
-              rows={3}
+              rows={8}
             />
           ) : (
             <div className="desc-preview">
@@ -228,10 +362,32 @@ function TaskForm({ mode, task }: TaskFormProps) {
         </div>
 
         <p className="field__hint">{t('taskForm.markdownHint')}</p>
+        <p className="field__hint">{t('taskForm.pasteHint')}</p>
       </div>
       {/*
       ============================================================
       [END: Поле описания — редактор Markdown с предпросмотром]
+      ============================================================
+      */}
+
+      {/*
+      ============================================================
+      [START: Поле вложений — файлы, картинки, скриншоты (v1.25.0)]
+      Кнопка выбора файлов + drag&drop + вставка из буфера (глобальный
+      paste-обработчик выше); новые файлы грузятся после сохранения
+      задачи, удалённые существующие — вычитаются там же
+      ============================================================
+      */}
+      <AttachmentsField
+        existing={existingAttachments}
+        pending={pending}
+        onAddFiles={addFiles}
+        onRemoveExisting={removeExistingAttachment}
+        onRemovePending={removePendingAttachment}
+      />
+      {/*
+      ============================================================
+      [END: Поле вложений]
       ============================================================
       */}
 
@@ -372,7 +528,13 @@ export function TaskFormModal() {
   const title = mode === 'create' ? t('taskForm.newTitle') : t('taskForm.editTitle');
 
   return (
-    <Modal open={open} title={title} onClose={closeForm} className="modal--card-form">
+    <Modal
+      open={open}
+      title={title}
+      onClose={closeForm}
+      width="80vw"
+      className="modal--card-form modal--wide"
+    >
       {open && <TaskForm key={formTaskId ?? 'create'} mode={mode} task={task} />}
     </Modal>
   );

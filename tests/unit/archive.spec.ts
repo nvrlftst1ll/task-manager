@@ -29,6 +29,7 @@ function makeArchived(title: string, tags: string[], archivedAt: string): Task {
     priority: 'medium',
     tags,
     columnId: 'done',
+    boardId: 'board-1',
     ownerId: 'local',
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
