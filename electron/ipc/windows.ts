@@ -46,16 +46,19 @@ const SPLASH_TIMEOUT_MS = 15_000;
 const WINDOWS_11_BUILD = 22_000;
 
 /**
- * Скругление через CSS (v1.23.0): единственная платформа с прямыми
+ * Скругление через CSS (v1.23.0/1.23.1): единственная платформа с прямыми
  * углами у frameless-окон — Windows 10. Там main создаёт окно
  * прозрачным (transparent: true), а радиус рисует renderer: класс
  * window-rounded на <html> (хук useWindowShape) + правила в
  * global.css; в maximized/fullscreen класс снимается — развёрнутое
- * окно заполняет экран без прозрачных вырезов по краям. macOS
- * скругляет frameless системно (roundedCorners: true), Windows 11 —
- * через DWM. Linux остаётся с прямыми углами: без композитора
- * прозрачность отображается чёрным (Xvfb в e2e), а ресайз
- * прозрачного окна на многих WM не работает.
+ * окно заполняет экран без прозрачных вырезов по краям. v1.23.1:
+ * фон приложения красит .app-shell, а body/html прозрачны — фон body
+ * по правилу распространения CSS Background поднимается на канвас
+ * и красит окно целиком, без обрезки по border-radius («остатки
+ * фона» в углах). macOS скругляет frameless системно
+ * (roundedCorners: true), Windows 11 — через DWM. Linux остаётся с
+ * прямыми углами: без композитора прозрачность отображается чёрным
+ * (Xvfb в e2e), а ресайз прозрачного окна на многих WM не работает.
  */
 const WINDOW_CSS_ROUNDED =
   process.platform === 'win32' &&
@@ -260,12 +263,14 @@ export function createMainWindow(): BrowserWindow {
     show: false,
     // иконка окна/таскбара (Linux/Windows); macOS берёт её из .icns
     icon: resolveAppIconPath(),
-    // Скруглённые углы окна (v1.23.0). Windows 10 — прозрачное окно:
+    // Скруглённые углы окна (v1.23.0/1.23.1). Windows 10 — прозрачное окно:
     // углы рисует CSS (класс window-rounded, см. useWindowShape и
-    // global.css). Win11/macOS — системное скругление frameless-окон
-    // (+ тень), Linux — прямые углы. Прозрачное окно не может иметь
-    // непрозрачный backgroundColor — его задаёт только вторая ветка
-    // (фон до первого пейнта там по-прежнему без вспышек)
+    // global.css): фон красит .app-shell (body/html прозрачны),
+    // contain: paint на body клипает порталы модалок. Win11/macOS —
+    // системное скругление frameless-окон (+ тень), Linux — прямые
+    // углы. Прозрачное окно не может иметь непрозрачный backgroundColor —
+    // его задаёт только вторая ветка (фон до первого пейнта там
+    // по-прежнему без вспышек)
     ...(WINDOW_CSS_ROUNDED
       ? { transparent: true }
       : { backgroundColor: WINDOW_BACKGROUND, roundedCorners: true }),
