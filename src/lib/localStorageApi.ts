@@ -41,6 +41,7 @@ import {
   MAX_TAG_LENGTH,
   normalizeColumnColor,
   normalizeColumnEffects,
+  normalizeSurfaceEffects,
   normalizeSurfaceGradient,
   validateColumnTitle,
 } from './validation';
@@ -280,9 +281,13 @@ export class LocalStorageApi implements TaskApi {
           const columnEffects = normalizeColumnEffects(record.columnEffects);
           const appBgGradient = normalizeSurfaceGradient(record.appBgGradient);
           const columnGradient = normalizeSurfaceGradient(record.columnGradient);
+          const sidebarEffects = normalizeSurfaceEffects(record.sidebarEffects);
+          const sidebarGradient = normalizeSurfaceGradient(record.sidebarGradient);
           if (columnEffects !== null) theme.columnEffects = columnEffects;
           if (appBgGradient !== null) theme.appBgGradient = appBgGradient;
           if (columnGradient !== null) theme.columnGradient = columnGradient;
+          if (sidebarEffects !== null) theme.sidebarEffects = sidebarEffects;
+          if (sidebarGradient !== null) theme.sidebarGradient = sidebarGradient;
           result.push(theme);
         }
       }
@@ -797,6 +802,8 @@ export class LocalStorageApi implements TaskApi {
         if (normalized.columnEffects !== undefined) updated.columnEffects = normalized.columnEffects;
         if (normalized.appBgGradient !== undefined) updated.appBgGradient = normalized.appBgGradient;
         if (normalized.columnGradient !== undefined) updated.columnGradient = normalized.columnGradient;
+        if (normalized.sidebarEffects !== undefined) updated.sidebarEffects = normalized.sidebarEffects;
+        if (normalized.sidebarGradient !== undefined) updated.sidebarGradient = normalized.sidebarGradient;
         const next = [...themes];
         next[index] = updated;
         this.writeCustomThemes(next);
@@ -811,6 +818,8 @@ export class LocalStorageApi implements TaskApi {
       if (normalized.columnEffects !== undefined) created.columnEffects = normalized.columnEffects;
       if (normalized.appBgGradient !== undefined) created.appBgGradient = normalized.appBgGradient;
       if (normalized.columnGradient !== undefined) created.columnGradient = normalized.columnGradient;
+      if (normalized.sidebarEffects !== undefined) created.sidebarEffects = normalized.sidebarEffects;
+      if (normalized.sidebarGradient !== undefined) created.sidebarGradient = normalized.sidebarGradient;
       // Новые сверху — как ORDER BY created_at DESC репозитория
       this.writeCustomThemes([created, ...themes]);
       return { ...created, colors: { ...created.colors } };

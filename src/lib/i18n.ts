@@ -382,18 +382,32 @@ const ru = {
     'Изменения сразу видны на доске — «Сохранить» оставляет тему, «Отмена» возвращает прежние цвета.',
   'themeEditor.duplicate': 'Тема «{name}» уже существует',
   'themeEditor.saveFailed': 'Не удалось сохранить тему',
+  // v1.24.0: вкладки редактора — настройки разложены по
+  // поверхностям (цвет + эффекты + градиент в одном месте)
+  'themeEditor.tabsLabel': 'Разделы темы',
+  'themeEditor.tab.base': 'Основа',
+  'themeEditor.tab.background': 'Фон',
+  'themeEditor.tab.columns': 'Столбцы',
+  'themeEditor.tab.sidebar': 'Сайдбар',
+  'themeEditor.tab.details': 'Детали',
   'themeEditor.effects': 'Эффекты столбцов',
   'themeEditor.columnOpacity': 'Прозрачность фона',
   'themeEditor.columnBlur': 'Размытие фона',
   'themeEditor.effectsHint':
     'Прозрачность и размытие работают вместе — полупрозрачный столбец с размытым фоном за ним выглядит «стеклянным».',
-  'themeEditor.gradients': 'Градиенты фона',
-  'themeEditor.appGradient': 'Фон приложения',
-  'themeEditor.columnGradient': 'Фон столбцов',
+  'themeEditor.gradientBg': 'Градиент фона',
+  'themeEditor.gradientColumns': 'Градиент столбцов',
   'themeEditor.gradientTo': 'Второй цвет',
   'themeEditor.gradientAngle': 'Угол',
   'themeEditor.gradientsHint':
     'Градиент дополняет сплошной цвет: первый цвет — базовый цвет поверхности, настраиваются второй цвет и угол.',
+  // v1.24.0: настройки сайдбара — зеркально столбцам
+  'themeEditor.sidebarEffects': 'Эффекты сайдбара',
+  'themeEditor.sidebarOpacity': 'Прозрачность фона',
+  'themeEditor.sidebarBlur': 'Размытие фона',
+  'themeEditor.sidebarEffectsHint':
+    'Прозрачность и размытие работают вместе — полупрозрачный сайдбар с размытым фоном за ним выглядит «стеклянным».',
+  'themeEditor.sidebarGradient': 'Градиент сайдбара',
   'themeEditor.deleteTitle': 'Удалить тему?',
   'themeEditor.deleteText':
     'Тема «{name}» будет удалена безвозвратно. Доска вернётся к выбранному цветовому профилю.',
@@ -485,6 +499,7 @@ const ru = {
   'themeEditor.slot.cardOutline': 'Обводка карточек',
   'themeEditor.slot.toast': 'Тост уведомлений',
   'themeEditor.slot.titleBar': 'Title bar',
+  'themeEditor.slot.sidebar': 'Фон сайдбара',
 
   // v1.22.0 — предпросмотр цвета в пикере
   'colorPicker.previewAria': 'Предпросмотр: было {from}, стало {to}',
@@ -859,18 +874,32 @@ const en: Record<TranslationKey, string> = {
     'Changes show on the board instantly — Save keeps the theme, Cancel restores the previous colors.',
   'themeEditor.duplicate': 'Theme “{name}” already exists',
   'themeEditor.saveFailed': 'Failed to save theme',
+  // v1.24.0: editor tabs — settings grouped per surface
+  // (color + effects + gradient in one place)
+  'themeEditor.tabsLabel': 'Theme sections',
+  'themeEditor.tab.base': 'Base',
+  'themeEditor.tab.background': 'Background',
+  'themeEditor.tab.columns': 'Columns',
+  'themeEditor.tab.sidebar': 'Sidebar',
+  'themeEditor.tab.details': 'Details',
   'themeEditor.effects': 'Column effects',
   'themeEditor.columnOpacity': 'Background opacity',
   'themeEditor.columnBlur': 'Background blur',
   'themeEditor.effectsHint':
     'Opacity and blur work together — a semi-transparent column over a blurred backdrop looks glassy.',
-  'themeEditor.gradients': 'Background gradients',
-  'themeEditor.appGradient': 'App background',
-  'themeEditor.columnGradient': 'Column background',
+  'themeEditor.gradientBg': 'Background gradient',
+  'themeEditor.gradientColumns': 'Column gradient',
   'themeEditor.gradientTo': 'Second color',
   'themeEditor.gradientAngle': 'Angle',
   'themeEditor.gradientsHint':
     'A gradient extends the solid color: the first color is the surface base, the second color and angle are adjustable.',
+  // v1.24.0: sidebar settings mirror the columns
+  'themeEditor.sidebarEffects': 'Sidebar effects',
+  'themeEditor.sidebarOpacity': 'Background opacity',
+  'themeEditor.sidebarBlur': 'Background blur',
+  'themeEditor.sidebarEffectsHint':
+    'Opacity and blur work together — a semi-transparent sidebar over a blurred backdrop looks glassy.',
+  'themeEditor.sidebarGradient': 'Sidebar gradient',
   'themeEditor.deleteTitle': 'Delete theme?',
   'themeEditor.deleteText':
     'Theme “{name}” will be deleted permanently. The board returns to the selected color profile.',
@@ -962,6 +991,7 @@ const en: Record<TranslationKey, string> = {
   'themeEditor.slot.cardOutline': 'Card outlines',
   'themeEditor.slot.toast': 'Notification toast',
   'themeEditor.slot.titleBar': 'Title bar',
+  'themeEditor.slot.sidebar': 'Sidebar background',
 
   // v1.22.0 — color preview in the picker
   'colorPicker.previewAria': 'Preview: was {from}, now {to}',

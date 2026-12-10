@@ -36,6 +36,7 @@ import {
   MAX_CUSTOM_THEME_ID_LENGTH,
   normalizeColumnColor,
   normalizeColumnEffects,
+  normalizeSurfaceEffects,
   normalizeSurfaceGradient,
   validateColumnTitle,
 } from '../../src/lib/validation';
@@ -1001,15 +1002,19 @@ function rowToCustomTheme(row: CustomThemeRow): CustomTheme | null {
       if (hex !== null) colors[key] = hex;
     }
     const theme: CustomTheme = { id: row.id, name: row.name, colors, createdAt: row.created_at };
-    // Эффекты/градиенты (v1.19.0): мягкая нормализация — темы,
-    // сохранённые до v1.19.0 (без этих ключей) и записи с
-    // повреждёнными полями грузятся без эффектов
+    // Эффекты/градиенты (v1.19.0; v1.24.0 — и сайдбар): мягкая
+    // нормализация — темы, сохранённые раньше (без этих ключей), и
+    // записи с повреждёнными полями грузятся без эффектов
     const columnEffects = normalizeColumnEffects(source.columnEffects);
     const appBgGradient = normalizeSurfaceGradient(source.appBgGradient);
     const columnGradient = normalizeSurfaceGradient(source.columnGradient);
+    const sidebarEffects = normalizeSurfaceEffects(source.sidebarEffects);
+    const sidebarGradient = normalizeSurfaceGradient(source.sidebarGradient);
     if (columnEffects !== null) theme.columnEffects = columnEffects;
     if (appBgGradient !== null) theme.appBgGradient = appBgGradient;
     if (columnGradient !== null) theme.columnGradient = columnGradient;
+    if (sidebarEffects !== null) theme.sidebarEffects = sidebarEffects;
+    if (sidebarGradient !== null) theme.sidebarGradient = sidebarGradient;
     return theme;
   } catch {
     return null;
@@ -1018,18 +1023,29 @@ function rowToCustomTheme(row: CustomThemeRow): CustomTheme | null {
 
 /**
  * Дописывает в тему опциональные эффекты/градиенты из
- * нормализованного входа (v1.19.0): отсутствующее поле = настройка
- * выключена, в тему не попадает (как у тем до v1.19.0).
+ * нормализованного входа (v1.19.0; v1.24.0 — и сайдбар):
+ * отсутствующее поле = настройка выключена, в тему не попадает
+ * (как у тем до v1.19.0/v1.24.0).
  * @param theme тема с базовыми полями
  * @param normalized нормализованный вход assertCustomThemeInput
  */
-function applyExtras<T extends CustomTheme>(
+function applyExtras<
+  T extends CustomTheme,
+>(
   theme: T,
-  normalized: { columnEffects?: CustomTheme['columnEffects']; appBgGradient?: CustomTheme['appBgGradient']; columnGradient?: CustomTheme['columnGradient'] },
+  normalized: {
+    columnEffects?: CustomTheme['columnEffects'];
+    appBgGradient?: CustomTheme['appBgGradient'];
+    columnGradient?: CustomTheme['columnGradient'];
+    sidebarEffects?: CustomTheme['sidebarEffects'];
+    sidebarGradient?: CustomTheme['sidebarGradient'];
+  },
 ): T {
   if (normalized.columnEffects !== undefined) theme.columnEffects = normalized.columnEffects;
   if (normalized.appBgGradient !== undefined) theme.appBgGradient = normalized.appBgGradient;
   if (normalized.columnGradient !== undefined) theme.columnGradient = normalized.columnGradient;
+  if (normalized.sidebarEffects !== undefined) theme.sidebarEffects = normalized.sidebarEffects;
+  if (normalized.sidebarGradient !== undefined) theme.sidebarGradient = normalized.sidebarGradient;
   return theme;
 }
 
@@ -1077,6 +1093,12 @@ export function createCustomThemeRepository(db: Database.Database): CustomThemeR
         ...(normalized.columnEffects !== undefined && { columnEffects: normalized.columnEffects }),
         ...(normalized.appBgGradient !== undefined && { appBgGradient: normalized.appBgGradient }),
         ...(normalized.columnGradient !== undefined && { columnGradient: normalized.columnGradient }),
+        ...(normalized.sidebarEffects !== undefined && {
+          sidebarEffects: normalized.sidebarEffects,
+        }),
+        ...(normalized.sidebarGradient !== undefined && {
+          sidebarGradient: normalized.sidebarGradient,
+        }),
       });
 
       if (normalized.id !== undefined) {

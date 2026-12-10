@@ -14,6 +14,7 @@ import {
   type ColumnColorValue,
   type CustomThemeColors,
   type Priority,
+  type SurfaceEffects,
   type SurfaceGradient,
   type TaskInput,
 } from '../types';
@@ -336,27 +337,30 @@ export function isCustomThemeNameUnique(
   );
 }
 
-/** Диапазон прозрачности фона столбцов, % (0 — полностью прозрачно). */
+/** Диапазон прозрачности фона поверхностей (столбцы/сайдбар), % (0 — полностью прозрачно). */
 export const COLUMN_OPACITY_RANGE = { min: 0, max: 100 } as const;
-/** Диапазон размытия фона столбцов, px (backdrop-filter). */
+/** Диапазон размытия фона поверхностей (backdrop-filter), px. */
 export const COLUMN_BLUR_RANGE = { min: 0, max: 30 } as const;
 /** Диапазон угла линейного градиента, °. */
 export const GRADIENT_ANGLE_RANGE = { min: 0, max: 360 } as const;
 
 /**
- * Мягкая нормализация эффектов фона столбцов: числа приводятся
- * к целым и обрезаются по диапазонам. Отсутствующее/структурно
- * невалидное значение → null (тема сохраняется без эффектов —
- * обратная совместимость с темами до v1.19.0).
+ * Мягкая нормализация эффектов фона поверхности (столбцы v1.19.0,
+ * сайдбар v1.24.0): числа приводятся к целым и обрезаются по
+ * диапазонам. Отсутствующее/структурно невалидное значение → null
+ * (тема сохраняется без эффектов — обратная совместимость).
  * @param value сырое значение (из JSON хранилища или формы)
  */
-export function normalizeColumnEffects(value: unknown): ColumnBackgroundEffects | null {
+export function normalizeSurfaceEffects(value: unknown): SurfaceEffects | null {
   if (!isRecord(value)) return null;
   const opacity = toIntInRange(value.opacity, COLUMN_OPACITY_RANGE);
   const blur = toIntInRange(value.blur, COLUMN_BLUR_RANGE);
   if (opacity === null || blur === null) return null;
   return { opacity, blur };
 }
+
+/** Прежнее имя для эффектов столбцов (v1.19.0) — синоним. */
+export const normalizeColumnEffects = normalizeSurfaceEffects;
 
 /**
  * Мягкая нормализация градиента поверхности: hex-цвет канонизируется,
@@ -396,6 +400,8 @@ export function assertCustomThemeInput(value: unknown): {
   columnEffects?: ColumnBackgroundEffects;
   appBgGradient?: SurfaceGradient;
   columnGradient?: SurfaceGradient;
+  sidebarEffects?: SurfaceEffects;
+  sidebarGradient?: SurfaceGradient;
 } {
   if (!isRecord(value)) {
     throw new Error('Некорректные данные темы');
@@ -473,6 +479,26 @@ export function assertCustomThemeInput(value: unknown): {
     columnGradient = normalizedGradient;
   }
 
+  // Эффекты/градиент сайдбара (v1.24.0): те же правила — поле
+  // отсутствует = выключено, при наличии — строгая нормализация
+  let sidebarEffects: SurfaceEffects | undefined;
+  if (value.sidebarEffects !== undefined && value.sidebarEffects !== null) {
+    const normalizedEffects = normalizeSurfaceEffects(value.sidebarEffects);
+    if (normalizedEffects === null) {
+      throw new Error('Некорректные эффекты сайдбара');
+    }
+    sidebarEffects = normalizedEffects;
+  }
+
+  let sidebarGradient: SurfaceGradient | undefined;
+  if (value.sidebarGradient !== undefined && value.sidebarGradient !== null) {
+    const normalizedGradient = normalizeSurfaceGradient(value.sidebarGradient);
+    if (normalizedGradient === null) {
+      throw new Error('Некорректный градиент сайдбара');
+    }
+    sidebarGradient = normalizedGradient;
+  }
+
   const result: {
     id?: string;
     name: string;
@@ -480,11 +506,15 @@ export function assertCustomThemeInput(value: unknown): {
     columnEffects?: ColumnBackgroundEffects;
     appBgGradient?: SurfaceGradient;
     columnGradient?: SurfaceGradient;
+    sidebarEffects?: SurfaceEffects;
+    sidebarGradient?: SurfaceGradient;
   } = { name, colors };
   if (id !== undefined) result.id = id;
   if (columnEffects !== undefined) result.columnEffects = columnEffects;
   if (appBgGradient !== undefined) result.appBgGradient = appBgGradient;
   if (columnGradient !== undefined) result.columnGradient = columnGradient;
+  if (sidebarEffects !== undefined) result.sidebarEffects = sidebarEffects;
+  if (sidebarGradient !== undefined) result.sidebarGradient = sidebarGradient;
   return result;
 }
 // ============================================================

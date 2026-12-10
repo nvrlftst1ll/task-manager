@@ -13,6 +13,7 @@ import {
   type CustomTheme,
   type CustomThemeColors,
   type ColorProfile,
+  type SurfaceEffects,
   type SurfaceGradient,
   PROFILE_BASE_THEME,
   type ThemeMode,
@@ -101,6 +102,11 @@ export const CUSTOM_THEME_VARS: readonly string[] = [
   'column-surface',
   'column-blur',
   'bg-gradient',
+  // v1.24.0: сайдбар — цвет поверхности + эффекты (прозрачность,
+  // размытие) и градиент, как у столбцов; эмитятся всегда
+  'sidebar-bg',
+  'sidebar-surface',
+  'sidebar-blur',
   // v1.22.0: слоты тонкой настройки. Эмитятся всегда с «авто»-
   // значениями (слот не настроен → производная от базовых шести) —
   // смена темы гарантированно снимает настройки предыдущей
@@ -120,11 +126,14 @@ export const CUSTOM_THEME_VARS: readonly string[] = [
  * Дополнительные настройки пользовательской темы (v1.19.0):
  * эффекты фона столбцов и градиенты поверхностей. Все поля
  * опциональны/nullable — отсутствующее значит «выключено».
+ * v1.24.0: + эффекты и градиент сайдбара.
  */
 export interface CustomThemeExtras {
   columnEffects?: ColumnBackgroundEffects | null;
   appBgGradient?: SurfaceGradient | null;
   columnGradient?: SurfaceGradient | null;
+  sidebarEffects?: SurfaceEffects | null;
+  sidebarGradient?: SurfaceGradient | null;
 }
 
 /**
@@ -162,6 +171,9 @@ export function customThemeCssVars(
   const { appBg, columns, cards, font, modals, lists } = colors;
   const effects = extras.columnEffects ?? null;
   const opacity = effects === null ? 1 : effects.opacity / 100;
+  // Эффекты сайдбара (v1.24.0): те же правила, что у столбцов
+  const sidebarEffects = extras.sidebarEffects ?? null;
+  const sidebarOpacity = sidebarEffects === null ? 1 : sidebarEffects.opacity / 100;
   // Производные границы (как в CSS базовых тем): --border/--border-strong
   const borderMix = mixHex(appBg, font, 0.16);
   const borderStrongMix = mixHex(appBg, font, 0.32);
@@ -183,9 +195,22 @@ export function customThemeCssVars(
     // Поверхность столбца (v1.19.0): сплошной цвет с прозрачностью
     // либо градиент (прозрачность применяется и к градиенту — оба
     // стопа получают альфу); без эффектов — сам цвет столбца
-    'column-surface': buildColumnSurface(columns, opacity, extras.columnGradient ?? null),
+    'column-surface': buildSurfaceValue(columns, opacity, extras.columnGradient ?? null),
     // Размытие фона под столбцом: готовое значение фильтра либо none
     'column-blur': effects !== null && effects.blur > 0 ? `blur(${effects.blur}px)` : 'none',
+    // v1.24.0 — поверхность сайдбара: сплошной цвет слота sidebar
+    // («Авто» = карточки/--panel) с прозрачностью либо градиентом;
+    // размытие — как у столбцов (glassmorphism)
+    'sidebar-bg': colors.sidebar ?? cards,
+    'sidebar-surface': buildSurfaceValue(
+      colors.sidebar ?? cards,
+      sidebarOpacity,
+      extras.sidebarGradient ?? null,
+    ),
+    'sidebar-blur':
+      sidebarEffects !== null && sidebarEffects.blur > 0
+        ? `blur(${sidebarEffects.blur}px)`
+        : 'none',
     // Градиент фона приложения: линейный либо none
     'bg-gradient': buildSurfaceGradient(appBg, extras.appBgGradient ?? null),
     // Производные: границы и вторичный текст — смеси с цветом шрифта
@@ -221,13 +246,13 @@ export function customThemeCssVars(
 }
 
 /**
- * Собирает итоговое значение фона столбца: градиент с альфой,
- * полупрозрачный сплошной цвет либо исходный hex.
- * @param base цвет столбца (первый стоп градиента)
+ * Собирает итоговое значение фона поверхности (столбец/сайдбар):
+ * градиент с альфой, полупрозрачный сплошной цвет либо исходный hex.
+ * @param base цвет поверхности (первый стоп градиента)
  * @param opacity альфа 0–1 (применяется и к градиенту)
  * @param gradient настройки градиента либо null
  */
-function buildColumnSurface(
+function buildSurfaceValue(
   base: string,
   opacity: number,
   gradient: SurfaceGradient | null,

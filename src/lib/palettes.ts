@@ -69,6 +69,8 @@ export const SLOT_SUGGESTIONS: Record<CustomThemeSlotKey, readonly string[]> = {
   cardOutline: ['#e2e8f0', '#e5e5e2', '#e6e4e1', '#d8d8d8', '#334155', '#475569'],
   toast: ['#ffffff', '#fdfdfd', '#f8fafc', '#1e293b', '#3c3d37', '#334155'],
   titleBar: ['#ffffff', '#fbfaf9', '#f7f7f7', '#e8e8e6', '#141d2e', '#2c2e27'],
+  // v1.24.0: сайдбар по умолчанию совпадает с карточками (--panel)
+  sidebar: ['#ffffff', '#fdfdfd', '#f8fafc', '#f7f7f7', '#f2f2f0', '#1e293b', '#3c3d37'],
 };
 // ============================================================
 // [END: Подсказки опциональных слотов тем]

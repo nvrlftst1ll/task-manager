@@ -34,6 +34,7 @@ import {
   type CustomThemeColors,
   type FontFamily,
   type Language,
+  type SurfaceEffects,
   type SurfaceGradient,
   type ThemeMode,
 } from '../types';
@@ -146,9 +147,10 @@ const HOTKEYS: readonly HotkeyRow[] = [
 
 /**
  * Стартовые значения редактора тем в режиме создания (v1.21.0
- * расширено эффектами/градиентами): снимок ТЕКУЩЕГО оформления —
- * активная своя тема целиком либо клон текущего профиля/базовой
- * темы (clonePaletteFor). Новый драйфт стартует с того, что
+ * расширено эффектами/градиентами; v1.24.0 — и настройками
+ * сайдбара): снимок ТЕКУЩЕГО оформления — активная своя тема
+ * целиком либо клон текущего профиля/базовой темы
+ * (clonePaletteFor). Новый драйфт стартует с того, что
  * пользователь видит сейчас, — живой предпросмотр не «слетает»
  * на стандартную палитру при открытии редактора.
  */
@@ -158,6 +160,8 @@ interface EditorInitial {
   columnEffects?: ColumnBackgroundEffects;
   appBgGradient?: SurfaceGradient;
   columnGradient?: SurfaceGradient;
+  sidebarEffects?: SurfaceEffects;
+  sidebarGradient?: SurfaceGradient;
 }
 
 /**
@@ -627,6 +631,8 @@ export function SettingsModal() {
         columnEffects: activeTheme.columnEffects,
         appBgGradient: activeTheme.appBgGradient,
         columnGradient: activeTheme.columnGradient,
+        sidebarEffects: activeTheme.sidebarEffects,
+        sidebarGradient: activeTheme.sidebarGradient,
       });
     } else {
       const effectiveBase = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';

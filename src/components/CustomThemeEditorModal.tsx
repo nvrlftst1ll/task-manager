@@ -1,39 +1,45 @@
 // ============================================================
 // [START: Редактор пользовательской темы оформления]
-// Модальная форма из настроек: имя + шесть цветов (фон приложения,
-// столбцы, карточки, шрифт, модальные окна, списки). Каждый цвет —
-// строка-кнопка со свотчем; клик разворачивает общий ColorPicker
-// (с hex-подсказками поверхностей) инлайн под строкой, применённый
-// цвет сразу попадает в драйфт. Драйфт живёт в preview стора тем:
-// useTheme применяет его к <html> пока редактор открыт — доска за
-// модалкой перекрашивается в реальном времени. «Сохранить» пишет
-// тему в библиотеку, НЕ активируя её (v1.21.0): оформление
-// меняется только явным выбором карточки в сетке своих тем —
-// исключение — правка уже активной темы (она остаётся активной,
-// изменения применяются сразу). «Отмена»/закрытие сбрасывают
-// preview — интерфейс возвращается к прежним цветам.
+// Модальная форма из настроек: имя + настройки, разложенные по
+// вкладкам поверхностей (v1.24.0). Драйфт живёт в preview стора
+// тем: useTheme применяет его к <html> пока редактор открыт —
+// доска за модалкой перекрашивается в реальном времени.
+// «Сохранить» пишет тему в библиотеку, НЕ активируя её (v1.21.0):
+// оформление меняется только явным выбором карточки в сетке своих
+// тем — исключение — правка уже активной темы (она остаётся
+// активной, изменения применяются сразу). «Отмена»/закрытие
+// сбрасывают preview — интерфейс возвращается к прежним цветам.
 // v1.21.0: стартовые значения создания — снимок текущего
 // оформления (initial из SettingsModal): активная своя тема
 // целиком либо клон текущего профиля/базовой темы.
 //
-// v1.19.0 — два новых блока помимо цветов:
-//  * «Эффекты столбцов»: слайдеры прозрачности (0–100%) и
-//    размытия (0–30px) — «стеклянные» столбцы (glassmorphism);
-//  * «Градиенты фона»: для фона приложения и фона столбцов —
-//    тумблер + второй цвет (ColorPicker) + угол (0–360°).
+// v1.24.0 — редактор переверстан во вкладки; настройки каждой
+// поверхности (цвет + прозрачность/размытие + градиент) живут
+// в её вкладке, а не в общих секциях внизу:
+//  * «Основа» — карточки, шрифт, модальные окна, списки;
+//  * «Фон» — цвет фона приложения + его градиент;
+//  * «Столбцы» — цвет столбцов + эффекты (прозрачность 0–100%,
+//    размытие 0–30px, «стекло»/glassmorphism v1.19.0) + градиент;
+//  * «Сайдбар» — НОВОЕ (v1.24.0): цвет фона сайдбара (слот
+//    «Авто» = цвет карточек) + прозрачность/размытие + градиент —
+//    зеркально столбцам;
+//  * «Детали» — слоты тонкой настройки v1.22.0 (окна, кнопки и
+//    обводки, уведомления и шапка).
 // Значения по умолчанию (непрозрачно/без размытия/без градиентов)
-// не пишутся в тему: она сохраняется как прежде, а старые темы
-// открываются с нейтральными настройками.
+// не пишутся в тему: старые темы открываются с нейтральными
+// настройками, вид неотличим от созданных до v1.19.0/v1.24.0.
 // ============================================================
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   CUSTOM_THEME_COLOR_KEYS,
   DEFAULT_COLUMN_EFFECTS,
+  DEFAULT_SIDEBAR_EFFECTS,
   type ColumnBackgroundEffects,
   type CustomTheme,
   type CustomThemeColors,
   type CustomThemeSlotKey,
   type HexColor,
+  type SurfaceEffects,
   type SurfaceGradient,
 } from '../types';
 import {
@@ -62,9 +68,10 @@ interface CustomThemeEditorModalProps {
   /**
    * Стартовые значения режима создания: клон встроенной темы
    * (v1.20.0) либо снимок текущего оформления (v1.21.0 — цвета
-   * + эффекты + градиенты). Используется только при theme ===
-   * null; null — нейтральная светлая база NEW_THEME_COLORS
-   * (страховочный путь, из UI не встречается).
+   * + эффекты + градиенты; v1.24.0 — и настройки сайдбара).
+   * Используется только при theme === null; null — нейтральная
+   * светлая база NEW_THEME_COLORS (страховочный путь, из UI не
+   * встречается).
    */
   initial?: {
     name: string;
@@ -72,13 +79,30 @@ interface CustomThemeEditorModalProps {
     columnEffects?: ColumnBackgroundEffects;
     appBgGradient?: SurfaceGradient;
     columnGradient?: SurfaceGradient;
+    sidebarEffects?: SurfaceEffects;
+    sidebarGradient?: SurfaceGradient;
   } | null;
 }
 
 /** Ключ слота с развёрнутым пикером: цвет поверхности, слот тонкой настройки или второй цвет градиента. */
-type PickerSlot = keyof CustomThemeColors | 'appGradientTo' | 'columnGradientTo';
+type PickerSlot = keyof CustomThemeColors | 'appGradientTo' | 'columnGradientTo' | 'sidebarGradientTo';
 
-/** Группы опциональных слотов (v1.22.0) — порядок в редакторе. */
+/** Вкладки редактора (v1.24.0): порядок в сегмент-контроле. */
+type EditorTab = 'base' | 'background' | 'columns' | 'sidebar' | 'details';
+
+/** Вкладки редактора: ключ + i18n-название (v1.24.0). */
+const EDITOR_TABS: ReadonlyArray<{ key: EditorTab; labelKey: TranslationKey }> = [
+  { key: 'base', labelKey: 'themeEditor.tab.base' },
+  { key: 'background', labelKey: 'themeEditor.tab.background' },
+  { key: 'columns', labelKey: 'themeEditor.tab.columns' },
+  { key: 'sidebar', labelKey: 'themeEditor.tab.sidebar' },
+  { key: 'details', labelKey: 'themeEditor.tab.details' },
+];
+
+/** Цвета вкладки «Основа»: appBg и columns живут в своих вкладках. */
+const BASE_TAB_KEYS = ['cards', 'font', 'modals', 'lists'] as const;
+
+/** Группы опциональных слотов (v1.22.0) — порядок во вкладке «Детали». */
 const SLOT_GROUPS: ReadonlyArray<{
   labelKey: TranslationKey;
   keys: readonly CustomThemeSlotKey[];
@@ -109,6 +133,7 @@ const SLOT_VAR: Record<CustomThemeSlotKey, string> = {
   cardOutline: 'outline-card',
   toast: 'toast-bg',
   titleBar: 'titlebar-bg',
+  sidebar: 'sidebar-bg',
 };
 
 /** Ключи i18n названий слотов. */
@@ -123,6 +148,7 @@ const SLOT_LABELS: Record<CustomThemeSlotKey, TranslationKey> = {
   cardOutline: 'themeEditor.slot.cardOutline',
   toast: 'themeEditor.slot.toast',
   titleBar: 'themeEditor.slot.titleBar',
+  sidebar: 'themeEditor.slot.sidebar',
 };
 
 /** Стартовый градиент поверхности: лёгкий сдвиг базового цвета по яркости, диагональ. */
@@ -146,6 +172,8 @@ function CustomThemeEditor({
     columnEffects?: ColumnBackgroundEffects;
     appBgGradient?: SurfaceGradient;
     columnGradient?: SurfaceGradient;
+    sidebarEffects?: SurfaceEffects;
+    sidebarGradient?: SurfaceGradient;
   } | null;
   onClose: () => void;
 }) {
@@ -167,6 +195,11 @@ function CustomThemeEditor({
   const [effects, setEffects] = useState<ColumnBackgroundEffects>(
     theme?.columnEffects ?? initial?.columnEffects ?? DEFAULT_COLUMN_EFFECTS,
   );
+  // Эффекты сайдбара (v1.24.0): те же правила — у тем до v1.24.0
+  // поля нет, нейтральные значения
+  const [sidebarEffects, setSidebarEffects] = useState<SurfaceEffects>(
+    theme?.sidebarEffects ?? initial?.sidebarEffects ?? DEFAULT_SIDEBAR_EFFECTS,
+  );
   // Градиенты: null = выключен (в тему не пишется)
   const [appGradient, setAppGradient] = useState<SurfaceGradient | null>(
     theme?.appBgGradient ?? initial?.appBgGradient ?? null,
@@ -174,6 +207,11 @@ function CustomThemeEditor({
   const [columnGradient, setColumnGradient] = useState<SurfaceGradient | null>(
     theme?.columnGradient ?? initial?.columnGradient ?? null,
   );
+  const [sidebarGradient, setSidebarGradient] = useState<SurfaceGradient | null>(
+    theme?.sidebarGradient ?? initial?.sidebarGradient ?? null,
+  );
+  /** Активная вкладка редактора (v1.24.0). */
+  const [tab, setTab] = useState<EditorTab>('base');
   /** Слот с развёрнутым пикером (null — все свёрнуты). */
   const [openColor, setOpenColor] = useState<PickerSlot | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -188,9 +226,11 @@ function CustomThemeEditor({
       columnEffects: effects,
       appBgGradient: appGradient,
       columnGradient: columnGradient,
+      sidebarEffects,
+      sidebarGradient: sidebarGradient,
     });
     return () => setPreview(null);
-  }, [colors, effects, appGradient, columnGradient, setPreview]);
+  }, [colors, effects, appGradient, columnGradient, sidebarEffects, sidebarGradient, setPreview]);
 
   /**
    * Клиентская проверка: формат имени + уникальность среди других
@@ -219,14 +259,20 @@ function CustomThemeEditor({
         name: name.trim(),
         colors,
         // Нейтральные настройки не пишутся: тема без эффектов
-        // совпадает с созданной до v1.19.0 (и наоборот)
+        // совпадает с созданной до v1.19.0/v1.24.0 (и наоборот)
         columnEffects:
           effects.opacity === DEFAULT_COLUMN_EFFECTS.opacity &&
           effects.blur === DEFAULT_COLUMN_EFFECTS.blur
             ? undefined
             : effects,
+        sidebarEffects:
+          sidebarEffects.opacity === DEFAULT_SIDEBAR_EFFECTS.opacity &&
+          sidebarEffects.blur === DEFAULT_SIDEBAR_EFFECTS.blur
+            ? undefined
+            : sidebarEffects,
         appBgGradient: appGradient ?? undefined,
         columnGradient: columnGradient ?? undefined,
+        sidebarGradient: sidebarGradient ?? undefined,
       });
       // v1.21.0: сохранённая тема НЕ активируется автоматически —
       // оформление меняется только явным выбором карточки в сетке
@@ -251,8 +297,8 @@ function CustomThemeEditor({
 
   /** «Авто»-значение слота: что бы эмитила customThemeCssVars для
    *  текущего драйфта базовых шести (кнопки → карточки, окна →
-   *  модалки, обводки → производные границы) — им же сидируется
-   *  пикер при раскрытии слота в «Авто». */
+   *  модалки, сайдбар → карточки, обводки → производные границы) —
+   *  им же сидируется пикер при раскрытии слота в «Авто». */
   const autoValueOf = (slot: CustomThemeSlotKey): string =>
     customThemeCssVars(colors)[SLOT_VAR[slot]] ?? '#ffffff';
 
@@ -272,6 +318,7 @@ function CustomThemeEditor({
   const gradientToOf = (slot: PickerSlot): string | null => {
     if (slot === 'appGradientTo') return appGradient?.to ?? null;
     if (slot === 'columnGradientTo') return columnGradient?.to ?? null;
+    if (slot === 'sidebarGradientTo') return sidebarGradient?.to ?? null;
     return null;
   };
 
@@ -282,8 +329,201 @@ function CustomThemeEditor({
       setAppGradient((prev) => (prev === null ? prev : { ...prev, to }));
     } else if (slot === 'columnGradientTo') {
       setColumnGradient((prev) => (prev === null ? prev : { ...prev, to }));
+    } else if (slot === 'sidebarGradientTo') {
+      setSidebarGradient((prev) => (prev === null ? prev : { ...prev, to }));
     }
   };
+
+  // -------- строки-кнопки с инлайн-пикером (переиспользуются
+  // всеми вкладками; до v1.24.0 жили инлайн в теле формы) --------
+
+  /** Строка базового цвета поверхности (обязательное значение). */
+  const renderBaseColorRow = (key: (typeof CUSTOM_THEME_COLOR_KEYS)[number]) => (
+    <div key={key} className="ct-slot">
+      <button
+        type="button"
+        className={`ct-row${openColor === key ? ' ct-row--open' : ''}`}
+        aria-expanded={openColor === key}
+        onClick={() => setOpenColor((prev) => (prev === key ? null : key))}
+      >
+        <span className="ct-row__dot" style={{ background: colors[key] }} aria-hidden="true" />
+        <span className="ct-row__label">{t(`themeEditor.color.${key}`)}</span>
+        <span className="ct-row__hex">{colors[key]}</span>
+      </button>
+      {openColor === key && (
+        <div className="ct-row__picker">
+          <ColorPicker
+            value={colors[key]}
+            presets={COLOR_SUGGESTIONS[key]}
+            onChange={(color) => applyColor(key, color)}
+            onDone={() => setOpenColor(null)}
+          />
+        </div>
+      )}
+    </div>
+  );
+
+  /** Строка слота тонкой настройки («Авто» = производная + сброс). */
+  const renderSlotRow = (slot: CustomThemeSlotKey) => {
+    const value = colors[slot];
+    const isAuto = value === undefined;
+    const autoValue = autoValueOf(slot);
+    return (
+      <div key={slot} className="ct-slot">
+        <div className="ct-slot__line">
+          <button
+            type="button"
+            className={`ct-row${openColor === slot ? ' ct-row--open' : ''}`}
+            aria-expanded={openColor === slot}
+            onClick={() => setOpenColor((prev) => (prev === slot ? null : slot))}
+          >
+            <span
+              className={`ct-row__dot${isAuto ? ' ct-row__dot--auto' : ''}`}
+              style={isAuto ? undefined : { background: value }}
+              aria-hidden="true"
+            />
+            <span className="ct-row__label">{t(SLOT_LABELS[slot])}</span>
+            <span className={`ct-row__hex${isAuto ? ' ct-row__hex--auto' : ''}`}>
+              {isAuto ? `${t('themeEditor.auto')} · ${autoValue}` : value}
+            </span>
+          </button>
+          {!isAuto && (
+            <button
+              type="button"
+              className="icon-btn ct-slot__reset"
+              aria-label={t('themeEditor.autoReset')}
+              title={t('themeEditor.autoReset')}
+              onClick={() => resetSlot(slot)}
+            >
+              <IconRotateCcw size={13} />
+            </button>
+          )}
+        </div>
+        {openColor === slot && (
+          <div className="ct-row__picker">
+            <ColorPicker
+              value={isAuto ? autoValue : value}
+              presets={SLOT_SUGGESTIONS[slot]}
+              onChange={(color) => applyColor(slot, color)}
+              onDone={() => setOpenColor(null)}
+            />
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  /** Слайдер эффекта поверхности с табличным значением справа. */
+  const renderSlider = (
+    label: string,
+    value: number,
+    unit: '' | '%' | 'px',
+    range: { readonly min: number; readonly max: number },
+    onChange: (next: number) => void,
+  ) => (
+    <label className="ct-slider">
+      <span className="ct-slider__head">
+        <span>{label}</span>
+        <span className="ct-slider__value">
+          {value}
+          {unit}
+        </span>
+      </span>
+      <input
+        type="range"
+        className="range"
+        min={range.min}
+        max={range.max}
+        step={1}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        aria-label={label}
+      />
+    </label>
+  );
+
+  /** Карточка градиента поверхности: тумблер + второй цвет + угол.
+   *  Включённый градиент применяется поверх базового цвета. */
+  const renderGradientCard = (options: {
+    label: string;
+    base: string;
+    gradient: SurfaceGradient | null;
+    slot: PickerSlot;
+    onToggle: (next: SurfaceGradient | null) => void;
+    onAngle: (angle: number) => void;
+  }) => {
+    const { label, base, gradient, slot, onToggle, onAngle } = options;
+    const to = gradientToOf(slot);
+    return (
+      <div className="ct-gradient">
+        <label className="ct-gradient__head">
+          <span>{label}</span>
+          <input
+            type="checkbox"
+            className="switch"
+            role="switch"
+            checked={gradient !== null}
+            aria-label={label}
+            onChange={(e) => onToggle(e.target.checked ? defaultGradient(base) : null)}
+          />
+        </label>
+        {gradient !== null && to !== null && (
+          <div className="ct-gradient__body">
+            {/* Второй цвет градиента: та же строка-свотч, что у
+                поверхностей; первый стоп — базовый цвет */}
+            <div className="ct-slot">
+              <button
+                type="button"
+                className={`ct-row${openColor === slot ? ' ct-row--open' : ''}`}
+                aria-expanded={openColor === slot}
+                onClick={() => setOpenColor((prev) => (prev === slot ? null : slot))}
+              >
+                <span className="ct-row__dot" style={{ background: to }} aria-hidden="true" />
+                <span className="ct-row__label">{t('themeEditor.gradientTo')}</span>
+                <span className="ct-row__hex">{to}</span>
+              </button>
+              {openColor === slot && (
+                <div className="ct-row__picker">
+                  <ColorPicker
+                    value={to}
+                    presets={COLOR_SUGGESTIONS.appBg}
+                    onChange={(color) => applyGradientTo(slot, color)}
+                    onDone={() => setOpenColor(null)}
+                  />
+                </div>
+              )}
+            </div>
+            <label className="ct-slider">
+              <span className="ct-slider__head">
+                <span>{t('themeEditor.gradientAngle')}</span>
+                <span className="ct-slider__value">{gradient.angle}°</span>
+              </span>
+              <input
+                type="range"
+                className="range"
+                min={GRADIENT_ANGLE_RANGE.min}
+                max={GRADIENT_ANGLE_RANGE.max}
+                step={5}
+                value={gradient.angle}
+                onChange={(e) => onAngle(Number(e.target.value))}
+                aria-label={t('themeEditor.gradientAngle')}
+              />
+            </label>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  /** Секция «цвета» вкладки: строки в общем контейнере ct-rows. */
+  const renderColorsField = (children: React.ReactNode) => (
+    <div className="field">
+      <span className="field__label">{t('themeEditor.colors')}</span>
+      <div className="ct-rows" role="group" aria-label={t('themeEditor.colors')}>
+        {children}
+      </div>
+    </div>
+  );
 
   return (
     <form className="form" onSubmit={(e) => void handleSubmit(e)} noValidate>
@@ -301,234 +541,134 @@ function CustomThemeEditor({
         {error && <span className="field__error">{error}</span>}
       </label>
 
-      <div className="field">
-        <span className="field__label">{t('themeEditor.colors')}</span>
-        <div className="ct-rows" role="group" aria-label={t('themeEditor.colors')}>
-          {CUSTOM_THEME_COLOR_KEYS.map((key) => (
-            <div key={key} className="ct-slot">
-              <button
-                type="button"
-                className={`ct-row${openColor === key ? ' ct-row--open' : ''}`}
-                aria-expanded={openColor === key}
-                onClick={() => setOpenColor((prev) => (prev === key ? null : key))}
-              >
-                <span
-                  className="ct-row__dot"
-                  style={{ background: colors[key] }}
-                  aria-hidden="true"
-                />
-                <span className="ct-row__label">{t(`themeEditor.color.${key}`)}</span>
-                <span className="ct-row__hex">{colors[key]}</span>
-              </button>
-              {openColor === key && (
-                <div className="ct-row__picker">
-                  <ColorPicker
-                    value={colors[key]}
-                    presets={COLOR_SUGGESTIONS[key]}
-                    onChange={(color) => applyColor(key, color)}
-                    onDone={() => setOpenColor(null)}
-                  />
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
+      {/* v1.24.0 — сегмент-контрол вкладок: настройки разложены по
+          поверхностям. Переключение сворачивает открытый пикер
+          (строки других вкладок размонтируются) */}
+      <div className="ct-tabs" role="tablist" aria-label={t('themeEditor.tabsLabel')}>
+        {EDITOR_TABS.map(({ key, labelKey }) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            id={`ct-tab-${key}`}
+            aria-selected={tab === key}
+            className={`ct-tab${tab === key ? ' ct-tab--active' : ''}`}
+            onClick={() => {
+              setTab(key);
+              setOpenColor(null);
+            }}
+          >
+            {t(labelKey)}
+          </button>
+        ))}
       </div>
 
-      {/* v1.22.0 — группы слотов тонкой настройки. Каждый слот имеет
-          состояние «Авто» (пунктирная точка + курсив): значение не
-          задано и выводится из базовых цветов; кнопка-сброс рядом
-          со строкой возвращает слот в «Авто». Пикер в «Авто» сидируется
-          производным значением — предпросмотр показывает его как есть */}
-      {SLOT_GROUPS.map((group) => (
-        <div className="field" key={group.labelKey}>
-          <span className="field__label">{t(group.labelKey)}</span>
-          <div className="ct-rows" role="group" aria-label={t(group.labelKey)}>
-            {group.keys.map((slot) => {
-              const value = colors[slot];
-              const isAuto = value === undefined;
-              const autoValue = autoValueOf(slot);
-              return (
-                <div key={slot} className="ct-slot">
-                  <div className="ct-slot__line">
-                    <button
-                      type="button"
-                      className={`ct-row${openColor === slot ? ' ct-row--open' : ''}`}
-                      aria-expanded={openColor === slot}
-                      onClick={() => setOpenColor((prev) => (prev === slot ? null : slot))}
-                    >
-                      <span
-                        className={`ct-row__dot${isAuto ? ' ct-row__dot--auto' : ''}`}
-                        style={isAuto ? undefined : { background: value }}
-                        aria-hidden="true"
-                      />
-                      <span className="ct-row__label">{t(SLOT_LABELS[slot])}</span>
-                      <span className={`ct-row__hex${isAuto ? ' ct-row__hex--auto' : ''}`}>
-                        {isAuto ? `${t('themeEditor.auto')} · ${autoValue}` : value}
-                      </span>
-                    </button>
-                    {!isAuto && (
-                      <button
-                        type="button"
-                        className="icon-btn ct-slot__reset"
-                        aria-label={t('themeEditor.autoReset')}
-                        title={t('themeEditor.autoReset')}
-                        onClick={() => resetSlot(slot)}
-                      >
-                        <IconRotateCcw size={13} />
-                      </button>
-                    )}
-                  </div>
-                  {openColor === slot && (
-                    <div className="ct-row__picker">
-                      <ColorPicker
-                        value={isAuto ? autoValue : value}
-                        presets={SLOT_SUGGESTIONS[slot]}
-                        onChange={(color) => applyColor(slot, color)}
-                        onDone={() => setOpenColor(null)}
-                      />
-                    </div>
-                  )}
-                </div>
-              );
+      <div role="tabpanel" aria-labelledby={`ct-tab-${tab}`}>
+        {tab === 'base' && renderColorsField(BASE_TAB_KEYS.map(renderBaseColorRow))}
+
+        {tab === 'background' && (
+          <>
+            {renderColorsField(renderBaseColorRow('appBg'))}
+            {renderGradientCard({
+              label: t('themeEditor.gradientBg'),
+              base: colors.appBg,
+              gradient: appGradient,
+              slot: 'appGradientTo',
+              onToggle: setAppGradient,
+              onAngle: (angle) =>
+                setAppGradient((prev) => (prev === null ? prev : { ...prev, angle })),
             })}
-          </div>
-        </div>
-      ))}
+            <p className="settings__hint">{t('themeEditor.gradientsHint')}</p>
+          </>
+        )}
 
-      {/* Эффекты столбцов: прозрачность + размытие (glassmorphism) */}
-      <div className="field">
-        <span className="field__label">{t('themeEditor.effects')}</span>
-        <div className="ct-effects">
-          <label className="ct-slider">
-            <span className="ct-slider__head">
-              <span>{t('themeEditor.columnOpacity')}</span>
-              <span className="ct-slider__value">{effects.opacity}%</span>
-            </span>
-            <input
-              type="range"
-              className="range"
-              min={COLUMN_OPACITY_RANGE.min}
-              max={COLUMN_OPACITY_RANGE.max}
-              step={1}
-              value={effects.opacity}
-              onChange={(e) => setEffects((prev) => ({ ...prev, opacity: Number(e.target.value) }))}
-              aria-label={t('themeEditor.columnOpacity')}
-            />
-          </label>
-          <label className="ct-slider">
-            <span className="ct-slider__head">
-              <span>{t('themeEditor.columnBlur')}</span>
-              <span className="ct-slider__value">{effects.blur}px</span>
-            </span>
-            <input
-              type="range"
-              className="range"
-              min={COLUMN_BLUR_RANGE.min}
-              max={COLUMN_BLUR_RANGE.max}
-              step={1}
-              value={effects.blur}
-              onChange={(e) => setEffects((prev) => ({ ...prev, blur: Number(e.target.value) }))}
-              aria-label={t('themeEditor.columnBlur')}
-            />
-          </label>
-        </div>
-        <p className="settings__hint">{t('themeEditor.effectsHint')}</p>
-      </div>
-
-      {/* Градиенты фона: приложение и столбцы */}
-      <div className="field">
-        <span className="field__label">{t('themeEditor.gradients')}</span>
-        <div className="ct-gradients">
-          {(
-            [
-              { key: 'app', label: t('themeEditor.appGradient'), base: colors.appBg },
-              { key: 'column', label: t('themeEditor.columnGradient'), base: colors.columns },
-            ] as const
-          ).map(({ key, label, base }) => {
-            const enabled = key === 'app' ? appGradient !== null : columnGradient !== null;
-            const gradient = key === 'app' ? appGradient : columnGradient;
-            const slot: PickerSlot = key === 'app' ? 'appGradientTo' : 'columnGradientTo';
-            const to = gradientToOf(slot);
-            return (
-              <div key={key} className="ct-gradient">
-                <label className="ct-gradient__head">
-                  <span>{label}</span>
-                  <input
-                    type="checkbox"
-                    className="switch"
-                    role="switch"
-                    checked={enabled}
-                    aria-label={label}
-                    onChange={(e) => {
-                      const next = e.target.checked ? defaultGradient(base) : null;
-                      if (key === 'app') setAppGradient(next);
-                      else setColumnGradient(next);
-                    }}
-                  />
-                </label>
-                {gradient !== null && to !== null && (
-                  <div className="ct-gradient__body">
-                    {/* Второй цвет градиента: та же строка-свотч, что у
-                        поверхностей; первый стоп — базовый цвет */}
-                    <div className="ct-slot">
-                      <button
-                        type="button"
-                        className={`ct-row${openColor === slot ? ' ct-row--open' : ''}`}
-                        aria-expanded={openColor === slot}
-                        onClick={() => setOpenColor((prev) => (prev === slot ? null : slot))}
-                      >
-                        <span
-                          className="ct-row__dot"
-                          style={{ background: to }}
-                          aria-hidden="true"
-                        />
-                        <span className="ct-row__label">{t('themeEditor.gradientTo')}</span>
-                        <span className="ct-row__hex">{to}</span>
-                      </button>
-                      {openColor === slot && (
-                        <div className="ct-row__picker">
-                          <ColorPicker
-                            value={to}
-                            presets={COLOR_SUGGESTIONS.appBg}
-                            onChange={(color) => applyGradientTo(slot, color)}
-                            onDone={() => setOpenColor(null)}
-                          />
-                        </div>
-                      )}
-                    </div>
-                    <label className="ct-slider">
-                      <span className="ct-slider__head">
-                        <span>{t('themeEditor.gradientAngle')}</span>
-                        <span className="ct-slider__value">{gradient.angle}°</span>
-                      </span>
-                      <input
-                        type="range"
-                        className="range"
-                        min={GRADIENT_ANGLE_RANGE.min}
-                        max={GRADIENT_ANGLE_RANGE.max}
-                        step={5}
-                        value={gradient.angle}
-                        onChange={(e) => {
-                          const angle = Number(e.target.value);
-                          if (key === 'app') {
-                            setAppGradient((prev) => (prev === null ? prev : { ...prev, angle }));
-                          } else {
-                            setColumnGradient((prev) =>
-                              prev === null ? prev : { ...prev, angle },
-                            );
-                          }
-                        }}
-                        aria-label={t('themeEditor.gradientAngle')}
-                      />
-                    </label>
-                  </div>
+        {tab === 'columns' && (
+          <>
+            {renderColorsField(renderBaseColorRow('columns'))}
+            <div className="field">
+              <span className="field__label">{t('themeEditor.effects')}</span>
+              <div className="ct-effects">
+                {renderSlider(
+                  t('themeEditor.columnOpacity'),
+                  effects.opacity,
+                  '%',
+                  COLUMN_OPACITY_RANGE,
+                  (opacity) => setEffects((prev) => ({ ...prev, opacity })),
+                )}
+                {renderSlider(
+                  t('themeEditor.columnBlur'),
+                  effects.blur,
+                  'px',
+                  COLUMN_BLUR_RANGE,
+                  (blur) => setEffects((prev) => ({ ...prev, blur })),
                 )}
               </div>
-            );
-          })}
-        </div>
-        <p className="settings__hint">{t('themeEditor.gradientsHint')}</p>
+              <p className="settings__hint">{t('themeEditor.effectsHint')}</p>
+            </div>
+            {renderGradientCard({
+              label: t('themeEditor.gradientColumns'),
+              base: colors.columns,
+              gradient: columnGradient,
+              slot: 'columnGradientTo',
+              onToggle: setColumnGradient,
+              onAngle: (angle) =>
+                setColumnGradient((prev) => (prev === null ? prev : { ...prev, angle })),
+            })}
+          </>
+        )}
+
+        {/* v1.24.0 — сайдбар: цвет (слот «Авто» = карточки) +
+            прозрачность/размытие + градиент, зеркально столбцам */}
+        {tab === 'sidebar' && (
+          <>
+            {renderColorsField(renderSlotRow('sidebar'))}
+            <div className="field">
+              <span className="field__label">{t('themeEditor.sidebarEffects')}</span>
+              <div className="ct-effects">
+                {renderSlider(
+                  t('themeEditor.sidebarOpacity'),
+                  sidebarEffects.opacity,
+                  '%',
+                  COLUMN_OPACITY_RANGE,
+                  (opacity) => setSidebarEffects((prev) => ({ ...prev, opacity })),
+                )}
+                {renderSlider(
+                  t('themeEditor.sidebarBlur'),
+                  sidebarEffects.blur,
+                  'px',
+                  COLUMN_BLUR_RANGE,
+                  (blur) => setSidebarEffects((prev) => ({ ...prev, blur })),
+                )}
+              </div>
+              <p className="settings__hint">{t('themeEditor.sidebarEffectsHint')}</p>
+            </div>
+            {renderGradientCard({
+              label: t('themeEditor.sidebarGradient'),
+              base: colors.sidebar ?? colors.cards,
+              gradient: sidebarGradient,
+              slot: 'sidebarGradientTo',
+              onToggle: setSidebarGradient,
+              onAngle: (angle) =>
+                setSidebarGradient((prev) => (prev === null ? prev : { ...prev, angle })),
+            })}
+          </>
+        )}
+
+        {/* v1.22.0 — группы слотов тонкой настройки. Каждый слот
+            имеет состояние «Авто» (пунктирная точка + курсив):
+            значение не задано и выводится из базовых цветов;
+            кнопка-сброс рядом со строкой возвращает слот в «Авто».
+            Пикер в «Авто» сидируется производным значением —
+            предпросмотр показывает его как есть */}
+        {tab === 'details' &&
+          SLOT_GROUPS.map((group) => (
+            <div className="field" key={group.labelKey}>
+              <span className="field__label">{t(group.labelKey)}</span>
+              <div className="ct-rows" role="group" aria-label={t(group.labelKey)}>
+                {group.keys.map(renderSlotRow)}
+              </div>
+            </div>
+          ))}
       </div>
 
       <p className="settings__hint">{t('themeEditor.previewHint')}</p>

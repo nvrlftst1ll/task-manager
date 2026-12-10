@@ -60,6 +60,8 @@ export type ColorProfile =
  * базовых шести (кнопки = карточки, окна = модалки, обводки =
  * производные границы). Темы, сохранённые до v1.22.0, открываются
  * со всеми слотами в «Авто» — вид неотличим от прежнего.
+ * v1.24.0 — одиннадцатый слот sidebar (фон сайдбара, «Авто» =
+ * цвет карточек); в редакторе живёт во вкладке «Сайдбар».
  */
 export interface CustomThemeColors {
   /** Фон приложения (CSS-переменная --bg). */
@@ -94,6 +96,8 @@ export interface CustomThemeColors {
   toast?: HexColor;
   /** Title bar (--titlebar-bg); «Авто» — прежняя производная фона. */
   titleBar?: HexColor;
+  /** Фон сайдбара (--sidebar-bg); «Авто» — цвет карточек (v1.24.0). */
+  sidebar?: HexColor;
 }
 
 /** Пользовательская тема оформления (создаётся в настройках). */
@@ -111,20 +115,33 @@ export interface CustomTheme {
   appBgGradient?: SurfaceGradient;
   /** Градиент фона столбцов вместо сплошного цвета (v1.19.0). */
   columnGradient?: SurfaceGradient;
+  /**
+   * Эффекты фона сайдбара (v1.24.0): прозрачность и размытие —
+   * «стеклянный» сайдбар, как у столбцов. Отсутствует у тем,
+   * созданных раньше, — непрозрачный сайдбар без размытия.
+   */
+  sidebarEffects?: SurfaceEffects;
+  /** Градиент фона сайдбара вместо сплошного цвета (v1.24.0). */
+  sidebarGradient?: SurfaceGradient;
   createdAt: string;
 }
 
 /**
- * Эффекты фона столбцов: прозрачность + размытие создают
- * «стеклянный» (glassmorphism) вид столбца — сквозь полупрозрачный
- * фон под ним проступает размытый фон приложения.
+ * Эффекты фона поверхности (прозрачность + размытие): создают
+ * «стеклянный» (glassmorphism) вид — сквозь полупрозрачный фон
+ * под ним проступает размытый фон приложения. v1.24.0: тип
+ * обобщён со столбцов на любые поверхности (сайдбар); прежнее
+ * имя ColumnBackgroundEffects сохранено как синоним.
  */
-export interface ColumnBackgroundEffects {
-  /** Прозрачность фона столбцов, 0–100 (%): 100 — непрозрачно. */
+export interface SurfaceEffects {
+  /** Прозрачность фона поверхности, 0–100 (%): 100 — непрозрачно. */
   opacity: number;
-  /** Размытие фона под столбцом, 0–30 (px, backdrop-filter). */
+  /** Размытие фона под поверхностью, 0–30 (px, backdrop-filter). */
   blur: number;
 }
+
+/** Прежнее имя эффектов столбцов (v1.19.0) — синоним SurfaceEffects. */
+export type ColumnBackgroundEffects = SurfaceEffects;
 
 /** Линейный градиент поверхности: второй цвет + угол (первый — базовый цвет поверхности). */
 export interface SurfaceGradient {
@@ -134,11 +151,17 @@ export interface SurfaceGradient {
   angle: number;
 }
 
-/** Значения эффектов столбцов по умолчанию: непрозрачно, без размытия. */
-export const DEFAULT_COLUMN_EFFECTS: ColumnBackgroundEffects = {
+/** Значения эффектов поверхности по умолчанию: непрозрачно, без размытия. */
+export const DEFAULT_SURFACE_EFFECTS: SurfaceEffects = {
   opacity: 100,
   blur: 0,
 };
+
+/** Эффекты столбцов по умолчанию (синоним v1.19.0). */
+export const DEFAULT_COLUMN_EFFECTS: SurfaceEffects = DEFAULT_SURFACE_EFFECTS;
+
+/** Эффекты сайдбара по умолчанию (v1.24.0): непрозрачно, без размытия. */
+export const DEFAULT_SIDEBAR_EFFECTS: SurfaceEffects = DEFAULT_SURFACE_EFFECTS;
 
 /**
  * Черновик темы для живого предпросмотра в редакторе: цвета
@@ -150,6 +173,8 @@ export interface CustomThemeDraft {
   columnEffects: ColumnBackgroundEffects | null;
   appBgGradient: SurfaceGradient | null;
   columnGradient: SurfaceGradient | null;
+  sidebarEffects: SurfaceEffects | null;
+  sidebarGradient: SurfaceGradient | null;
 }
 
 /**
@@ -164,6 +189,8 @@ export interface CustomThemeInput {
   columnEffects?: ColumnBackgroundEffects;
   appBgGradient?: SurfaceGradient;
   columnGradient?: SurfaceGradient;
+  sidebarEffects?: SurfaceEffects;
+  sidebarGradient?: SurfaceGradient;
 }
 
 /**
@@ -184,8 +211,9 @@ export const CUSTOM_THEME_COLOR_KEYS = [
 export type CustomThemeBaseColorKey = (typeof CUSTOM_THEME_COLOR_KEYS)[number];
 
 /**
- * Порядок опциональных слотов v1.22.0 (редактор тем, группы):
- * окна → кнопки и обводки → уведомления и шапка.
+ * Порядок опциональных слотов v1.22.0/v1.24.0 (валидация входа
+ * API): окна → кнопки и обводки → уведомления и шапка → сайдбар.
+ * Порядок в РЕДАКТОРЕ задаётся группами/вкладками — не этим списком.
  */
 export const CUSTOM_THEME_SLOT_KEYS = [
   'taskDetail',
@@ -198,6 +226,7 @@ export const CUSTOM_THEME_SLOT_KEYS = [
   'cardOutline',
   'toast',
   'titleBar',
+  'sidebar',
 ] as const;
 
 /** Тип ключа опционального слота (для форм и подсказок). */

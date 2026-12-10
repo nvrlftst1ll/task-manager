@@ -97,7 +97,7 @@ export function useTheme(): void {
     const apply = () => {
       // Живой предпросмотр редактора сильнее сохранённой темы;
       // синтетическая тема без id — из драйфта (цвета + эффекты
-      // столбцов + градиенты, v1.19.0)
+      // столбцов/сайдбара + градиенты, v1.19.0/v1.24.0)
       let customTheme: CustomTheme | null = null;
       if (preview !== null) {
         customTheme = {
@@ -107,6 +107,8 @@ export function useTheme(): void {
           columnEffects: preview.columnEffects ?? undefined,
           appBgGradient: preview.appBgGradient ?? undefined,
           columnGradient: preview.columnGradient ?? undefined,
+          sidebarEffects: preview.sidebarEffects ?? undefined,
+          sidebarGradient: preview.sidebarGradient ?? undefined,
           createdAt: '',
         };
       } else if (activeCustomThemeId !== null) {
@@ -133,6 +135,8 @@ export function useTheme(): void {
           columnEffects: customTheme.columnEffects ?? null,
           appBgGradient: customTheme.appBgGradient ?? null,
           columnGradient: customTheme.columnGradient ?? null,
+          sidebarEffects: customTheme.sidebarEffects ?? null,
+          sidebarGradient: customTheme.sidebarGradient ?? null,
         });
         for (const [name, value] of Object.entries(customVars)) {
           root.style.setProperty(`--${name}`, value);
