@@ -699,12 +699,15 @@ kbd {
    закрашивали бы скругление */
 html.window-rounded,
 html.window-rounded body {
-  border-radius: 10px;
+  /* v1.23.2: радиус увеличен 10px → 20px по запросу пользователя;
+     значение ПАРОЙ здесь и на .app-shell ниже — рассинхрон даст
+     либо остатки фона за дугой, либо необрезанный контент */
+  border-radius: 20px;
   overflow: hidden;
 }
 
 html.window-rounded .app-shell {
-  border-radius: 10px;
+  border-radius: 20px;
   overflow: hidden;
 }
 

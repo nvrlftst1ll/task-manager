@@ -43,8 +43,9 @@
            border-radius — углы прозрачного окна Windows 10
            оставались залитыми #0f172a вместо прозрачности.
            overflow в паре html+body: одиночный overflow у body
-           «уезжает» на viewport и не обрезает детей */
-        border-radius: 10px;
+           «уезжает» на viewport и не обрезает детей.
+           v1.23.2: радиус 10px → 20px синхронно с global.css */
+        border-radius: 20px;
         overflow: hidden;
       }
 
@@ -79,9 +80,10 @@
            окно прозрачное, за дугой виден рабочий стол; на
            непрозрачных платформах (Win11/macOS/Linux) углы заливаются
            backgroundColor окна #0f172a — тем же цветом, визуально
-           неотличимы от прямых */
+           неотличимы от прямых. Радиус 20px — синхронно с окном
+           приложения (v1.23.2, прежде 10px) */
         background: #0f172a;
-        border-radius: 10px;
+        border-radius: 20px;
         overflow: hidden;
         /* Заставку нельзя выделить или «потянуть» — это не интерактив */
         user-select: none;
