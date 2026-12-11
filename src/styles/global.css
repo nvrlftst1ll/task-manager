@@ -3,10 +3,10 @@
    Темы на CSS-переменных: [data-theme="light"] (по умолчанию
    на :root) и [data-theme="dark"] на <html>. Поверх базовой темы
    может включаться цветовой профиль — [data-profile="graphite"|
-   "forest"|"ocean"|"glacier"|"sandstone"] (готовые палитры;
-   профиль ocean по явному запросу пользователя содержит синий,
-   glacier — синий акцент из Jira-референса: исключения из базовой
-   палитры, описанной ниже). Пользовательские темы применяются
+   "forest"|"ocean"|"glacier"|"sandstone"|"rosegold"] (готовые
+   палитры; профиль ocean по явному запросу пользователя содержит
+   синий, glacier — синий акцент из Jira-референса: исключения из
+   базовой палитры, описанной ниже). Пользовательские темы применяются
    инлайн-переменными на <html> при data-profile="custom"
    (см. customThemeCssVars в src/lib/theme.ts). Акценты базовой
    темы — изумрудный/янтарный/грифельный, без синего и индиго.
@@ -581,6 +581,51 @@
   --accent-soft: #e7e5e4;
   --accent-contrast: #ffffff; /* почти чёрный акцент → белый */
   --titlebar-bg: #fbfaf9;
+  --overlay: rgba(28, 25, 23, 0.45);
+}
+
+/* Розовое золото — светлый тёплый профиль по теме, собранной
+   пользователем в редакторе тем (v1.26.0, скриншоты настроек
+   прилагались): персиковый фон #ffeee4, почти белые столбцы
+   #fafaf9, белые карточки и почти чёрный тёплый монохромный акцент
+   #1c1917 (акцент = чернила, как у «Песчаника»). Первый профиль
+   с эффектами поверхностей: столбцы — «стеклянные» (прозрачность
+   30% + размытие 30px), сайдбар — градиент 140° из белого в
+   лососевый #ffd7c7 с размытием 30px. Производные значения
+   (bg-deep/panel-alt/границы/вторичный текст/акценты/шапка)
+   посчитаны заранее микшированием mixHex из src/lib/color.ts —
+   ровно те же числа, которые customThemeCssVars эмитит инлайн для
+   исходной пользовательской темы, поэтому профиль неотличим от
+   неё. Слоты v1.22.0 (кнопки/окна/обводки/тост) не задаются:
+   их CSS-фолбэки (--panel/--modal-bg/--border…) разрешаются в те
+   же значения. */
+[data-profile='rosegold'] {
+  --rg-bg: #ffeee4;
+  --rg-column: #fafaf9;
+  --rg-ink: #1c1917;
+  --rg-muted: #69615d;
+  --bg: var(--rg-bg);
+  --bg-deep: #f0e0d6;
+  --panel: #ffffff;
+  --panel-alt: #fcfcfb;
+  --column-bg: var(--rg-column);
+  --modal-bg: #ffffff;
+  --list-bg: #ffffff;
+  /* Стеклянные столбцы: rgba(#fafaf9, 0.3) + backdrop-filter */
+  --column-surface: rgba(250, 250, 249, 0.3);
+  --column-blur: blur(30px);
+  /* Градиентный сайдбар: 140°, белый → лососевый, с размытием */
+  --sidebar-surface: linear-gradient(140deg, #ffffff, #ffd7c7);
+  --sidebar-blur: blur(30px);
+  --border: #dbccc3;
+  --border-strong: #b6aaa2;
+  --text: var(--rg-ink);
+  --text-muted: var(--rg-muted);
+  --accent: var(--rg-ink);
+  --accent-strong: #181513;
+  --accent-soft: #e4d4cb;
+  --accent-contrast: #ffffff; /* почти чёрный акцент → белый */
+  --titlebar-bg: #f6e5dc;
   --overlay: rgba(28, 25, 23, 0.45);
 }
 

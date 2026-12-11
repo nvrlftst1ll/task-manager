@@ -105,6 +105,7 @@ const ru = {
   'profile.ocean': 'Океан',
   'profile.glacier': 'Ледник',
   'profile.sandstone': 'Песчаник',
+  'profile.rosegold': 'Розовое золото',
 
   // Приоритеты
   'priority.low': 'Низкий',
@@ -686,6 +687,7 @@ const en: Record<TranslationKey, string> = {
   'profile.ocean': 'Ocean',
   'profile.glacier': 'Glacier',
   'profile.sandstone': 'Sandstone',
+  'profile.rosegold': 'Rose Gold',
 
   // Priorities
   'priority.low': 'Low',

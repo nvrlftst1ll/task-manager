@@ -72,9 +72,9 @@ const DARK = {
 };
 
 // ------------------------------------------------------------
-// Цветовые профили (graphite/forest/ocean; ледник и песчаник для
-// экранов настроек берутся из PROFILE_SWATCHES) — 1:1 из блоков
-// [data-profile] в src/styles/global.css. Палитры-примитивы Color
+// Цветовые профили (graphite/forest/ocean; ледник, песчаник и
+// розовое золото для экранов настроек берутся из PROFILE_SWATCHES)
+// — 1:1 из блоков [data-profile] в src/styles/global.css. Палитры-примитивы Color
 // Hunt; производные через color-mix пересчитаны в конкретные hex
 // (смешивание с фоном профиля). Семантика warn/danger/теней
 // наследуется от базовой темы профиля (graphite → light,
@@ -191,13 +191,16 @@ OCEAN.tags = TAGS_DARK; OCEAN.col = COL_OCEAN;
 // Свотчи карточек профилей в настройках (PROFILE_SWATCHES
 // из src/lib/palettes.ts; «Стандарт» — живые цвета базовой темы)
 // и подписи. v1.21.0: профилей шесть — добавлены «Ледник» и
-// «Песчаник» (светлые, по референсам Jira и Linear)
+// «Песчаник» (светлые, по референсам Jira и Linear); v1.26.0:
+// профилей семь — добавлено «Розовое золото» (светлый тёплый
+// профиль по теме, собранной пользователем в редакторе)
 const PROFILE_SWATCHES = {
   graphite:  ['#f7f7f7', '#eeeeee', '#393e46', '#929aab'],
   forest:    ['#181c14', '#3c3d37', '#697565', '#ecdfcc'],
   ocean:     ['#27374d', '#526d82', '#9db2bf', '#dde6ed'],
   glacier:   ['#f2f2f0', '#ffffff', '#0c66e4', '#6b6e76'],
   sandstone: ['#f2f1ef', '#fafaf9', '#1c1917', '#78716c'],
+  rosegold:  ['#ffeee4', '#ffd7c7', '#fafaf9', '#1c1917'],
 };
 
 // Демо-цвета тегов доски (детерминированный дефолт pickDefaultTagColor
@@ -1770,6 +1773,9 @@ function settingsScreen() {
       ['Ледник', PROFILE_SWATCHES.glacier, false],
       ['Песчаник', PROFILE_SWATCHES.sandstone, false],
     ]);
+    profileRow([
+      ['Розовое золото', PROFILE_SWATCHES.rosegold, false],
+    ]);
 
     // --- свои темы: сетка квадратных карточек (мини-макет из шести
     // цветов темы) + пунктирная карточка «Создать тему» ---
@@ -2499,6 +2505,7 @@ function uiKitScreen() {
   profileRow('ocean', 'Океан (тёмный)');
   profileRow('glacier', 'Ледник (светлый)');
   profileRow('sandstone', 'Песчаник (светлый)');
+  profileRow('rosegold', 'Розовое золото (светлый)');
   y += 6;
 
   // Палитра тегов: 8 цветов (точка + подложка + текст)

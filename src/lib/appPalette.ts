@@ -48,6 +48,7 @@ const PROFILE_PALETTES: Record<Exclude<ColorProfile, 'default'>, { bg: string; a
   ocean: { bg: '#27374d', accent: '#dde6ed' },
   glacier: { bg: '#f2f2f0', accent: '#0c66e4' },
   sandstone: { bg: '#f2f1ef', accent: '#1c1917' },
+  rosegold: { bg: '#ffeee4', accent: '#1c1917' },
 };
 
 /** Палитры профиля 'default' по базовому режиму (global.css, :root и [data-theme='dark']). */

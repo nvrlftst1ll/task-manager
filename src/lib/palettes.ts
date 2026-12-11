@@ -7,7 +7,14 @@
 // цветов — CSS-переменные тем в global.css; здесь — только
 // статические превью для свотчей и подсказок пикера.
 // ============================================================
-import type { ColorProfile, CustomThemeBaseColorKey, CustomThemeColors, CustomThemeSlotKey } from '../types';
+import type {
+  ColorProfile,
+  CustomThemeBaseColorKey,
+  CustomThemeColors,
+  CustomThemeSlotKey,
+  SurfaceEffects,
+  SurfaceGradient,
+} from '../types';
 
 /**
  * Мини-превью палитр профилей для карточек настроек: те же 4 цвета,
@@ -20,6 +27,10 @@ export const PROFILE_SWATCHES: Record<Exclude<ColorProfile, 'default'>, readonly
   ocean: ['#27374d', '#526d82', '#9db2bf', '#dde6ed'],
   glacier: ['#f2f2f0', '#ffffff', '#0c66e4', '#6b6e76'],
   sandstone: ['#f2f1ef', '#fafaf9', '#1c1917', '#78716c'],
+  // Розовое золото: четвёртый свотч — лососевый стоп градиента
+  // сайдбара #ffd7c7 вместо вторичного текста: сигнатурный цвет
+  // темы узнаваемее серо-коричневого muted на мини-превью
+  rosegold: ['#ffeee4', '#ffd7c7', '#fafaf9', '#1c1917'],
 };
 
 /**
@@ -153,7 +164,53 @@ export const PROFILE_CLONE_COLORS: Record<Exclude<ColorProfile, 'default'>, Cust
     modals: '#ffffff',
     lists: '#ffffff',
   },
+  rosegold: {
+    appBg: '#ffeee4',
+    columns: '#fafaf9',
+    cards: '#ffffff',
+    font: '#1c1917',
+    modals: '#ffffff',
+    lists: '#ffffff',
+  },
 };
+
+/**
+ * Эффекты и градиенты, переносимые в клон профиля (v1.26.0): до
+ * этого профиля клонировались только шесть поверхностей — «Розовое
+ * золото» с его стеклянными столбцами и градиентным сайдбаром
+ * потерял бы сигнатурный вид. Остальные профили записи не имеют:
+ * эффекты выключены, спред undefined — безвредный no-op.
+ */
+export interface ProfileCloneExtras {
+  columnEffects?: SurfaceEffects;
+  appBgGradient?: SurfaceGradient;
+  columnGradient?: SurfaceGradient;
+  sidebarEffects?: SurfaceEffects;
+  sidebarGradient?: SurfaceGradient;
+}
+
+/** Сигнатурные эффекты профилей для клона в редакторе тем. */
+export const PROFILE_CLONE_EXTRAS: Partial<
+  Record<Exclude<ColorProfile, 'default'>, ProfileCloneExtras>
+> = {
+  rosegold: {
+    columnEffects: { opacity: 30, blur: 30 },
+    sidebarEffects: { opacity: 100, blur: 30 },
+    sidebarGradient: { to: '#ffd7c7', angle: 140 },
+  },
+};
+
+/**
+ * Эффекты клона профиля с типобезопасным доступом: 'default' без
+ * фиксированной палитры — эффектов нет (пустой объект, спред —
+ * безвредный no-op); у остальных — запись из PROFILE_CLONE_EXTRAS
+ * либо «эффекты выключены», если профиля в справочнике нет.
+ * @param profile клонируемый профиль (включая 'default')
+ */
+export function profileCloneExtras(profile: ColorProfile): ProfileCloneExtras {
+  if (profile === 'default') return {};
+  return PROFILE_CLONE_EXTRAS[profile] ?? {};
+}
 
 /**
  * Стартовые цвета клона темы: у профиля — его палитра, у «Стандарта»

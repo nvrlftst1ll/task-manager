@@ -42,6 +42,30 @@ const SPLASH_MIN_WIDTH = 460;
 const SPLASH_MIN_HEIGHT = 300;
 
 /**
+ * Пауза после загрузки страницы заставки до старта загрузки главного
+ * окна (v1.26.1): входная анимация заставки (350 мс) успевает пройти
+ * спокойный участок на незагруженной системе, а тяжёлый первый рендер
+ * приложения (парсинг бандла, стеклянные поверхности с backdrop-filter)
+ * больше не конкурирует с ней за CPU/GPU.
+ */
+const SPLASH_HEADSTART_MS = 150;
+
+/**
+ * Аварийный порог ожидания готовности заставки (v1.26.1): статическая
+ * страница обязана загрузиться мгновенно; если что-то пошло не так —
+ * гейт открывается принудительно, запуск приложения не блокируется.
+ */
+const MAIN_LOAD_GATE_TIMEOUT_MS = 800;
+
+/**
+ * Задержка закрытия заставки после показа главного окна (v1.26.1):
+ * показ окна и исчезновение alwaysOnTop-слоя заставки — два тяжёлых
+ * compositor-перехода; в одном тике они роняли кадр в момент, который
+ * пользователь видит первым. Теперь каждый получает свой кадр.
+ */
+const SPLASH_CLOSE_DELAY_MS = 120;
+
+/**
  * Читатель палитры текущего оформления (настройки + активная
  * пользовательская тема из БД). Сам по себе не трогает БД —
  * соединение открывается только при вызове (уже после getDb()
@@ -101,6 +125,32 @@ const WINDOW_CSS_ROUNDED =
 
 /** Подписчики 'app-ready' (выстреливают вместе с reveal окна). */
 const appReadyListeners: Array<() => void> = [];
+
+// ==========================================
+// [START: Разгон запуска — очередь загрузки окон (v1.26.1)]
+// Репорт пользователя: при запуске подвисали анимации заставки и
+// появления главного окна. Причина: bootstrap создавал главное окно
+// с НЕМЕДЛЕННОЙ загрузкой страницы — парсинг бандла и первый рендер
+// доски шли параллельно входной анимации заставки, нагружая CPU/GPU
+// в самые видимые 350 мс. Теперь окно создаётся сразу (его находит
+// Playwright по факту создания), но загрузка его страницы ждёт
+// готовности заставки: did-finish-load статической splash-страницы
+// + SPLASH_HEADSTART_MS. Гейт одноразовый; сбой или таймаут заставки
+// открывают его принудительно.
+// ==========================================
+let resolveMainLoadGate: (() => void) | null = null;
+const mainLoadGate: Promise<void> = new Promise((resolve) => {
+  resolveMainLoadGate = resolve;
+});
+
+/** Одноразовое открытие гейта загрузки главного окна. */
+function openMainLoadGate(): void {
+  resolveMainLoadGate?.();
+  resolveMainLoadGate = null;
+}
+// ==========================================
+// [END: Разгон запуска — очередь загрузки окон (v1.26.1)]
+// ==========================================
 
 /**
  * Подписка на событие готовности renderer (v1.22.0): слушатель
@@ -301,8 +351,12 @@ function loadRendererPage(
  * Создаёт главное окно приложения.
  * В dev-режиме загружает URL Vite-сервера (VITE_DEV_SERVER_URL),
  * в проде — собранный dist/index.html по file://.
+ * @param options.waitForSplash (v1.26.1, стартовый запуск) — отложить
+ *   загрузку страницы до готовности заставки: её входная анимация
+ *   проходит без конкуренции за CPU/GPU. Без флага (пересоздание окна
+ * по activate на macOS) страница грузится сразу — заставки уже нет.
  */
-export function createMainWindow(): BrowserWindow {
+export function createMainWindow(options: { waitForSplash?: boolean } = {}): BrowserWindow {
   // Фон окна до первого пейнта — цвет текущей темы (v1.25.0):
   // и у главного окна, и у заставки один источник, вспышек между
   // «показ окна → пейнт страницы» нет при любом оформлении
@@ -346,10 +400,26 @@ export function createMainWindow(): BrowserWindow {
     if (!splashWindow) mainWindow?.show();
   });
 
-  // Страница приложения; в dev — Detached DevTools
-  // (проверка dev-URL — SEC-008 — внутри resolveDevServerUrl)
-  if (loadRendererPage(mainWindow, 'index.html')) {
-    mainWindow.webContents.openDevTools({ mode: 'detach' });
+  const startLoading = (): void => {
+    // Окно могли закрыть, пока гейт открывался (крайний случай) —
+    // грузить страницу в разрушенное окно не нужно
+    if (mainWindow === null || mainWindow.isDestroyed()) return;
+    // Страница приложения; в dev — Detached DevTools
+    // (проверка dev-URL — SEC-008 — внутри resolveDevServerUrl)
+    if (loadRendererPage(mainWindow, 'index.html')) {
+      mainWindow.webContents.openDevTools({ mode: 'detach' });
+    }
+  };
+
+  if (options.waitForSplash) {
+    // Разгон запуска (v1.26.1): страницу грузим после загрузки заставки
+    // (+пауза на старт её входной анимации). Аварийный таймер страхует
+    // от зависшей заставки: статическая страница грузится мгновенно,
+    // MAIN_LOAD_GATE_TIMEOUT_MS — щедрый порог
+    setTimeout(openMainLoadGate, MAIN_LOAD_GATE_TIMEOUT_MS);
+    void mainLoadGate.then(startLoading);
+  } else {
+    startLoading();
   }
 
   // Защита от «зависшего скрытого окна»: если страница не загрузилась,
@@ -464,6 +534,15 @@ export function createSplashWindow(): BrowserWindow {
     mode: palette.mode,
   });
 
+  // Разгон запуска (v1.26.1): как только статическая заставка загрузилась,
+  // открываем гейт загрузки главного окна — с паузой на старт её входной
+  // анимации (SPLASH_HEADSTART_MS). did-fail-load тоже открывает гейт:
+  // сбой декоративного экрана не должен блокировать запуск приложения
+  splashWindow.webContents.once('did-finish-load', () => {
+    setTimeout(openMainLoadGate, SPLASH_HEADSTART_MS);
+  });
+  splashWindow.webContents.once('did-fail-load', () => openMainLoadGate());
+
   // Аварийный fallback: если renderer не пришлёт 'app-ready'
   // (ошибка загрузки, зависание) — показать окно всё равно
   splashFallbackTimer = setTimeout(revealMainWindow, SPLASH_TIMEOUT_MS);
@@ -492,7 +571,15 @@ export function revealMainWindow(): void {
     win.focus();
   }
 
-  closeSplashWindow();
+  // v1.26.1: заставка закрывается НЕ одним тиком с показом главного окна.
+  // Раньше show() и close() срабатывали вместе, и DWM за один кадр делал
+  // оба перехода — появление прозрачного окна поверх рабочего стола и
+  // разрушение alwaysOnTop-слоя заставки: первый видимый кадр приложения
+  // мог «подвиснуть». Теперь показ отрабатывает первым (заставка всё ещё
+  // закрывает окно собой — переход невидим), и лишь следующим тиком
+  // уходит: каждый переход получает свой кадр. closeSplashWindow
+  // идемпотентна, а revealed гарантирует однократность таймера.
+  setTimeout(closeSplashWindow, SPLASH_CLOSE_DELAY_MS);
 }
 
 /** Закрывает окно заставки, если оно ещё живо. */

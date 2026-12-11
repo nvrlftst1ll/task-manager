@@ -41,7 +41,10 @@ export type ThemeMode = 'light' | 'dark' | 'system';
  * светлый Jira-подобный интерфейс по скриншоту-референсу: белый,
  * холодно-серый фон и синий акцент) и 'sandstone' (Песчаник — светлый
  * тёплый Linear-подобный интерфейс: кремово-серый фон, почти чёрный
- * акцент) закрепляют светлый режим; переопределение палитры
+ * акцент) закрепляют светлый режим; 'rosegold' (Розовое золото —
+ * светлый тёплый интерфейс по теме, собранной пользователем в
+ * редакторе: персиковый фон, стеклянные столбцы и градиентный
+ * сайдбар) тоже закрепляет светлый; переопределение палитры
  * переменных — селектором [data-profile='...'] в global.css.
  */
 export type ColorProfile =
@@ -50,7 +53,8 @@ export type ColorProfile =
   | 'forest'
   | 'ocean'
   | 'glacier'
-  | 'sandstone';
+  | 'sandstone'
+  | 'rosegold';
 
 /**
  * Цвета пользовательской темы: шесть обязательных поверхностей,
@@ -443,7 +447,9 @@ export interface Settings {
    * Цветовой профиль: готовая палитра поверх базовой темы.
    * 'default' — прежнее поведение (следует theme), 'graphite' —
    * светлый монохром, 'forest'/'ocean' — тёмные палитры,
-   * 'glacier'/'sandstone' — светлые палитры по референсам.
+   * 'glacier'/'sandstone' — светлые палитры по референсам,
+   * 'rosegold' — светлый тёплый профиль по теме пользователя
+   * (персиковый фон, стеклянные столбцы, градиентный сайдбар).
    * Выбор профиля закрепляет базовый режим (data-theme), настройка
    * theme сохраняется и вернётся в силу при выборе 'default'.
    */
@@ -547,13 +553,14 @@ export const COLOR_PROFILES: readonly ColorProfile[] = [
   'ocean',
   'glacier',
   'sandstone',
+  'rosegold',
 ] as const;
 
 /**
  * Базовый режим (data-theme на <html>), закрепляемый профилем:
- * graphite/glacier/sandstone — светлый, forest/ocean — тёмные.
- * Записи для 'default' нет: он следует настройке theme (см.
- * resolveThemeMode в src/lib/theme.ts). Живёт в types, чтобы
+ * graphite/glacier/sandstone/rosegold — светлый, forest/ocean —
+ * тёмные. Записи для 'default' нет: он следует настройке theme
+ * (см. resolveThemeMode в src/lib/theme.ts). Живёт в types, чтобы
  * использовать без React (репозитории, тесты, main-процесс).
  */
 export const PROFILE_BASE_THEME: Record<Exclude<ColorProfile, 'default'>, 'light' | 'dark'> = {
@@ -562,6 +569,7 @@ export const PROFILE_BASE_THEME: Record<Exclude<ColorProfile, 'default'>, 'light
   ocean: 'dark',
   glacier: 'light',
   sandstone: 'light',
+  rosegold: 'light',
 };
 
 /** Язык интерфейса по умолчанию (до загрузки настроек и для новых баз). */

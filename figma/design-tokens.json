@@ -1042,6 +1042,177 @@
       }
     }
   },
+  "rosegold": {
+    "$description": "Цветовой профиль «Розовое золото» (data-profile=rosegold, закрепляет светлый режим; v1.26.0 — светлый тёплый интерфейс по теме, собранной пользователем в редакторе тем). Персиковый фон #ffeee4, почти белые столбцы #fafaf9, белые карточки и почти чёрный тёплый монохромный акцент #1c1917 (акцент = чернила, как у «Песчаника»); сигнатура — стеклянные столбцы (прозрачность 30%, размытие 30px) и градиентный сайдбар 140° белый → лососевый #ffd7c7; warn/danger/тени унаследованы от светлой темы",
+    "$themes": [
+      {
+        "label": "Rose Gold",
+        "selectedTokenSets": {
+          "rosegold": "source",
+          "core": "source"
+        }
+      }
+    ],
+    "color": {
+      "$description": "Палитра профиля rosegold (светлый тёплый персиковый монохром)",
+      "bg": {
+        "value": "#ffeee4",
+        "type": "color",
+        "$description": "Фон окна (--rg-bg)"
+      },
+      "bgDeep": {
+        "value": "#f0e0d6",
+        "type": "color",
+        "$description": "Чуть темнее фона"
+      },
+      "panel": {
+        "value": "#ffffff",
+        "type": "color",
+        "$description": "Карточки, модалки"
+      },
+      "panelAlt": {
+        "value": "#fcfcfb",
+        "type": "color",
+        "$description": "Поверхность столбцов (mix столбцов и карточек)"
+      },
+      "columnSurface": {
+        "value": "rgba(250,250,249,0.3)",
+        "type": "color",
+        "$description": "Стеклянные столбцы: rgba(#fafaf9, 0.3) + backdrop-filter blur(30px)"
+      },
+      "sidebarGradientFrom": {
+        "value": "#ffffff",
+        "type": "color",
+        "$description": "Первый стоп градиента сайдбара (второй — sidebarGradientTo, угол 140°)"
+      },
+      "sidebarGradientTo": {
+        "value": "#ffd7c7",
+        "type": "color",
+        "$description": "Лососевый стоп градиента сайдбара (--sidebar-surface, 140°)"
+      },
+      "border": {
+        "value": "#dbccc3",
+        "type": "color",
+        "$description": "Тёплая персиковая граница (mix фона и чернил 16%)"
+      },
+      "borderStrong": {
+        "value": "#b6aaa2",
+        "type": "color",
+        "$description": "Границы инпутов и кнопок (mix 32%)"
+      },
+      "text": {
+        "value": "#1c1917",
+        "type": "color",
+        "$description": "Основной текст (--rg-ink)"
+      },
+      "textMuted": {
+        "value": "#69615d",
+        "type": "color",
+        "$description": "Вторичный текст (--rg-muted)"
+      },
+      "accent": {
+        "value": "#1c1917",
+        "type": "color",
+        "$description": "Монохром: акцент = цвет чернил (--rg-ink)"
+      },
+      "accentStrong": {
+        "value": "#181513",
+        "type": "color",
+        "$description": "Чуть темнее чернил (mix с чёрным 16%)"
+      },
+      "accentSoft": {
+        "value": "#e4d4cb",
+        "type": "color",
+        "$description": "Мягкая акцентная подложка"
+      },
+      "warn": {
+        "value": "#d97706",
+        "type": "color",
+        "$description": "Унаследован от светлой темы"
+      },
+      "warnSoft": {
+        "value": "#fef3c7",
+        "type": "color",
+        "$description": "Унаследован от светлой темы"
+      },
+      "danger": {
+        "value": "#dc2626",
+        "type": "color",
+        "$description": "Унаследован от светлой темы"
+      },
+      "dangerStrong": {
+        "value": "#b91c1c",
+        "type": "color",
+        "$description": "Унаследован от светлой темы"
+      },
+      "dangerSoft": {
+        "value": "#fee2e2",
+        "type": "color",
+        "$description": "Унаследован от светлой темы"
+      },
+      "titlebar": {
+        "value": "#f6e5dc",
+        "type": "color",
+        "$description": "--titlebar-bg профиля"
+      },
+      "overlay": {
+        "value": "rgba(28,25,23,0.45)",
+        "type": "color",
+        "$description": "Тёплое чернильное затемнение"
+      },
+      "toastInfo": {
+        "value": "#334155",
+        "type": "color",
+        "$description": "Унаследован от светлой темы"
+      },
+      "status": {
+        "todo": {
+          "value": "#64748b",
+          "type": "color",
+          "$description": "--col-slate светлой темы"
+        },
+        "inProgress": {
+          "value": "#d97706",
+          "type": "color",
+          "$description": "--col-amber = warn светлой темы"
+        },
+        "done": {
+          "value": "#1c1917",
+          "type": "color",
+          "$description": "--col-emerald = var(--accent) = чернильный акцент профиля"
+        }
+      }
+    },
+    "shadow": {
+      "card": {
+        "value": [
+          {
+            "color": "rgba(15,23,42,0.08)",
+            "type": "dropShadow",
+            "x": 0,
+            "y": 1,
+            "blur": 3,
+            "spread": 0
+          }
+        ],
+        "type": "boxShadow",
+        "$description": "Унаследован от светлой темы"
+      },
+      "modal": {
+        "value": [
+          {
+            "color": "rgba(15,23,42,0.14)",
+            "type": "dropShadow",
+            "x": 0,
+            "y": 10,
+            "blur": 30,
+            "spread": 0
+          }
+        ],
+        "type": "boxShadow"
+      }
+    }
+  },
   "core": {
     "$description": "Общие токены: радиусы, отступы, типографика, размеры контролов",
     "borderRadius": {

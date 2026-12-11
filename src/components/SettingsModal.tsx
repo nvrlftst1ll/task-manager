@@ -39,7 +39,11 @@ import {
   type ThemeMode,
 } from '../types';
 import { APP_AUTHOR, APP_LICENSE, APP_VERSION, diagnosticsReport } from '../lib/appInfo';
-import { PROFILE_SWATCHES, clonePaletteFor } from '../lib/palettes';
+import {
+  PROFILE_SWATCHES,
+  clonePaletteFor,
+  profileCloneExtras,
+} from '../lib/palettes';
 import { useTranslation, type TranslationKey } from '../lib/i18n';
 import { validatePassword } from '../lib/auth';
 import { useSettingsStore } from '../store/settingsStore';
@@ -94,6 +98,7 @@ const PROFILE_LABELS: Record<ColorProfile, TranslationKey> = {
   ocean: 'profile.ocean',
   glacier: 'profile.glacier',
   sandstone: 'profile.sandstone',
+  rosegold: 'profile.rosegold',
 };
 
 /** Вкладка сайдбара настроек (v1.20.0; v1.22.0 — + горячие клавиши). */
@@ -636,7 +641,14 @@ export function SettingsModal() {
       });
     } else {
       const effectiveBase = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
-      setEditorInitial({ name: '', colors: clonePaletteFor(settings.colorProfile, effectiveBase) });
+      // Клон профиля несёт и его сигнатурные эффекты (v1.26.0):
+      // у «Розового золота» — стеклянные столбцы и градиентный
+      // сайдбар, иначе новый драйфт стартовал бы «плоским»
+      setEditorInitial({
+        name: '',
+        colors: clonePaletteFor(settings.colorProfile, effectiveBase),
+        ...profileCloneExtras(settings.colorProfile),
+      });
     }
     setEditorTheme(null);
     setEditorOpen(true);
@@ -680,6 +692,10 @@ export function SettingsModal() {
     setEditorInitial({
       name: suggestCloneName(label),
       colors: clonePaletteFor(profile, effectiveBase),
+      // Сигнатурные эффекты профиля переносятся в клон (v1.26.0):
+      // «Розовое золото» без стеклянных столбцов и градиентного
+      // сайдбара теряет половину характера
+      ...profileCloneExtras(profile),
     });
     setEditorOpen(true);
   };

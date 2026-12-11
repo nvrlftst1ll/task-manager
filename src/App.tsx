@@ -136,6 +136,17 @@ export default function App() {
   // В браузерном фолбэке window.taskApi нет — optional chaining
   // просто пропускает вызов; StrictMode может вызвать его дважды —
   // это безвредно (main слушает ipcMain.once).
+  //
+  // v1.26.1 (репорт: появление окна подвисало): сигнал уходит после
+  // первого ОТРИСОВАННОГО кадра загруженного интерфейса. Эффект
+  // срабатывает сразу после коммита React, но кадр с итоговым деревом
+  // браузер мог ещё не собрать — reveal приходился на середину
+  // растеризации, и окно показывалось «замершим». Двойной
+  // requestAnimationFrame — стандартный идиом «после пейнта»: второй
+  // callback означает, что кадр с загруженным UI собран и лежит в
+  // текстуре окна (скрытое окно Electron рендерит кадры полным темпом —
+  // проверено зондом: visibilityState 'visible', rAF ~60 fps). Фолбэк-
+  // таймаут страхует от экзотических случаев стоящего rAF.
   const themesLoaded = useCustomThemesStore((s) => s.loaded);
   const columnsLoading = useColumnsStore((s) => s.loading);
   useEffect(() => {
@@ -144,7 +155,20 @@ export default function App() {
     // loadBoards/loadTasks не вызываются вовсе (флаги остались бы
     // true навсегда) — экран входа статичен и готов сразу
     if (profile !== null && (boardsLoading || loading)) return;
-    window.taskApi?.appReady?.();
+    let cancelled = false;
+    let sent = false;
+    const send = (): void => {
+      if (!cancelled && !sent) {
+        sent = true;
+        window.taskApi?.appReady?.();
+      }
+    };
+    const fallback = setTimeout(send, 250);
+    requestAnimationFrame(() => requestAnimationFrame(send));
+    return () => {
+      cancelled = true;
+      clearTimeout(fallback);
+    };
   }, [ready, settingsLoaded, themesLoaded, columnsLoading, boardsLoading, profile, loading]);
 
   // Язык интерфейса отражается в <html lang> — для скринридеров

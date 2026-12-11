@@ -10,7 +10,7 @@ import { COLOR_PROFILES, DEFAULT_SETTINGS, PROFILE_BASE_THEME } from '../../src/
 import { resolveProfileAttr, resolveThemeMode } from '../../src/lib/theme';
 
 describe('COLOR_PROFILES — справочник значений', () => {
-  it('содержит ровно 6 профилей в порядке карточек настроек', () => {
+  it('содержит ровно 7 профилей в порядке карточек настроек', () => {
     expect(COLOR_PROFILES).toEqual([
       'default',
       'graphite',
@@ -18,17 +18,19 @@ describe('COLOR_PROFILES — справочник значений', () => {
       'ocean',
       'glacier',
       'sandstone',
+      'rosegold',
     ]);
   });
 });
 
 describe('PROFILE_BASE_THEME — закреплённый базовый режим', () => {
-  it('graphite/glacier/sandstone — светлые, forest/ocean — тёмные', () => {
+  it('graphite/glacier/sandstone/rosegold — светлые, forest/ocean — тёмные', () => {
     expect(PROFILE_BASE_THEME.graphite).toBe('light');
     expect(PROFILE_BASE_THEME.forest).toBe('dark');
     expect(PROFILE_BASE_THEME.ocean).toBe('dark');
     expect(PROFILE_BASE_THEME.glacier).toBe('light');
     expect(PROFILE_BASE_THEME.sandstone).toBe('light');
+    expect(PROFILE_BASE_THEME.rosegold).toBe('light');
   });
 });
 
@@ -79,6 +81,12 @@ describe('resolveThemeMode — итоговый data-theme', () => {
     expect(resolveThemeMode('dark', 'sandstone', true)).toBe('light');
     expect(resolveThemeMode('light', 'sandstone', false)).toBe('light');
   });
+
+  it('rosegold закрепляет светлый режим независимо от темы и ОС', () => {
+    expect(resolveThemeMode('system', 'rosegold', true)).toBe('light');
+    expect(resolveThemeMode('dark', 'rosegold', true)).toBe('light');
+    expect(resolveThemeMode('light', 'rosegold', false)).toBe('light');
+  });
 });
 
 describe('resolveProfileAttr — значение data-profile', () => {
@@ -92,6 +100,7 @@ describe('resolveProfileAttr — значение data-profile', () => {
     expect(resolveProfileAttr('ocean')).toBe('ocean');
     expect(resolveProfileAttr('glacier')).toBe('glacier');
     expect(resolveProfileAttr('sandstone')).toBe('sandstone');
+    expect(resolveProfileAttr('rosegold')).toBe('rosegold');
   });
 });
 // ============================================================

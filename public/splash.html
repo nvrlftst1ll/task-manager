@@ -152,9 +152,15 @@
 
       /* Появление логотипа: fade + scale ~350 мс, ease-out.
          Вешается на обёртку, а пульсация — на сам логотип:
-         два transform не конфликтуют на одном элементе. */
+         два transform не конфликтуют на одном элементе.
+         v1.26.1: will-change продвигает анимируемые элементы в
+         собственные compositor-слои — анимации идут на compositor-
+         потоке с готовой растеризованной текстурой (включая цветное
+         свечение box-shadow) и не дёргаются, когда соседний процесс
+         (загрузка главного окна) нагружает CPU/GPU системы */
       .logo-entrance {
         animation: splash-logo-entrance 350ms ease-out both;
+        will-change: transform, opacity;
       }
 
       .logo {
@@ -176,8 +182,11 @@
         box-shadow:
           0 32px 80px -24px rgba(var(--splash-accent-rgb, 16, 185, 129), 0.55),
           0 16px 40px -14px rgba(0, 0, 0, 0.5);
-        /* Бесконечная пульсация: 1.2 с на цикл, ease-in-out */
+        /* Бесконечная пульсация: 1.2 с на цикл, ease-in-out.
+           will-change (v1.26.1): слой с растеризованной тенью
+           масштабируется композитором без перерисовки каждого кадра */
         animation: splash-logo-pulse 1.2s ease-in-out infinite;
+        will-change: transform;
       }
 
       /* НОВАЯ иконка (v1.25.0): список задач — три горизонтальные
@@ -231,6 +240,7 @@
         letter-spacing: 0.02em;
         color: #64748b;
         animation: splash-caption-entrance 400ms ease-out 150ms both;
+        will-change: transform, opacity;
       }
 
       /* Светлая тема (data-mode ставит бутстрап-скрипт): приглушённые
