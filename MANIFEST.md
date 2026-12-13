@@ -1,4 +1,4 @@
-# MANIFEST — Task Manager (v1.26.2)
+# MANIFEST — Task Manager (v1.26.3)
 
 > Назначение: таблица «файл / папка → назначение → этап» для проверки полноты
 > поставки за 10 секунд (методология Based v1.1.5, Этап 7). Столбец «Этап» —
@@ -47,6 +47,10 @@
 | `task manager.fig` | Бинарный экспорт макета Figma v1.22.0: 13 экранов (темы, профили, сайдбар, пикеры, настройки, редактор темы, полноэкранный, онбординг, UI-кит), 2 675 узлов; регенерируется `npm run build` в `figma/export/` или реэкспортом из Figma Desktop | 4 |
 | `context/` | Журналы и архитектура поставки: `devlog.md` (версии 0.1.0 → 1.23.1), `context.md` (Mermaid-архитектура, места доработок), `dialog.md` (append-only аудит), `errors.md` (ERR-001…ERR-018), `testlog.md` (прогоны), `architecture-decisions.md` (ADR-001…ADR-009), `handoff.md` (передача проекта) | 1–7 |
 | `readme.md` | Описание, быстрый старт, команды, нюанс двойного ABI, CI/CD, структура | 4 |
+| `readme-users.md` | Руководство для конечных пользователей (v1.26.3): возможности, установка из исходников, первые шаги, горячие клавиши, данные и FAQ; без команд разработки | 4 |
+| `docs/screenshots/` | Скриншоты живого приложения для `readme-users.md` (v1.26.3, 6 файлов): герой-доска «Розовое золото», окно задачи, редактор тем, сетка профилей, тёмная «Океан», иконка; сняты Playwright+Xvfb, пост-обработка скруглением и градиентными подложками | 4 |
+| `scripts/make-readme-shots.py` | Пост-обработка сырых скриншотов в showcase-карточки (Pillow): радиус 28px, тень, градиентные подложки | 4 |
+| `tests/e2e/readme-shots.mjs` | Сценарий снятия скриншотов: запуск собранного приложения, демо-профиль, наполнение через `window.taskApi`, смена тем | 4 |
 | `CHANGELOG.md` | История релизов 1.0.0 → 1.23.1 (Keep a Changelog 1.1.0) | 1, 4 |
 | `MANIFEST.md` | Полнота поставки (этот файл) | 7 |
 | `LICENSE` | Лицензия MIT | 1 |
@@ -57,7 +61,7 @@
 | Файл / папка | Статус |
 |---|---|
 | `api.md` | не создаётся: REST-бэкенда нет (IPC-мост `TaskApi` описан в `context.md`) |
-| `scripts/` | не создаётся: Windows-совместимость обеспечена npm-скриптами package.json (ADR-004) |
+| `scripts/` | создан v1.26.3: единственный файл `make-readme-shots.py` — пост-обработка скриншотов (Pillow), не build-команда; Windows-совместимость build-команд по-прежнему npm-скриптами (ADR-004 не затронут) |
 | `.husky/` / pre-commit | не создаётся: поставка — ZIP без `.git`, hooks отложены до git init (ADR-008) |
 | `docs/design-tokens.md` | Дизайн-токены: типографика, сетка отступов 2px, радиусы, профили обводок, тени, маппинг «старое → новое» (создан при токенизации v1.7.0) | ui-design |
 
@@ -71,13 +75,14 @@ for p in .github/workflows/build.yml .github/workflows/fuzz-nightly.yml \
   .eslintrc.cjs .prettierrc vite.config.ts vitest.config.ts vitest.fuzz.config.ts \
   playwright.config.ts tsconfig.json tsconfig.electron.json index.html \
   electron src tests figma fixtures user-flow.html user-flow.drawio \
-  "task manager.fig" context readme.md \
+  "task manager.fig" context readme.md readme-users.md \
   CHANGELOG.md MANIFEST.md LICENSE \
-  CONTRIBUTING.md; do [ -e "$p" ] || echo "ОТСУТСТВУЕТ: $p"; done
+  CONTRIBUTING.md docs/screenshots scripts/make-readme-shots.py \
+  tests/e2e/readme-shots.mjs; do [ -e "$p" ] || echo "ОТСУТСТВУЕТ: $p"; done
 ```
 
-**Счётчик:** 40 путей в таблице существуют (проверено `ls`, 2026-12-02, перепроверено 2026-12-09);
-4 условные строки не созданы (api.md, scripts/, .husky/, docs/design-tokens.md).
+**Счётчик:** 44 пути в таблице существуют (проверено `ls`, 2026-12-02, перепроверено 2026-12-13: v1.26.3 добавил readme-users.md, docs/screenshots/, scripts/make-readme-shots.py, tests/e2e/readme-shots.mjs);
+из условных строк не созданы 2 (api.md, .husky/); scripts/ (v1.26.3) и docs/design-tokens.md реализованы.
 Внутренности папок: `ls electron src tests figma` — файлы соответствуют колонке
 «Назначение» (electron: 9; src: 80; tests: 27; figma: 4; fixtures: `.gitkeep`).
 Генерируемые каталоги `node_modules/`, `dist/`, `dist-electron/`, `coverage/`
