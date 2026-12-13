@@ -11,7 +11,7 @@
 описания поддерживают Markdown, к задачам прикрепляются файлы и скриншоты из буфера, а
 дедлайны напоминают о себе системными уведомлениями.
 
-[![Версия](https://img.shields.io/badge/версия-1.26.4-e8a87c?style=flat-square)](CHANGELOG.md)
+[![Версия](https://img.shields.io/badge/версия-1.26.5-e8a87c?style=flat-square)](CHANGELOG.md)
 [![Платформы](https://img.shields.io/badge/платформы-Windows%20%7C%20macOS%20%7C%20Linux-e8a87c?style=flat-square)](#установка-и-запуск)
 [![Лицензия](https://img.shields.io/badge/лицензия-MIT-e8a87c?style=flat-square)](LICENSE)
 [![Интерфейс](https://img.shields.io/badge/языки-Русский%20%7C%20English-e8a87c?style=flat-square)](#внешний-вид-темы-и-редактор)
@@ -245,7 +245,7 @@ zip-архивом с вложениями (меню «⋮» доски или �
 
 <div align="center">
 
-**Task Manager** · v1.26.4 · Electron + React + TypeScript · [MIT](LICENSE)
+**Task Manager** · v1.26.5 · Electron + React + TypeScript · [MIT](LICENSE)
 
 *Сделано с вниманием к мелочам: от анимации заставки до скруглённых углов окна и сайдбара.*
 

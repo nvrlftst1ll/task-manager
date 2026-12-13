@@ -14,8 +14,19 @@
 // последнего открытого рендера: вызывающие стороны гасят children
 // по open («{open && <TaskForm/>}»), без снапшота окно схлопывалось
 // бы в пустую рамку на время анимации.
+// v1.26.5: children перемонтируются на КАЖДОМ новом открытии —
+// тело обёрнуто во Fragment с ключом-счётчиком сессий. Раньше
+// повторное открытие в середине exit-анимации (узел ещё в DOM с
+// aria-hidden) НЕ размонтировало прошлый инстанс: React
+// переиспользовал компонент между снапшотом и новым children, и
+// draft-состояние (имя/цвета редактора тем, поля формы задачи)
+// пережидало закрытие — CI-флек e2e «настройки v1.20.0»: второй
+// клон «Ледник» открывался с именем первого («Ледник (копия)»
+// вместо «(копия 2)»). Ключ меняется только на переходе false→true:
+// живые обновления children внутри одной сессии рендерятся как
+// прежде (состояние сохраняется), снапшот закрытия — тоже.
 // ============================================================
-import { useEffect, useRef, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useClosing } from '../hooks/useClosing';
 import { useTranslation } from '../lib/i18n';
@@ -61,6 +72,19 @@ export function Modal({
 
   // Выходная анимация (v1.21.0): узел держится в DOM в фазе closing
   const { mounted, closing } = useClosing(open, MODAL_EXIT_MS);
+
+  // Ключ-счётчик сессий открытия (v1.26.5): растёт на каждом переходе
+  // open false→true — «adjusting state when a prop changes» прямо в
+  // рендере (как фазы в useClosing). Fragment с этим ключом вокруг
+  // body: новая сессия = новый ключ = обязательное ПЕРЕМОНТИРОВАНИЕ
+  // children. Без него повторное открытие в середине exit-анимации
+  // переиспользовало бы прошлый инстанс — см. комментарий сверху.
+  const [session, setSession] = useState(0);
+  const prevOpenRef = useRef(open);
+  if (prevOpenRef.current !== open) {
+    prevOpenRef.current = open;
+    if (open) setSession((n) => n + 1);
+  }
 
   // Снапшот содержимого: пока окно открыто — актуальные children;
   // в фазе закрытия рендерится последний открытый вариант
@@ -171,7 +195,13 @@ export function Modal({
             </button>
           )}
         </header>
-        <div className="modal__body">{body}</div>
+        <div className="modal__body">
+          {/* v1.26.5: ключ сессии гарантирует, что каждый НОВЫЙ цикл
+              открытия монтирует children с нуля (draft-состояние форм
+              не переживает закрытие), а внутри одной сессии children
+              обновляются обычным reconciliation */}
+          <Fragment key={session}>{body}</Fragment>
+        </div>
       </div>
     </div>,
     document.body,

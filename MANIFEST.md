@@ -1,10 +1,10 @@
-# MANIFEST — Task Manager (v1.26.4)
+# MANIFEST — Task Manager (v1.26.5)
 
 > Назначение: таблица «файл / папка → назначение → этап» для проверки полноты
 > поставки за 10 секунд (методология Based v1.1.5, Этап 7). Столбец «Этап» —
 > этап методологии, на котором артефакт появляется. Существование каждого пути
-> проверено `ls` по факту (2026-12-02, актуализация 2026-12-11; состав не
-> менялся в v1.26.4 — правка CSS сайдбара без новых файлов).
+> проверено `ls` по факту (2026-12-02, актуализация 2026-12-14; v1.26.5
+> добавил tests/e2e/verify-closing-race.mjs — регрессионная проверка ERR-027).
 
 > **Чек-лист использования скиллов (Based v1.1.5, гейт 7.5):** заполнен в
 > `handoff.md`, раздел «Использованные скиллы» — 5/5 применены
@@ -52,6 +52,7 @@
 | `docs/screenshots/` | Скриншоты живого приложения для `readme-users.md` (v1.26.3, 6 файлов): герой-доска «Розовое золото», окно задачи, редактор тем, сетка профилей, тёмная «Океан», иконка; сняты Playwright+Xvfb, пост-обработка скруглением и градиентными подложками | 4 |
 | `scripts/make-readme-shots.py` | Пост-обработка сырых скриншотов в showcase-карточки (Pillow): радиус 28px, тень, градиентные подложки | 4 |
 | `tests/e2e/readme-shots.mjs` | Сценарий снятия скриншотов: запуск собранного приложения, демо-профиль, наполнение через `window.taskApi`, смена тем | 4 |
+| `tests/e2e/verify-closing-race.mjs` | Регрессионная проверка ERR-027 (v1.26.5): синтетический клик клона темы посреди exit-фазы закрытия модалки — имя нового диалога «(копия 2)», не от переиспользованного инстанса | 5 |
 | `CHANGELOG.md` | История релизов 1.0.0 → 1.23.1 (Keep a Changelog 1.1.0) | 1, 4 |
 | `MANIFEST.md` | Полнота поставки (этот файл) | 7 |
 | `LICENSE` | Лицензия MIT | 1 |
@@ -79,12 +80,12 @@ for p in .github/workflows/build.yml .github/workflows/fuzz-nightly.yml \
   "task manager.fig" context readme.md readme-users.md \
   CHANGELOG.md MANIFEST.md LICENSE \
   CONTRIBUTING.md docs/screenshots scripts/make-readme-shots.py \
-  tests/e2e/readme-shots.mjs; do [ -e "$p" ] || echo "ОТСУТСТВУЕТ: $p"; done
+  tests/e2e/readme-shots.mjs tests/e2e/verify-closing-race.mjs; do [ -e "$p" ] || echo "ОТСУТСТВУЕТ: $p"; done
 ```
 
-**Счётчик:** 44 пути в таблице существуют (проверено `ls`, 2026-12-02, перепроверено 2026-12-13: v1.26.3 добавил readme-users.md, docs/screenshots/, scripts/make-readme-shots.py, tests/e2e/readme-shots.mjs);
+**Счётчик:** 45 путей в таблице существуют (проверено `ls`, 2026-12-02, перепроверено 2026-12-14: v1.26.3 добавил readme-users.md, docs/screenshots/, scripts/make-readme-shots.py, tests/e2e/readme-shots.mjs; v1.26.5 — tests/e2e/verify-closing-race.mjs, регрессионная проверка ERR-027);
 из условных строк не созданы 2 (api.md, .husky/); scripts/ (v1.26.3) и docs/design-tokens.md реализованы.
 Внутренности папок: `ls electron src tests figma` — файлы соответствуют колонке
-«Назначение» (electron: 9; src: 80; tests: 27; figma: 4; fixtures: `.gitkeep`).
+«Назначение» (electron: 9; src: 80; tests: 28; figma: 4; fixtures: `.gitkeep`).
 Генерируемые каталоги `node_modules/`, `dist/`, `dist-electron/`, `coverage/`
 (и `release/` после `make dist`) в поставку не входят — исключены `.gitignore`.
