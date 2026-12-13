@@ -542,9 +542,11 @@ const ru = {
     'Удалить доску «{name}»? Вместе с ней удалятся все её задачи и вложения — действие необратимо.',
   'boards.deleteFolderTitle': 'Удалить папку',
   'boards.deleteFolderText':
-    'Удалить папку «{name}»? Доски папки переедут в корень сайдбара и останутся с задачами.',
+    'Удалить папку «{name}»? Её содержимое (доски и вложенные папки) переедет на уровень выше и останется с задачами.',
   'boards.deleteFailed': 'Не удалось удалить',
   'boards.moveFailed': 'Не удалось переместить доску',
+  'boards.moveFolderFailed': 'Не удалось переместить папку',
+  'boards.createFolderIn': 'Новая папка внутри',
   'boards.saveFailed': 'Не удалось сохранить',
 
   // v1.25.0 — вложения задач
@@ -1124,9 +1126,11 @@ const en: Record<TranslationKey, string> = {
     'Delete board “{name}”? All its tasks and attachments will be deleted too — this cannot be undone.',
   'boards.deleteFolderTitle': 'Delete folder',
   'boards.deleteFolderText':
-    'Delete folder “{name}”? Its boards will move to the sidebar root and keep their tasks.',
+    'Delete folder “{name}”? Its contents (boards and nested folders) will move one level up and keep their tasks.',
   'boards.deleteFailed': 'Failed to delete',
   'boards.moveFailed': 'Failed to move the board',
+  'boards.moveFolderFailed': 'Failed to move the folder',
+  'boards.createFolderIn': 'New folder inside',
   'boards.saveFailed': 'Failed to save',
 
   // v1.25.0 — task attachments

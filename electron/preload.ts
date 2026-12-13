@@ -91,12 +91,20 @@ const api = {
     setOwner: (ownerId: string): Promise<void> => ipcRenderer.invoke('session:owner', ownerId),
   },
 
-  // Папки и доски сайдбара (v1.25.0)
+  // Папки и доски сайдбара (v1.25.0; вложенность папок — v1.26.2)
   boards: {
     list: (ownerId: string): Promise<{ folders: BoardFolder[]; boards: Board[] }> =>
       ipcRenderer.invoke('boards:list', ownerId),
-    createFolder: (ownerId: string, input: { name: string }): Promise<BoardFolder> =>
-      ipcRenderer.invoke('boards:create-folder', { ownerId, name: input.name }),
+    createFolder: (
+      ownerId: string,
+      input: { name: string; parentId?: string | null },
+    ): Promise<BoardFolder> =>
+      ipcRenderer.invoke('boards:create-folder', {
+        ownerId,
+        name: input.name,
+        // null/'' — верхний уровень сайдбара
+        parentId: input.parentId ?? null,
+      }),
     renameFolder: (id: string, name: string): Promise<BoardFolder> =>
       ipcRenderer.invoke('boards:rename-folder', { id, title: name }),
     removeFolder: (id: string): Promise<void> => ipcRenderer.invoke('boards:delete-folder', id),
@@ -113,6 +121,8 @@ const api = {
       ipcRenderer.invoke('boards:rename', { id, title: name }),
     moveBoard: (id: string, folderId: string | null): Promise<Board> =>
       ipcRenderer.invoke('boards:move', { id, folderId }),
+    moveFolder: (id: string, parentId: string | null): Promise<BoardFolder> =>
+      ipcRenderer.invoke('boards:move-folder', { id, folderId: parentId }),
     removeBoard: (id: string, ownerId: string): Promise<void> =>
       ipcRenderer.invoke('boards:delete', { id, ownerId }),
   },

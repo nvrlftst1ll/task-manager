@@ -375,16 +375,19 @@ export const MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024;
 export const DEFAULT_BOARD_NAME = 'Мои задачи';
 
 /**
- * Папка с досками в сайдбаре (v1.25.0). Принадлежит владельцу —
- * профили не видят папки друг друга; доски «в корне» сайдбара
- * имеют folderId = null.
+ * Папка с досками в сайдбаре (v1.25.0; вложенность папок — v1.26.2).
+ * Принадлежит владельцу — профили не видят папки друг друга; доски
+ * «в корне» сайдбара имеют folderId = null; папки верхнего уровня —
+ * parentId = null, вложенные — parentId родительской папки.
  */
 export interface BoardFolder {
   id: string;
   /** Владелец (id профиля). */
   ownerId: string;
+  /** Родительская папка либо null — верхний уровень сайдбара. */
+  parentId: string | null;
   name: string;
-  /** Порядок в сайдбаре (сортировка по возрастанию). */
+  /** Порядок среди соседей того же уровня (сортировка по возрастанию). */
   position: number;
   createdAt: string;
 }
@@ -402,9 +405,11 @@ export interface Board {
   createdAt: string;
 }
 
-/** Данные для создания папки досек. */
+/** Данные для создания папки досек (parentId — создать внутри папки). */
 export interface BoardFolderInput {
   name: string;
+  /** Родительская папка (null/undefined — верхний уровень). */
+  parentId?: string | null;
 }
 
 /** Данные для создания доски; folderId опционален (null — корень). */
@@ -672,12 +677,15 @@ export interface TaskApi {
     list(ownerId: string): Promise<{ folders: BoardFolder[]; boards: Board[] }>;
     createFolder(ownerId: string, input: BoardFolderInput): Promise<BoardFolder>;
     renameFolder(id: string, name: string): Promise<BoardFolder>;
-    /** Удаляет папку: её доски переезжают в корень сайдбара. */
+    /** Удаляет папку: её содержимое (доски и вложенные папки)
+     *  переезжает на уровень выше (в корень — для папки верхнего уровня). */
     removeFolder(id: string): Promise<void>;
     createBoard(ownerId: string, input: BoardInput): Promise<Board>;
     renameBoard(id: string, name: string): Promise<Board>;
     /** Переносит доску в папку (folderId = null — в корень). */
     moveBoard(id: string, folderId: string | null): Promise<Board>;
+    /** Переносит папку в другую папку (parentId = null — в корень). */
+    moveFolder(id: string, parentId: string | null): Promise<BoardFolder>;
     /** Удаляет доску вместе с её задачами и вложениями. */
     removeBoard(id: string, ownerId: string): Promise<void>;
   };

@@ -62,13 +62,17 @@ interface BoardsState {
   toggleFolder: (folderId: string) => void;
   /** Раскрыть папку (клик по чеврону). */
   expandFolder: (folderId: string) => void;
+  /** Раскрыть папку и всех её предков (после переноса внутрь). */
+  expandFolderWithAncestors: (folderId: string) => void;
 
-  createFolder: (name: string) => Promise<void>;
+  createFolder: (name: string, parentId?: string | null) => Promise<void>;
   renameFolder: (id: string, name: string) => Promise<void>;
   removeFolder: (id: string) => Promise<void>;
   createBoard: (name: string, folderId?: string | null) => Promise<void>;
   renameBoard: (id: string, name: string) => Promise<void>;
   moveBoard: (id: string, folderId: string | null) => Promise<void>;
+  /** Переносит папку в другую папку (null — на верхний уровень). */
+  moveFolder: (id: string, parentId: string | null) => Promise<void>;
   removeBoard: (id: string) => Promise<void>;
   /** Сбрасывает дерево без обращения к API (выход из профиля). */
   reset: () => void;
@@ -128,9 +132,28 @@ export const useBoardsStore = create<BoardsState>()((set, get) => ({
     set({ expandedFolders: next });
   },
 
-  createFolder: async (name) => {
-    await getTaskApi().boards.createFolder(get().ownerId, { name });
+  // Папка может быть вложена в свёрнутые родители — раскрываем
+  // всю цепочку до корня, иначе перенесённая папка не видна
+  expandFolderWithAncestors: (folderId) => {
+    const next = new Set(get().expandedFolders);
+    let current: string | null = folderId;
+    for (let guard = 0; guard < 100 && current !== null; guard += 1) {
+      next.add(current);
+      const folder = get().folders.find((f) => f.id === current);
+      current = folder ? (folder.parentId ?? null) : null;
+    }
+    writeExpandedFolders(next);
+    set({ expandedFolders: next });
+  },
+
+  createFolder: async (name, parentId) => {
+    await getTaskApi().boards.createFolder(get().ownerId, {
+      name,
+      parentId: parentId ?? null,
+    });
     await get().load(get().ownerId);
+    // Родителя (и его предков) раскрываем, чтобы новая папка была видна
+    if (parentId != null) get().expandFolderWithAncestors(parentId);
   },
 
   renameFolder: async (id, name) => {
@@ -147,11 +170,12 @@ export const useBoardsStore = create<BoardsState>()((set, get) => ({
     await getTaskApi().boards.createBoard(get().ownerId, { name, folderId: folderId ?? null });
     await get().load(get().ownerId);
     // Новая доска сразу становится активной (её и создавали, чтобы
-    // работать в ней); папку раскрываем, чтобы доска была видна
+    // работать в ней); папку (и её предков) раскрываем, чтобы доска
+    // была видна
     const { boards, folders } = get();
     const created = boards[boards.length - 1];
     if (created !== undefined && folders.some((f) => f.id === created.folderId)) {
-      get().expandFolder(created.folderId as string);
+      get().expandFolderWithAncestors(created.folderId as string);
     }
   },
 
@@ -163,6 +187,16 @@ export const useBoardsStore = create<BoardsState>()((set, get) => ({
   moveBoard: async (id, folderId) => {
     await getTaskApi().boards.moveBoard(id, folderId);
     await get().load(get().ownerId);
+    // Папку назначения (и её предков) раскрываем, чтобы доска была видна
+    if (folderId !== null) get().expandFolderWithAncestors(folderId);
+  },
+
+  moveFolder: async (id, parentId) => {
+    await getTaskApi().boards.moveFolder(id, parentId);
+    await get().load(get().ownerId);
+    // Папку назначения (и её предков) раскрываем, чтобы перенесённая
+    // папка была видна
+    if (parentId !== null) get().expandFolderWithAncestors(parentId);
   },
 
   removeBoard: async (id) => {

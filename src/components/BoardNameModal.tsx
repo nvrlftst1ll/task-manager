@@ -7,6 +7,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { validateBoardTitle } from '../lib/validation';
 import { useTranslation } from '../lib/i18n';
+import { folderPath } from '../lib/boardsTree';
 import { useBoardsStore } from '../store/boardsStore';
 import { useUiStore, type BoardNameDialog as BoardNameDialogState } from '../store/uiStore';
 import { Modal } from './Modal';
@@ -40,13 +41,15 @@ export function BoardNameModal() {
   const isBoard = dialog !== null && (dialog.mode === 'create-board' || dialog.mode === 'rename-board');
   const isCreate = dialog !== null && dialog.mode.startsWith('create');
 
-  // Опции селекта папок (только при создании доски)
+  // Опции селекта папок (только при создании доски): вложенные
+  // папки показываются путями («Работа / 2025») — одноимённые папки
+  // разных уровней различимы (v1.26.2)
   const folderOptions = useMemo<ReadonlyArray<SelectOption<string>>>(
     () => [
       { value: '__root__', label: t('boards.withoutFolder') },
       ...folders.map((folder) => ({
         value: folder.id,
-        label: folder.name,
+        label: folderPath(folders, folder.id) || folder.name,
       })),
     ],
     [folders, t],
@@ -63,7 +66,10 @@ export function BoardNameModal() {
     setSaving(true);
     try {
       if (dialog.mode === 'create-folder') {
-        await createFolder(name.trim());
+        // folderId — родитель (null/'' — верхний уровень сайдбара)
+        const parent =
+          dialog.folderId !== null && dialog.folderId !== '' ? dialog.folderId : null;
+        await createFolder(name.trim(), parent);
         showToast(t('toast.folderCreated'));
       } else if (dialog.mode === 'rename-folder' && dialog.targetId !== null) {
         await renameFolder(dialog.targetId, name.trim());

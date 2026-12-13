@@ -463,12 +463,18 @@ export class LocalStorageApi implements TaskApi {
     this.storage.setItem(BOARDS_KEY, JSON.stringify(boards));
   }
 
-  /** Читает папки досек всех владельцев. */
+  /** Читает папки досек всех владельцев (parentId нормализуется в
+   *  null для записей до вложенности папок — v1.26.2). */
   private readBoardFolders(): BoardFolder[] {
     try {
       const raw = this.storage.getItem(BOARD_FOLDERS_KEY);
       const parsed: unknown = raw ? JSON.parse(raw) : null;
-      return Array.isArray(parsed) ? (parsed as BoardFolder[]) : [];
+      return Array.isArray(parsed)
+        ? (parsed as BoardFolder[]).map((folder) => ({
+            ...folder,
+            parentId: folder.parentId ?? null,
+          }))
+        : [];
     } catch (error) {
       console.error('[localStorage-api] не удалось прочитать папки:', error);
       return [];
@@ -551,14 +557,16 @@ export class LocalStorageApi implements TaskApi {
   }
 
   /**
-   * Валидирует и проверяет уникальность названия доски/папки
-   * владельца без учёта регистра (зеркалит репозиторий).
+   * Валидирует и проверяет уникальность названия доски владельца
+   * (среди всех) или папки того же уровня — сиблингов (зеркалит
+   * репозиторий: в разных папках имена могут совпадать).
    */
   private assertBoardName(
     rawName: unknown,
     kind: 'board' | 'folder',
     ownerId: string,
     excludeId?: string,
+    parentScope?: string | null,
   ): string {
     const label = kind === 'board' ? 'доски' : 'папки';
     if (typeof rawName !== 'string') throw new Error(`Укажите название ${label}`);
@@ -568,12 +576,32 @@ export class LocalStorageApi implements TaskApi {
     const peers =
       kind === 'board'
         ? this.readBoards().filter((item) => item.ownerId === ownerId)
-        : this.readBoardFolders().filter((item) => item.ownerId === ownerId);
+        : this.readBoardFolders().filter(
+            (item) =>
+              item.ownerId === ownerId && (item.parentId ?? null) === (parentScope ?? null),
+          );
     if (!isBoardTitleUnique(name, peers, excludeId)) {
       const what = kind === 'board' ? 'Доска' : 'Папка';
       throw new Error(`${what} «${name}» уже существует`);
     }
     return name;
+  }
+
+  /**
+   * Проверяет, является ли candidateId потомком folderId по цепочке
+   * parentId (защита от переноса папки внутрь собственного потомка);
+   * цикл в данных трактуется как «потомок» (запрещаем перенос).
+   */
+  private isFolderDescendant(ownerId: string, folderId: string, candidateId: string): boolean {
+    const folders = this.readBoardFolders();
+    let current: string | null = candidateId;
+    for (let guard = 0; guard < 1000 && current !== null; guard += 1) {
+      if (current === folderId) return true;
+      const next = folders.find((f) => f.id === current);
+      if (!next || next.ownerId !== ownerId) return false;
+      current = next.parentId ?? null;
+    }
+    return current === folderId;
   }
 
   /**
@@ -872,15 +900,32 @@ export class LocalStorageApi implements TaskApi {
       return { folders, boards };
     },
 
-    createFolder: async (ownerId: string, input: { name: string }): Promise<BoardFolder> => {
+    createFolder: async (
+      ownerId: string,
+      input: { name: string; parentId?: string | null },
+    ): Promise<BoardFolder> => {
       const owner = assertOwnerId(ownerId);
-      const name = this.assertBoardName(input?.name, 'folder', owner);
-      const folders = this.readBoardFolders().filter((f) => f.ownerId === owner);
+      // Родитель опционален: null/undefined/'' — верхний уровень
+      const parentId =
+        input?.parentId !== undefined && input?.parentId !== null && input?.parentId !== ''
+          ? input.parentId
+          : null;
+      if (parentId !== null) {
+        const parent = this.readBoardFolders().find((f) => f.id === parentId);
+        if (!parent || parent.ownerId !== owner) {
+          throw new Error('Родительская папка не найдена');
+        }
+      }
+      const name = this.assertBoardName(input?.name, 'folder', owner, undefined, parentId);
+      const siblings = this
+        .readBoardFolders()
+        .filter((f) => f.ownerId === owner && (f.parentId ?? null) === parentId);
       const folder: BoardFolder = {
         id: makeId(),
         ownerId: owner,
+        parentId,
         name,
-        position: folders.reduce((max, f) => Math.max(max, f.position), -1) + 1,
+        position: siblings.reduce((max, f) => Math.max(max, f.position), -1) + 1,
         createdAt: new Date().toISOString(),
       };
       this.writeBoardFolders([...this.readBoardFolders(), folder]);
@@ -891,7 +936,13 @@ export class LocalStorageApi implements TaskApi {
       const folders = this.readBoardFolders();
       const index = folders.findIndex((f) => f.id === id);
       if (index === -1) throw new Error('Папка не найдена');
-      const next = this.assertBoardName(name, 'folder', folders[index].ownerId, id);
+      const next = this.assertBoardName(
+        name,
+        'folder',
+        folders[index].ownerId,
+        id,
+        folders[index].parentId ?? null,
+      );
       const updated: BoardFolder = { ...folders[index], name: next };
       const list = [...folders];
       list[index] = updated;
@@ -903,15 +954,37 @@ export class LocalStorageApi implements TaskApi {
       const folders = this.readBoardFolders();
       const folder = folders.find((f) => f.id === id);
       if (!folder) throw new Error('Папка не найдена');
-      // Доски папки переезжают в корень (позиции — в конец), задачи не трогаем
-      const ownerBoards = this.readBoards().filter((b) => b.ownerId === folder.ownerId);
-      const rootCount = ownerBoards.filter((b) => b.folderId === null).length;
+      // Содержимое (доски и вложенные папки) переезжает на уровень
+      // выше — в родителя либо в корень для папки верхнего уровня;
+      // позиции — в конец списков назначения, задачи не трогаем
+      const parent = folder.parentId ?? null;
+      const boards = this.readBoards();
+      const ownerBoards = boards.filter((b) => b.ownerId === folder.ownerId);
+      const targetCount = ownerBoards.filter(
+        (b) => (b.folderId ?? null) === parent && b.folderId !== id,
+      ).length;
+      let boardPosition = targetCount;
       this.writeBoards(
-        this.readBoards().map((board) =>
-          board.folderId === id ? { ...board, folderId: null, position: rootCount } : board,
+        boards.map((board) =>
+          board.folderId === id
+            ? { ...board, folderId: parent, position: boardPosition++ }
+            : board,
         ),
       );
-      this.writeBoardFolders(folders.filter((f) => f.id !== id));
+      const siblingCount = folders.filter(
+        (f) => f.ownerId === folder.ownerId && (f.parentId ?? null) === parent && f.id !== id,
+      ).length;
+      let folderPosition = siblingCount;
+      this.writeBoardFolders(
+        folders.map((f) =>
+          (f.parentId ?? null) === id
+            ? { ...f, parentId: parent, position: folderPosition++ }
+            : f,
+        ),
+      );
+      this.writeBoardFolders(
+        this.readBoardFolders().filter((f) => f.id !== id),
+      );
     },
 
     createBoard: async (
@@ -976,6 +1049,36 @@ export class LocalStorageApi implements TaskApi {
       const list = [...boards];
       list[index] = updated;
       this.writeBoards(list);
+      return updated;
+    },
+
+    moveFolder: async (id: string, parentId: string | null): Promise<BoardFolder> => {
+      const folders = this.readBoardFolders();
+      const index = folders.findIndex((f) => f.id === id);
+      if (index === -1) throw new Error('Папка не найдена');
+      if (parentId === id) throw new Error('Нельзя переместить папку в саму себя');
+      if (parentId !== null) {
+        const parent = folders.find((f) => f.id === parentId);
+        if (!parent || parent.ownerId !== folders[index].ownerId) {
+          throw new Error('Папка не найдена');
+        }
+        // Цикл: перенос внутрь собственного потомка запрещён
+        if (this.isFolderDescendant(folders[index].ownerId, id, parentId)) {
+          throw new Error('Нельзя переместить папку внутрь самой себя');
+        }
+      }
+      const siblings = folders.filter(
+        (f) =>
+          f.ownerId === folders[index].ownerId && (f.parentId ?? null) === parentId,
+      );
+      const updated: BoardFolder = {
+        ...folders[index],
+        parentId,
+        position: siblings.reduce((max, f) => Math.max(max, f.position), -1) + 1,
+      };
+      const list = [...folders];
+      list[index] = updated;
+      this.writeBoardFolders(list);
       return updated;
     },
 

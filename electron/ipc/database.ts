@@ -230,11 +230,13 @@ function normalizeArchiveTag(tag: unknown): string | undefined {
   return trimmed === '' ? undefined : trimmed;
 }
 
-/** Разбирает payload канала boards:create-folder / boards:create: { ownerId; name; folderId? }. */
+/** Разбирает payload канала boards:create-folder / boards:create:
+ *  { ownerId; name; folderId?; parentId? }. */
 function parseBoardCreatePayload(payload: unknown): {
   ownerId: unknown;
   name: unknown;
   folderId: unknown;
+  parentId: unknown;
 } {
   if (typeof payload !== 'object' || payload === null) {
     throw new Error('Некорректные данные доски');
@@ -243,6 +245,7 @@ function parseBoardCreatePayload(payload: unknown): {
     ownerId: (payload as { ownerId?: unknown }).ownerId,
     name: (payload as { name?: unknown }).name,
     folderId: (payload as { folderId?: unknown }).folderId,
+    parentId: (payload as { parentId?: unknown }).parentId,
   };
 }
 
@@ -505,8 +508,13 @@ export function registerDatabaseIpc(
   ipcMain.handle(
     'boards:create-folder',
     logErrors((_event: IpcMainInvokeEvent, payload: unknown) => {
-      const { ownerId, name } = parseBoardCreatePayload(payload);
-      return getBoardRepository().createFolder(assertOwnerId(ownerId), { name });
+      const { ownerId, name, parentId } = parseBoardCreatePayload(payload);
+      return getBoardRepository().createFolder(assertOwnerId(ownerId), {
+        name,
+        // null/'' — верхний уровень сайдбара; репозиторий проверит
+        // принадлежность родителя владельцу
+        parentId: typeof parentId === 'string' && parentId !== '' ? parentId : null,
+      });
     }),
   );
 
@@ -567,6 +575,22 @@ export function registerDatabaseIpc(
         throw new Error('Некорректный идентификатор папки');
       }
       return getBoardRepository().moveBoard(id, target);
+    }),
+  );
+
+  ipcMain.handle(
+    'boards:move-folder',
+    logErrors((_event: IpcMainInvokeEvent, payload: unknown) => {
+      const { id, folderId: parentId } = parseBoardTargetPayload(payload);
+      if (typeof id !== 'string' || id === '') {
+        throw new Error('Некорректный идентификатор папки');
+      }
+      // parentId: строка — внутрь папки, null — на верхний уровень
+      const target = parentId === null || parentId === undefined ? null : parentId;
+      if (target !== null && typeof target !== 'string') {
+        throw new Error('Некорректный идентификатор родительской папки');
+      }
+      return getBoardRepository().moveFolder(id, target);
     }),
   );
 

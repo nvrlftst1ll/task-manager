@@ -92,10 +92,11 @@ interface ColumnRow {
   created_at: string;
 }
 
-/** Сырая строка таблицы board_folders (v1.25.0). */
+/** Сырая строка таблицы board_folders (v1.25.0; parent_id — v1.26.2). */
 interface BoardFolderRow {
   id: string;
   owner_id: string;
+  parent_id: string | null;
   name: string;
   position: number;
   created_at: string;
@@ -195,10 +196,12 @@ export function prepareDatabase(db: Database.Database): void {
     );
     /* v1.25.0: папки досек и доски в сайдбаре + вложения задач.
        Доски и папки изолированы по владельцу (как задачи и цвета
-       тегов); вложения ссылаются на tasks.id, данные — BLOB. */
+       тегов); вложения ссылаются на tasks.id, данные — BLOB.
+       v1.26.2: вложенность папок — parent_id (NULL — верхний уровень). */
     CREATE TABLE IF NOT EXISTS board_folders (
       id         TEXT PRIMARY KEY,
       owner_id   TEXT NOT NULL,
+      parent_id  TEXT,
       name       TEXT NOT NULL,
       position   INTEGER NOT NULL,
       created_at TEXT NOT NULL
@@ -224,6 +227,13 @@ export function prepareDatabase(db: Database.Database): void {
     );
     CREATE INDEX IF NOT EXISTS idx_task_attachments_task ON task_attachments(task_id);
   `);
+
+  // v1.26.2: вложенность папок. Защищённый ALTER — базы до этой
+  // версии колонки parent_id не имеют; NULL = верхний уровень
+  const folderColumns = db.prepare('PRAGMA table_info(board_folders)').all() as { name: string }[];
+  if (!folderColumns.some((column) => column.name === 'parent_id')) {
+    db.exec('ALTER TABLE board_folders ADD COLUMN parent_id TEXT');
+  }
 
   // Защищённый ALTER: добавляем column_id только если его ещё нет
   // (базы старой схемы таблицу tasks уже имеют — без этой колонки).
@@ -387,6 +397,7 @@ function rowToBoardFolder(row: BoardFolderRow): BoardFolder {
   return {
     id: row.id,
     ownerId: row.owner_id,
+    parentId: row.parent_id ?? null,
     name: row.name,
     position: row.position,
     createdAt: row.created_at,
@@ -1018,12 +1029,16 @@ export interface BoardRepository {
   list(ownerId: string): { folders: BoardFolder[]; boards: Board[] };
   createFolder(ownerId: string, input: unknown): BoardFolder;
   renameFolder(id: string, title: string): BoardFolder;
-  /** Удаляет папку: её доски переезжают в корень сайдбара. */
+  /** Удаляет папку: её содержимое (доски и вложенные папки)
+   *  переезжает на уровень выше (в корень — для папки верхнего уровня). */
   removeFolder(id: string): void;
   createBoard(ownerId: string, input: unknown): Board;
   renameBoard(id: string, title: string): Board;
   /** Переносит доску в папку (null — в корень), позиция — в конец папки. */
   moveBoard(id: string, folderId: string | null): Board;
+  /** Переносит папку в другую папку (null — в корень), позиция — в
+   *  конец уровня; перенос внутрь собственного потомка запрещён. */
+  moveFolder(id: string, parentId: string | null): BoardFolder;
   /** Удаляет доску вместе с её задачами и вложениями (транзакционно). */
   removeBoard(id: string, ownerId: string): void;
 }
@@ -1047,20 +1062,24 @@ export function createBoardRepository(db: Database.Database): BoardRepository {
      ORDER BY position ASC, datetime(created_at) ASC`,
   );
   const selectMaxFolderPosition = db.prepare(
-    'SELECT MAX(position) AS p FROM board_folders WHERE owner_id = ?',
+    `SELECT MAX(position) AS p FROM board_folders
+     WHERE owner_id = ? AND COALESCE(parent_id, '') = COALESCE(?, '')`,
   );
   const selectMaxBoardPosition = db.prepare(
     'SELECT MAX(position) AS p FROM boards WHERE owner_id = ? AND COALESCE(folder_id, \'\') = COALESCE(?, \'\')',
   );
   const insertFolder = db.prepare(
-    `INSERT INTO board_folders (id, owner_id, name, position, created_at)
-     VALUES (@id, @owner_id, @name, @position, @created_at)`,
+    `INSERT INTO board_folders (id, owner_id, parent_id, name, position, created_at)
+     VALUES (@id, @owner_id, @parent_id, @name, @position, @created_at)`,
   );
   const insertBoard = db.prepare(
     `INSERT INTO boards (id, owner_id, folder_id, name, position, created_at)
      VALUES (@id, @owner_id, @folder_id, @name, @position, @created_at)`,
   );
   const updateFolderTitle = db.prepare('UPDATE board_folders SET name = ? WHERE id = ?');
+  const updateFolderParent = db.prepare(
+    'UPDATE board_folders SET parent_id = ?, position = ? WHERE id = ?',
+  );
   const updateBoardTitle = db.prepare('UPDATE boards SET name = ? WHERE id = ?');
   const updateBoardFolder = db.prepare(
     'UPDATE boards SET folder_id = ?, position = ? WHERE id = ?',
@@ -1082,16 +1101,25 @@ export function createBoardRepository(db: Database.Database): BoardRepository {
   }
 
   /**
-   * Валидирует название и проверяет уникальность среди папок/досок
-   * владельца (без учёта регистра, исключая excludeId).
+   * Валидирует название и проверяет уникальность среди папок того же
+   * уровня (сиблингов) владельца (без учёта регистра, исключая
+   * excludeId) — как в файловой системе: в разных папках имена совпадают.
    * @throws Error с сообщением на русском
    */
-  function assertFolderTitle(rawTitle: unknown, ownerId: string, excludeId?: string): string {
+  function assertFolderTitle(
+    rawTitle: unknown,
+    ownerId: string,
+    excludeId?: string,
+    parentScope: string | null = null,
+  ): string {
     if (typeof rawTitle !== 'string') throw new Error('Укажите название папки');
     const titleError = validateBoardTitle(rawTitle);
     if (titleError) throw new Error(titleError);
     const title = rawTitle.trim();
-    if (!isBoardTitleUnique(title, folders(ownerId), excludeId)) {
+    const siblings = folders(ownerId).filter(
+      (folder) => (folder.parentId ?? null) === parentScope,
+    );
+    if (!isBoardTitleUnique(title, siblings, excludeId)) {
       throw new Error(`Папка «${title}» уже существует`);
     }
     return title;
@@ -1112,6 +1140,29 @@ export function createBoardRepository(db: Database.Database): BoardRepository {
   function nextBoardPosition(ownerId: string, folderId: string | null): number {
     const row = selectMaxBoardPosition.get(ownerId, folderId) as { p: number | null };
     return (row.p ?? -1) + 1;
+  }
+
+  /** Следующая позиция среди соседей уровня (null — верхний уровень). */
+  function nextFolderPosition(ownerId: string, parentId: string | null): number {
+    const row = selectMaxFolderPosition.get(ownerId, parentId) as { p: number | null };
+    return (row.p ?? -1) + 1;
+  }
+
+  /**
+   * Проверяет, является ли candidateId потомком folderId (по цепочке
+   * parent_id вверх до корня) — защита от переноса папки внутрь
+   * собственного потомка. Цикл в данных трактуется как «потомок»
+   * (перенос запрещаем — безопасный фолбэк).
+   */
+  function isFolderDescendant(ownerId: string, folderId: string, candidateId: string): boolean {
+    let current: string | null = candidateId;
+    for (let guard = 0; guard < 1000 && current !== null; guard += 1) {
+      if (current === folderId) return true;
+      const row = selectFolderById.get(current) as BoardFolderRow | undefined;
+      if (!row || row.owner_id !== ownerId) return false;
+      current = row.parent_id ?? null;
+    }
+    return current === folderId;
   }
 
   return {
@@ -1137,18 +1188,33 @@ export function createBoardRepository(db: Database.Database): BoardRepository {
       if (typeof input !== 'object' || input === null) {
         throw new Error('Некорректные данные папки');
       }
-      const name = assertFolderTitle((input as { name?: unknown }).name, owner);
-      const positionRow = selectMaxFolderPosition.get(owner) as { p: number | null };
+      const { name: rawName, parentId: rawParentId } = input as {
+        name?: unknown;
+        parentId?: unknown;
+      };
+      // Родитель опционален: null/undefined/'' — верхний уровень сайдбара
+      let parent: string | null = null;
+      if (rawParentId !== undefined && rawParentId !== null && rawParentId !== '') {
+        if (typeof rawParentId !== 'string') throw new Error('Родительская папка не найдена');
+        const parentRow = selectFolderById.get(rawParentId) as BoardFolderRow | undefined;
+        if (!parentRow || parentRow.owner_id !== owner) {
+          throw new Error('Родительская папка не найдена');
+        }
+        parent = rawParentId;
+      }
+      const name = assertFolderTitle(rawName, owner, undefined, parent);
       const folder: BoardFolder = {
         id: randomUUID(),
         ownerId: owner,
+        parentId: parent,
         name,
-        position: (positionRow.p ?? -1) + 1,
+        position: nextFolderPosition(owner, parent),
         createdAt: new Date().toISOString(),
       };
       insertFolder.run({
         id: folder.id,
         owner_id: folder.ownerId,
+        parent_id: folder.parentId,
         name: folder.name,
         position: folder.position,
         created_at: folder.createdAt,
@@ -1159,7 +1225,7 @@ export function createBoardRepository(db: Database.Database): BoardRepository {
     renameFolder(id: string, title: string): BoardFolder {
       const row = selectFolderById.get(id) as BoardFolderRow | undefined;
       if (!row) throw new Error('Папка не найдена');
-      const name = assertFolderTitle(title, row.owner_id, id);
+      const name = assertFolderTitle(title, row.owner_id, id, row.parent_id ?? null);
       updateFolderTitle.run(name, id);
       return rowToBoardFolder(selectFolderById.get(id) as BoardFolderRow);
     },
@@ -1167,23 +1233,37 @@ export function createBoardRepository(db: Database.Database): BoardRepository {
     removeFolder(id: string): void {
       const row = selectFolderById.get(id) as BoardFolderRow | undefined;
       if (!row) throw new Error('Папка не найдена');
-      // Атомарно: доски папки переезжают в корень (позиции — в конец),
-      // затем папка удаляется. Задачи не трогаем — они остаются на досках.
-      const moveToRoot = db.transaction(() => {
-        const affected = db
+      const parent = row.parent_id ?? null;
+      // Атомарно: содержимое папки (доски и вложенные папки)
+      // переезжает на уровень выше — в родителя либо в корень сайдбара
+      // для папки верхнего уровня (позиции — в конец списков), затем
+      // папка удаляется. Задачи не трогаем — они остаются на досках.
+      const removeTx = db.transaction(() => {
+        const affectedBoards = db
           .prepare(
             `SELECT id FROM boards WHERE folder_id = ?
              ORDER BY position ASC, datetime(created_at) ASC`,
           )
           .all(id) as { id: string }[];
-        let position = nextBoardPosition(row.owner_id, null);
-        for (const board of affected) {
-          updateBoardFolder.run(null, position, board.id);
-          position += 1;
+        let boardPosition = nextBoardPosition(row.owner_id, parent);
+        for (const board of affectedBoards) {
+          updateBoardFolder.run(parent, boardPosition, board.id);
+          boardPosition += 1;
+        }
+        const affectedFolders = db
+          .prepare(
+            `SELECT id FROM board_folders WHERE parent_id = ?
+             ORDER BY position ASC, datetime(created_at) ASC`,
+          )
+          .all(id) as { id: string }[];
+        let folderPosition = nextFolderPosition(row.owner_id, parent);
+        for (const child of affectedFolders) {
+          updateFolderParent.run(parent, folderPosition, child.id);
+          folderPosition += 1;
         }
         deleteFolder.run(id);
       });
-      moveToRoot();
+      removeTx();
     },
 
     createBoard(ownerId: string, input: unknown): Board {
@@ -1239,6 +1319,26 @@ export function createBoardRepository(db: Database.Database): BoardRepository {
       }
       updateBoardFolder.run(folderId, nextBoardPosition(row.owner_id, folderId), id);
       return rowToBoard(selectBoardById.get(id) as BoardRow);
+    },
+
+    moveFolder(id: string, parentId: string | null): BoardFolder {
+      const row = selectFolderById.get(id) as BoardFolderRow | undefined;
+      if (!row) throw new Error('Папка не найдена');
+      if (parentId === id) {
+        throw new Error('Нельзя переместить папку в саму себя');
+      }
+      if (parentId !== null) {
+        const parentRow = selectFolderById.get(parentId) as BoardFolderRow | undefined;
+        if (!parentRow || parentRow.owner_id !== row.owner_id) {
+          throw new Error('Папка не найдена');
+        }
+        // Цикл: перенос внутрь собственного потомка запрещён
+        if (isFolderDescendant(row.owner_id, id, parentId)) {
+          throw new Error('Нельзя переместить папку внутрь самой себя');
+        }
+      }
+      updateFolderParent.run(parentId, nextFolderPosition(row.owner_id, parentId), id);
+      return rowToBoardFolder(selectFolderById.get(id) as BoardFolderRow);
     },
 
     removeBoard(id: string, ownerId: string): void {
