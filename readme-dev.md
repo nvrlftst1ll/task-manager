@@ -156,8 +156,14 @@ test → fuzz-ci → build`. npm-эквиваленты — для Windows.
 | `make test-coverage` | `npm run test:coverage` | unit + регрессия с отчётом покрытия (порог 80%) |
 | `make test-integration` | `npm run test:integration` | интеграционные тесты SQLite (пересборка под Node — см. ниже) |
 | `make test-e2e` | `npm run test:e2e` | E2E Playwright: сборка + запуск приложения |
-| `make dist` | `npm run dist` | установщики (electron-builder → `release/`) |
+| `make dist` | `npm run dist` | установщики для текущей ОС (electron-builder → `release/`) |
+| — | `npm run dist:win` | Windows-установщик NSIS (`.exe`, electron-builder `--win --publish never`) |
+| — | `npm run dist:linux` | Linux-установщик AppImage (electron-builder `--linux --publish never`) |
+| — | `npm run dist:mac` | macOS-установщики dmg x64 + arm64 (electron-builder `--mac --publish never`) |
 | `make format` | `npm run format` | Prettier |
+
+Платформенные `dist:*` собирают установщик под целевую ОС (macOS-сборку
+надёжнее запускать на macOS); `--publish never` — как в CI, без публикации.
 
 Покрытие: фактические ~89% (statements 89.2 / branches 88.4 / functions
 85.0 / lines 89.7), порог в vitest.config.ts — 80% (ADR-005); падение
