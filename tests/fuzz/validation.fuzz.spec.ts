@@ -35,7 +35,7 @@ const arbitraryTagEntry = fc.oneof(
 const arbitraryForm = fc
   .record({
     title: fc.string({ minLength: 0, maxLength: 300 }),
-    description: fc.string({ minLength: 0, maxLength: 3000 }),
+    description: fc.string({ minLength: 0, maxLength: 6000 }),
     deadline: fc.oneof(fc.constant(''), fc.string({ maxLength: 32 })),
     priority: fc.constantFrom('low', 'medium', 'high', 'urgent', ''),
     tags: fc.array(fc.string({ minLength: 0, maxLength: 48 }), { maxLength: 20 }),

@@ -55,7 +55,7 @@ erDiagram
   tasks {
     TEXT id PK
     TEXT title
-    TEXT description "Markdown; лимит 2000"
+    TEXT description "Markdown; лимит 5000"
     TEXT deadline "ISO 8601 либо NULL"
     TEXT priority "low | medium | high"
     TEXT tags "JSON-массив строк"

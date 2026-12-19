@@ -342,13 +342,16 @@ function TaskForm({ mode, task }: TaskFormProps) {
         >
           {descMode === 'editor' ? (
             <textarea
-              className="input input--area input--area-lg"
+              className={`input input--area input--area-lg${
+                errors.description ? ' input--error' : ''
+              }`}
               id="task-form-description"
               ref={descriptionRef}
               value={values.description}
               onChange={(e) => setField({ description: e.target.value })}
               placeholder={t('taskForm.descriptionPlaceholder')}
               rows={8}
+              aria-invalid={Boolean(errors.description)}
             />
           ) : (
             <div className="desc-preview">
@@ -361,6 +364,7 @@ function TaskForm({ mode, task }: TaskFormProps) {
           )}
         </div>
 
+        {errors.description && <span className="field__error">{errors.description}</span>}
         <p className="field__hint">{t('taskForm.markdownHint')}</p>
         <p className="field__hint">{t('taskForm.pasteHint')}</p>
       </div>

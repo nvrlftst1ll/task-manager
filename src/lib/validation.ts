@@ -26,7 +26,7 @@ import { normalizeHexColor } from './color';
 // ------------------------------------------------------------
 
 export const MAX_TITLE_LENGTH = 200;
-export const MAX_DESCRIPTION_LENGTH = 2000;
+export const MAX_DESCRIPTION_LENGTH = 5000;
 export const MAX_TAGS_COUNT = 10;
 export const MAX_TAG_LENGTH = 24;
 /** Максимальная длина идентификатора столбца (uuid и слаги). */
@@ -65,6 +65,7 @@ export interface TaskFormValues {
 /** Ошибки формы: ключ = поле, 'form' = общая ошибка (например, от IPC). */
 export interface FormErrors {
   title?: string;
+  description?: string;
   deadline?: string;
   tags?: string;
   columnId?: string;
@@ -87,7 +88,7 @@ export function validateTaskForm(values: TaskFormValues): FormErrors {
   }
 
   if (values.description.length > MAX_DESCRIPTION_LENGTH) {
-    errors.title = `Описание: не больше ${MAX_DESCRIPTION_LENGTH} символов`;
+    errors.description = `Описание: не больше ${MAX_DESCRIPTION_LENGTH} символов`;
   }
 
   if (values.deadline !== '') {

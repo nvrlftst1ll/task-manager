@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_COLUMN_TITLE_LENGTH,
+  MAX_DESCRIPTION_LENGTH,
   MAX_TAGS_COUNT,
   MAX_TITLE_LENGTH,
   assertTaskInput,
@@ -74,6 +75,23 @@ describe('validateTaskForm (форма задачи)', () => {
     const errors = validateTaskForm({ ...validForm, tags });
     expect(errors.tags).toContain('Не больше');
   });
+
+  it(`принимает описание ровно в ${MAX_DESCRIPTION_LENGTH} символов`, () => {
+    const errors = validateTaskForm({
+      ...validForm,
+      description: 'а'.repeat(MAX_DESCRIPTION_LENGTH),
+    });
+    expect(errors).toEqual({});
+  });
+
+  it(`показывает ошибку при описании длиннее ${MAX_DESCRIPTION_LENGTH} символов`, () => {
+    const errors = validateTaskForm({
+      ...validForm,
+      description: 'а'.repeat(MAX_DESCRIPTION_LENGTH + 1),
+    });
+    expect(errors.description).toBe(`Описание: не больше ${MAX_DESCRIPTION_LENGTH} символов`);
+    expect(errors.title).toBeUndefined();
+  });
 });
 
 describe('assertTaskInput (граница API)', () => {
@@ -137,6 +155,21 @@ describe('assertTaskInput (граница API)', () => {
     expect(result.deadline).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
     expect(result.priority).toBe('high');
     expect(result.columnId).toBe('in_progress');
+  });
+
+  it(`принимает описание ровно в ${MAX_DESCRIPTION_LENGTH} символов`, () => {
+    const description = 'а'.repeat(MAX_DESCRIPTION_LENGTH);
+    const result = assertTaskInput({ title: 'x', description });
+    expect(result.description).toBe(description);
+  });
+
+  it(`отклоняет описание длиннее ${MAX_DESCRIPTION_LENGTH} символов`, () => {
+    expect(() =>
+      assertTaskInput({
+        title: 'x',
+        description: 'а'.repeat(MAX_DESCRIPTION_LENGTH + 1),
+      }),
+    ).toThrow(`Описание: не больше ${MAX_DESCRIPTION_LENGTH} символов`);
   });
 });
 
