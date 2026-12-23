@@ -34,11 +34,11 @@
 | `playwright.config.ts` | E2E-конфиг Playwright (Electron) | 5 |
 | `tsconfig.json`, `tsconfig.electron.json` | TypeScript: renderer и electron-код | 1 |
 | `electron/` | Main-процесс: `main.ts`, `preload.ts` (contextBridge, sandbox), `ipc/` (database, settings, repositories, notifications, menu, windows) | 1–5 |
-| `src/` | Renderer (React 18): `components/` (включая AppSidebar — v1.22.0), `store/` (Zustand), `lib/` (чистая логика), `pages/`, `hooks/` (useHotkeys, usePopoverFlip, useTheme, useClosing — v1.21.0, useDeadlineToast — v1.22.0, useWindowShape — v1.23.0), `styles/global.css`, `types/`, `assets/fonts/` (19 вариативных woff2: Roboto/Inter/JetBrains Mono/Monaspace Neon, v1.21.0), `App.tsx`, `main.tsx` | 1–5 |
+| `src/` | Renderer (React 18): `components/` (включая AppSidebar — v1.22.0), `store/` (Zustand), `lib/` (чистая логика), `pages/`, `hooks/` (useHotkeys, usePopoverFlip, useTheme, useClosing — v1.21.0, useDeadlineToast — v1.22.0, useWindowShape — v1.23.0), `styles/global.css`, `types/`, `assets/fonts/` (43 woff2: Roboto/Inter/JetBrains Mono/Monaspace Neon v1.21.0 + OpenMono/Product Sans/IBM Plex Sans Variable/YouTube Marquee v1.27.0), `App.tsx`, `main.tsx` | 1–5 |
 | `index.html` | Точка входа renderer для Vite | 1 |
 | `tests/unit/` | Unit-тесты: 14 файлов (последний прогон v1.23.1: unit+регрессия 438/438) | 5 |
 | `tests/integration/` | Integration-тесты SQLite-репозиториев: 111 тестов (in-memory, ABI Node) | 5 |
-| `tests/e2e/` | E2E-сценарии Playwright: 18 тестов (Xvfb + CI=true) | 5 |
+| `tests/e2e/` | E2E-сценарии Playwright: 18 тестов (Xvfb + CI=true) + `verify-*.mjs` живые проверки (sidebar-theme, startup, animations, closing-race, fonts — v1.27.0) | 5 |
 | `tests/fuzz/` | Property-тесты fast-check: 37 свойств (format, color, validation, markdown, columns, tags, boardScroll) + `fuzz.setup.ts` | 6 |
 | `tests/regression/` | Контрпримеры фаззинга: `tags-prototype-key.spec.ts` (3 теста, ERR-017) | 6 |
 | `fixtures/` | Тестовые данные и seed (`.gitkeep`; наполняется по мере необходимости) | 1–6 |
@@ -80,12 +80,13 @@ for p in .github/workflows/build.yml .github/workflows/fuzz-nightly.yml \
   "task manager.fig" context readme.md readme-users.md \
   CHANGELOG.md MANIFEST.md LICENSE \
   CONTRIBUTING.md docs/screenshots scripts/make-readme-shots.py \
-  tests/e2e/readme-shots.mjs tests/e2e/verify-closing-race.mjs; do [ -e "$p" ] || echo "ОТСУТСТВУЕТ: $p"; done
+  tests/e2e/readme-shots.mjs tests/e2e/verify-closing-race.mjs \
+  tests/e2e/verify-fonts.mjs; do [ -e "$p" ] || echo "ОТСУТСТВУЕТ: $p"; done
 ```
 
-**Счётчик:** 45 путей в таблице существуют (проверено `ls`, 2026-12-02, перепроверено 2026-12-14: v1.26.3 добавил readme-users.md, docs/screenshots/, scripts/make-readme-shots.py, tests/e2e/readme-shots.mjs; v1.26.5 — tests/e2e/verify-closing-race.mjs, регрессионная проверка ERR-027);
+**Счётчик:** 46 путей в таблице существуют (проверено `ls`, 2026-12-02, перепроверено 2026-12-14: v1.26.3 добавил readme-users.md, docs/screenshots/, scripts/make-readme-shots.py, tests/e2e/readme-shots.mjs; v1.26.5 — tests/e2e/verify-closing-race.mjs, регрессионная проверка ERR-027; v1.27.0 — tests/e2e/verify-fonts.mjs, живая проверка шрифтового реестра);
 из условных строк не созданы 2 (api.md, .husky/); scripts/ (v1.26.3) и docs/design-tokens.md реализованы.
 Внутренности папок: `ls electron src tests figma` — файлы соответствуют колонке
-«Назначение» (electron: 9; src: 80; tests: 28; figma: 4; fixtures: `.gitkeep`).
+«Назначение» (electron: 9; src: 116, из них 43 woff2 в assets/fonts; tests: 32; figma: 4; fixtures: `.gitkeep`).
 Генерируемые каталоги `node_modules/`, `dist/`, `dist-electron/`, `coverage/`
 (и `release/` после `make dist`) в поставку не входят — исключены `.gitignore`.

@@ -1,5 +1,51 @@
 # Devlog — Task Manager
 
+## [Доставка] - 2026-12-23 — v1.27.0: четыре новых шрифта интерфейса (OpenMono, Product Sans, IBM Plex Sans Variable, YouTube Marquee)
+
+Вводные: пользователь приложил две задачи-вложения («Добавить
+дополнительные шрифты для task manager», «шрифты») со скриншотами
+названий и woff2-файлом. Скриншоты разобраны VLM: OpenMono (моно-
+спейс, Bold 700/ExtraBold 800, GitHub-спесимен с кнопкой Download),
+Product Sans (Regular 400 + Italic, Medium 500 + Italic), IBM Plex Sans
+Variable (инспектор 21.12px/26.88px), EM Display (105.6px, огромный
+дисплейный) и вложение woff2 242 КБ — fontTools определил как YouTube
+Marquee Regular (262 глифа, только латиница, Copyright 2017 Google).
+
+**Источники.** OpenMono — GitHub anomalyco/openmono (SIL OFL 1.1,
+90 стилей, Iosevka-сборка): woff2 9 весов, взяты 400/500/600/700 +
+Italic 400, пересабсечены fontTools до latin+cyrillic (~47 КБ на вес,
+лигатуры сохранены; 5378→1148 глифов). Product Sans — gstatic v9
+срезы latin+cyrillic (по 10–32 КБ) весов 400/500/700 + курсив 400/500.
+IBM Plex Sans Variable — официальный npm-пакет @ibm/plex-sans-variable
+1.0.0 (OFL): переменный wght 100–700 + wdth 85–100, кириллица есть,
+взяты официальные split-срезы Cyrillic/Latin1/Latin2/Pi × Roman/Italic
+(8 файлов ~460 КБ, unicode-range из их CSS). YouTube Marquee — woff2
+пользователя как есть (248 КБ). EM Display — не найден нигде (Google
+Fonts 1961 семейство, MyFonts 404, Fontshare, Fontspring, beFonts,
+Typedump 166, grep.app, поиск по картинкам) — не включён, сообщено
+пользователю; добавим по файлу из вложения.
+
+**Реестр.** types/index.ts: FontFamily += openmono | product-sans |
+plex-sans | youtube-marquee; FONT_FAMILIES 7→11; FONT_STACKS — стеки с
+фолбэком Segoe UI (кириллица YT Marquee идёт системным). SettingsModal
+FONT_LABELS + i18n ru/en (settings.fontOpenmono…fontYoutubeMarquee,
+обновлён fontHint). global.css: 24 @font-face (5 OpenMono, 10 Product
+Sans, 8 Plex, 1 YT Marquee) по шаблону v1.21.0 (unicode-range, ленивая
+загрузка). Whitelist IPC (electron/ipc/repositories.ts) и localStorage
+наследуют FONT_FAMILIES — валидация новых ключей автоматически.
+
+**Прогоны.** typecheck 0/0, lint 0, vitest unit+регрессия 439/439,
+e2e 18/18 (41.7 с, Xvfb :99 после compile:electron + vite build).
+Живая проверка tests/e2e/verify-fonts.mjs (новая, 14/14): селектор
+показывает 11 семейств в порядке реестра; каждый новый шрифт — токен
+--font-sans на <html> совпадает со стеком реестра; document.fonts.check
+подтверждает загрузку woff2 (latin) и кириллические срезы OpenMono/
+Product Sans/IBM Plex (YouTube Marquee — латиница + фолбэк стека);
+возврат на системный очищает следы. VLM-осмотр скриншотов: подписи
+селектора визуально различимы (OpenMono моно-скруглённый, Product
+Sans геометричный, IBM Plex нейтральный, YouTube Marquee декоративный),
+доска в OpenMono заметно моноширинная vs Product Sans пропорциональная.
+
 ## [Доставка] - 2026-12-14 — v1.26.5: фикс CI-флека e2e — переоткрытие модалок в exit-фазе
 
 Вводные: прогон CI (GitHub Actions, xvfb) — 16/18, два падения:

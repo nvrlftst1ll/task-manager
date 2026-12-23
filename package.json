@@ -1,7 +1,7 @@
 {
   "name": "task-manager",
   "productName": "Task Manager",
-  "version": "1.26.5",
+  "version": "1.27.0",
   "description": "Кроссплатформенный менеджер задач: Electron + React 18 + TypeScript + Zustand + better-sqlite3 (IPC)",
   "private": true,
   "main": "dist-electron/main.js",
@@ -29,10 +29,7 @@
     "fuzz:ci": "FUZZ_NUM_RUNS=100 FUZZ_SEED=42 vitest run --config vitest.fuzz.config.ts",
     "audit": "npm audit --omit=dev --audit-level=high",
     "postinstall": "electron-builder install-app-deps",
-    "dist": "npm run build && electron-builder",
-    "dist:win": "npm run build && electron-builder --win --publish never",
-    "dist:linux": "npm run build && electron-builder --linux --publish never",
-    "dist:mac": "npm run build && electron-builder --mac --publish never"
+    "dist": "npm run build && electron-builder"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

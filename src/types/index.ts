@@ -257,7 +257,11 @@ export type FontFamily =
   | 'inter'
   | 'sf-pro'
   | 'monaspace'
-  | 'jetbrains';
+  | 'jetbrains'
+  | 'openmono'
+  | 'product-sans'
+  | 'plex-sans'
+  | 'youtube-marquee';
 
 /** Порядок семейств в селекторе настроек. */
 export const FONT_FAMILIES: readonly FontFamily[] = [
@@ -268,6 +272,10 @@ export const FONT_FAMILIES: readonly FontFamily[] = [
   'sf-pro',
   'monaspace',
   'jetbrains',
+  'openmono',
+  'product-sans',
+  'plex-sans',
+  'youtube-marquee',
 ] as const;
 
 /** CSS-стеки семейств: каждое с явным фолбэком на системное (шрифт может быть не установлен — рендер не ломается). */
@@ -281,6 +289,10 @@ export const FONT_STACKS: Record<FontFamily, string> = {
     "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Helvetica Neue', sans-serif",
   monaspace: "'Monaspace Neon', 'JetBrains Mono', 'Segoe UI', ui-monospace, monospace",
   jetbrains: "'JetBrains Mono', 'Monaspace Neon', 'Segoe UI', ui-monospace, monospace",
+  openmono: "OpenMono, 'JetBrains Mono', 'Segoe UI', ui-monospace, monospace",
+  'product-sans': "'Product Sans', 'Segoe UI', system-ui, sans-serif",
+  'plex-sans': "'IBM Plex Sans Variable', 'Segoe UI', system-ui, sans-serif",
+  'youtube-marquee': "'YouTube Marquee', 'Segoe UI', system-ui, sans-serif",
 };
 // ============================================================
 // [END: Реестр шрифтов интерфейса]

@@ -5,6 +5,38 @@
 > [SemVer](https://semver.org/lang/ru/). Детали каждой версии — в `devlog.md`,
 > разбор ошибок (ERR-XXX) — в `errors.md`, прогоны — в `testlog.md`.
 
+## [1.27.0] - 2026-12-23
+
+### Added
+
+- **Четыре новых шрифта интерфейса** (по приложенным задачам-вложениям:
+  «Добавить дополнительные шрифты для task manager» и «шрифты»):
+  **OpenMono** — открытая моноширинная семья (SIL OFL 1.1, GitHub
+  anomalyco/openmono; сабсет latin+cyrillic из девяти весов —
+  начертания 400/500/600/700 + курсив 400, лигатуры сохранены),
+  **Product Sans** — брендовый шрифт Google (срезы latin + cyrillic с
+  fonts.gstatic v9; начертания 400/500/700 и курсив 400/500 —
+  как на снимках задачи: Regular 400/Italic, Medium 500/Italic),
+  **IBM Plex Sans Variable** — вариативный woff2 официального
+  npm-пакета @ibm/plex-sans-variable (OFL; ось wght 100–700, срезы
+  Cyrillic/Latin1/Latin2/Pi, прямое и курсивное начертания — снимок
+  «IBM Plex Sans Variable»), **YouTube Marquee** — woff2 из вложения
+  задачи (Regular 400, латиница; кириллица — системный фолбэк стека).
+  Реестр шрифтов (v1.21.0)
+  расширен ключами `openmono` / `product-sans` / `plex-sans` /
+  `youtube-marquee`: selector настроек показывает 11 семейств, каждое
+  название набрано самим шрифтом; whitelist IPC и localStorage
+  валидации наследуют реестр автоматически. Кириллица: OpenMono,
+  Product Sans и IBM Plex Sans Variable содержат кириллические
+  срезы (unicode-range, ленивая загрузка как у Roboto/Inter);
+  YouTube Marquee — латиница + фолбэк Segoe UI. Итого
+  `src/assets/fonts` — 43 woff2 (+1,16 МБ). Шрифт EM Display с
+  снимка задачи не включён: woff2-файла в приложениях не было, а
+  легкодоступного дистрибутива не найдено (проверены Google Fonts
+  1961 семейство, MyFonts, Fontshare, Fontspring, beFonts, GitHub,
+  поиск по картинкам) — добавляется, когда пользователь приложит
+  файл шрифта.
+
 ## [1.26.5] - 2026-12-14
 
 ### Fixed

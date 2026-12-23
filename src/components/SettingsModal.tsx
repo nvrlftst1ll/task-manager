@@ -88,6 +88,10 @@ const FONT_LABELS: Record<FontFamily, TranslationKey> = {
   'sf-pro': 'settings.fontSfPro',
   monaspace: 'settings.fontMonaspace',
   jetbrains: 'settings.fontJetbrains',
+  openmono: 'settings.fontOpenmono',
+  'product-sans': 'settings.fontProductSans',
+  'plex-sans': 'settings.fontPlexSans',
+  'youtube-marquee': 'settings.fontYoutubeMarquee',
 };
 
 /** Ключ перевода названия каждого профиля (словарь ru/en). */

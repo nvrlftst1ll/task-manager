@@ -14,6 +14,10 @@ Unit, Integration, E2E, Fuzz, Schema, CI, Self-Review, Env. Ранние
 
 | Дата | Тип | Компонент | Вводные данные | Ожидание | Факт | Статус |
 |---|---|---|---|---|---|---|
+| 2026-12-23 | Unit | `src/types/index.ts` + `src/lib/i18n.ts` — реестр шрифтов v1.27.0 | vitest unit+регрессия после расширения FONT_FAMILIES 7→11 (FONT_STACKS, локализация, localStorage-валидация) | 439/439 | 439/439 (2.55 с) | PASS |
+| 2026-12-23 | E2E | e2e-набор целиком | compile:electron + vite build, `DISPLAY=:99 CI=true npx playwright test` | 18/18 | 18 passed (41.7s) | PASS |
+| 2026-12-23 | Self-Review | `tests/e2e/verify-fonts.mjs` — новая живая проверка шрифтов | селектор (11 семейств), --font-sans для openmono/product-sans/plex-sans/youtube-marquee, document.fonts.check latin+cyrillic, возврат на системный | 14/14 | 14/14 | PASS |
+| 2026-12-23 | Self-Review | VLM-осмотр test-results/v1270-*.png | подписи селектора набраны своими шрифтами; доска различима между OpenMono (моно) и Product Sans (пропорциональный) | визуальные различия 4/4 шрифтов | различимы (моно/геометричный/нейтральный/декоративный) | PASS |
 | 2026-11-22 | Unit (раунд 1) | тест-раннер vitest | `npx vitest run tests/unit` | тесты выполняются | падение раннера: подхватился родительский postcss.config.mjs (Invalid PostCSS Plugin) | FAIL |
 | 2026-11-22 | Unit (раунд 2) | тест-раннер vitest | фикс: `css.postcss.plugins: []` в vitest.config.ts | тесты выполняются | раннер работает | PASS |
 | 2026-11-22 | Unit | `src/lib/validation.ts` — validateTaskForm, assertTaskInput, normalizeTags, toTaskInput | 25 параметризованных проверок: корректные входы, границы (ровно/больше 200 символов; 10/11 тегов), некорректные входы (null, число, массив, пустое название, неверные enum, сломанная дата, дубли тегов) | ошибки полей формируются, некорректный вход отклоняется с русским сообщением | 25/25 прошли | PASS |
