@@ -6,13 +6,17 @@
 // ============================================================
 
 /** Версия приложения из package.json (инжект Vite на этапе сборки). */
-export const APP_VERSION: string = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.0.0';
+export const APP_VERSION: string =
+  typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.0.0';
 
 /** Лицензия проекта (см. LICENSE). */
 export const APP_LICENSE = 'MIT';
 
 /** Автор (package.json → author; v1.22.0 — nvrlftst1ll inc.). */
 export const APP_AUTHOR = 'nvrlftst1ll inc.';
+
+/** Публичный репозиторий проекта — кнопка GitHub в «О приложении». */
+export const APP_REPOSITORY = 'https://github.com/nvrlftst1ll/task-manager';
 
 /**
  * Диагностическая строка для баг-репорта: версия, платформа,

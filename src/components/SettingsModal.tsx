@@ -40,13 +40,15 @@ import {
   type SurfaceGradient,
   type ThemeMode,
 } from '../types';
-import { APP_AUTHOR, APP_LICENSE, APP_VERSION, diagnosticsReport } from '../lib/appInfo';
-import { getTaskApi } from '../lib/api';
 import {
-  PROFILE_SWATCHES,
-  clonePaletteFor,
-  profileCloneExtras,
-} from '../lib/palettes';
+  APP_AUTHOR,
+  APP_LICENSE,
+  APP_REPOSITORY,
+  APP_VERSION,
+  diagnosticsReport,
+} from '../lib/appInfo';
+import { getTaskApi } from '../lib/api';
+import { PROFILE_SWATCHES, clonePaletteFor, profileCloneExtras } from '../lib/palettes';
 import { useTranslation, type TranslationKey } from '../lib/i18n';
 import { validatePassword } from '../lib/auth';
 import { useSettingsStore } from '../store/settingsStore';
@@ -66,6 +68,7 @@ import {
   IconCopy,
   IconDatabase,
   IconDownload,
+  IconGithub,
   IconInfo,
   IconKeyboard,
   IconLock,
@@ -1076,7 +1079,11 @@ export function SettingsModal() {
                             }`}
                             onClick={() => changeBlurShape(shape)}
                           >
-                            {t(shape === 'compat' ? 'settings.blurShapeCompat' : 'settings.blurShapeRounded')}
+                            {t(
+                              shape === 'compat'
+                                ? 'settings.blurShapeCompat'
+                                : 'settings.blurShapeRounded',
+                            )}
                           </button>
                         ))}
                       </div>
@@ -1263,13 +1270,25 @@ export function SettingsModal() {
                     <dd>{APP_AUTHOR}</dd>
                   </div>
                 </dl>
-                {/* Публичного репозитория/почты у приватного проекта нет —
-                    вместо мёртвой ссылки (антипаттерн скилла) копируем
-                    готовую диагностику для любого канала поддержки */}
-                <button type="button" className="btn" onClick={() => void copyDiagnostics()}>
-                  <IconCopy size={15} />
-                  {t('settings.copyDiagnostics')}
-                </button>
+                {/* Кнопки «О приложении»: копирование диагностики для
+                    баг-репорта + иконка-кнопка GitHub, открывающая публичный
+                    репозиторий проекта в системном браузере (window.open
+                    перехватывается setWindowOpenHandler → shell.openExternal) */}
+                <div className="settings__about-actions">
+                  <button type="button" className="btn" onClick={() => void copyDiagnostics()}>
+                    <IconCopy size={15} />
+                    {t('settings.copyDiagnostics')}
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn settings__about-github"
+                    aria-label={t('settings.openGitHub')}
+                    title={t('settings.openGitHub')}
+                    onClick={() => window.open(APP_REPOSITORY, '_blank', 'noopener,noreferrer')}
+                  >
+                    <IconGithub size={16} />
+                  </button>
+                </div>
               </section>
             )}
           </div>

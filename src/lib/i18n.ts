@@ -354,6 +354,7 @@ const ru = {
   'settings.license': 'Лицензия',
   'settings.author': 'Автор',
   'settings.copyDiagnostics': 'Скопировать информацию для баг-репорта',
+  'settings.openGitHub': 'Открыть GitHub проекта',
 
   // Свои темы оформления (конструктор в настройках)
   'settings.customThemes': 'Свои темы',
@@ -573,7 +574,8 @@ const ru = {
   'attachments.title': 'Вложения ({count})',
   'attachments.add': 'Прикрепить файлы',
   'attachments.empty': 'Файлов нет. Прикрепите кнопкой, перетащите или вставьте из буфера обмена.',
-  'attachments.hint': 'Файлы, картинки и скриншоты — до 10 МБ на файл. Перетащите или вставьте из буфера (Ctrl+V).',
+  'attachments.hint':
+    'Файлы, картинки и скриншоты — до 10 МБ на файл. Перетащите или вставьте из буфера (Ctrl+V).',
   'attachments.removeLabel': 'Убрать вложение {name}',
   'detail.export': 'Экспорт',
 
@@ -954,6 +956,7 @@ const en: Record<TranslationKey, string> = {
   'settings.license': 'License',
   'settings.author': 'Author',
   'settings.copyDiagnostics': 'Copy bug report info',
+  'settings.openGitHub': 'Open project on GitHub',
 
   // Custom themes (settings editor)
   'settings.customThemes': 'Custom themes',
@@ -1173,7 +1176,8 @@ const en: Record<TranslationKey, string> = {
     'Paste a screenshot from the clipboard (Ctrl+V) — in the description it becomes an inline image, in the attachments field — a file. Drag & drop files here as well.',
   'attachments.title': 'Attachments ({count})',
   'attachments.add': 'Attach files',
-  'attachments.empty': 'No files yet. Attach via the button, drag & drop, or paste from the clipboard.',
+  'attachments.empty':
+    'No files yet. Attach via the button, drag & drop, or paste from the clipboard.',
   'attachments.hint':
     'Files, images and screenshots — up to 10 MB each. Drag & drop or paste from the clipboard (Ctrl+V).',
   'attachments.removeLabel': 'Remove attachment {name}',
