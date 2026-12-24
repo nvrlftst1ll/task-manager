@@ -495,6 +495,13 @@ export interface Settings {
   language: Language;
   /** Семейство шрифта интерфейса (реестр FONT_STACKS, токен --font-sans). */
   fontFamily: FontFamily;
+  /**
+   * Форма гауссова размытия фона окна (v1.30.1): 'compat' — надёжная
+   * прямоугольная заливка DWM (Windows 10), 'rounded' — Composition-
+   * размытие формы окна. Управляет только способом отрисовки уже
+   * включённого размытия темы (сила — слайдер в редакторе тем).
+   */
+  blurShape: BlurShape;
   notificationsEnabled: boolean;
   /** Порог, за который начинают приходить уведомления о дедлайне. */
   deadlineThresholdHours: 1 | 6 | 12 | 24;
@@ -575,6 +582,22 @@ export const PRIORITIES: readonly Priority[] = ['low', 'medium', 'high'] as cons
 
 export const LANGUAGES: readonly Language[] = ['ru', 'en'] as const;
 
+/**
+ * Форма гауссова размытия фона окна (v1.30.1). 'compat' — прямоугольная
+ * DWM-политика ACCENT_ENABLE_BLURBEHIND (путь v1.29.1, подтверждённо
+ * работает на Windows 10; при включённом размытии окно становится
+ * прямогоугольным — заливка совпадает с формой окна, клиньев в углах
+ * нет). 'rounded' — Windows.UI.Composition с клипом скруглённого
+ * прямоугольника (haze, путь v1.30.0): размытие повторяет дугу
+ * окна 20px; если Composition-слой на сборке пользователя не
+ * рисует (репорт «блюр снова слетел», ERR-030), размытие может не
+ * появиться — переключение на 'compat' возвращает его.
+ */
+export type BlurShape = 'compat' | 'rounded';
+
+/** Справочник форм размытия фона (порядок = порядок селектора). */
+export const BLUR_SHAPES: readonly BlurShape[] = ['compat', 'rounded'] as const;
+
 /** Справочник цветовых профилей (порядок = порядок карточек в настройках). */
 export const COLOR_PROFILES: readonly ColorProfile[] = [
   'default',
@@ -616,6 +639,7 @@ export const DEFAULT_SETTINGS: Settings = {
   activeCustomThemeId: null,
   language: DEFAULT_LANGUAGE,
   fontFamily: 'system',
+  blurShape: 'compat',
   notificationsEnabled: true,
   deadlineThresholdHours: 24,
   onboarded: false,
@@ -820,6 +844,12 @@ export interface TaskApi {
      * preload'ом Electron; браузерный фолбэк метода не имеет.
      */
     setBackgroundBlur?(blurPx: number): void;
+    /**
+     * Форма размытия фона окна (v1.30.1): 'compat'/'rounded'. Пересылается
+     * main-процессу сразу при смене настройки — окно переключает способ
+     * отрисовки без перезапуска. Реализуется только preload'ом Electron.
+     */
+    setBackgroundBlurShape?(shape: BlurShape): void;
     onStateChange(cb: (state: WindowState) => void): () => void;
   };
   menu?: {

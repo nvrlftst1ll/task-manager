@@ -69,6 +69,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       activeCustomThemeId: DEFAULT_SETTINGS.activeCustomThemeId,
       language: DEFAULT_SETTINGS.language,
       fontFamily: DEFAULT_SETTINGS.fontFamily,
+      blurShape: DEFAULT_SETTINGS.blurShape,
       notificationsEnabled: DEFAULT_SETTINGS.notificationsEnabled,
       deadlineThresholdHours: DEFAULT_SETTINGS.deadlineThresholdHours,
     });

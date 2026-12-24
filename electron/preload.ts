@@ -9,6 +9,7 @@ import type {
   Board,
   BoardColumn,
   BoardFolder,
+  BlurShape,
   ColumnColorValue,
   ColumnInput,
   CustomTheme,
@@ -208,6 +209,11 @@ const api = {
     // фоном темы — useTheme присылает blur при каждом применении темы
     // (активная/предпросмотр); 0 — выключить
     setBackgroundBlur: (blurPx: number) => ipcRenderer.send('window:set-bg-blur', blurPx),
+    // v1.30.1: форма размытия фона окна (ERR-030) — настройки шлют
+    // blurShape при смене селектора в «Настройках → Внешний вид»;
+    // стартовое значение main читает из БД при создании окна
+    setBackgroundBlurShape: (shape: BlurShape) =>
+      ipcRenderer.send('window:set-blur-shape', shape),
     onStateChange: (cb: (state: WindowState) => void) => subscribe('window:state', cb),
   },
 

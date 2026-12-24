@@ -1,4 +1,4 @@
-# MANIFEST — Task Manager (v1.30.0)
+# MANIFEST — Task Manager (v1.30.1)
 
 > Назначение: таблица «файл / папка → назначение → этап» для проверки полноты
 > поставки за 10 секунд (методология Based v1.1.5, Этап 7). Столбец «Этап» —
@@ -34,7 +34,7 @@
 | `playwright.config.ts` | E2E-конфиг Playwright (Electron) | 5 |
 | `tsconfig.json`, `tsconfig.electron.json` | TypeScript: renderer и electron-код | 1 |
 | `electron/native/haze-blur/` | Vendored npm-пакет скруглённого размытия (MIT, haze 0.4.0): index.js/index.d.ts + bin/x64/haze.dll — file:-зависимость, koffi FFI; asarUnpack для DLL (v1.30.0, ERR-029) | 4 |
-| `electron/` | Main-процесс: `main.ts`, `preload.ts` (contextBridge, sandbox), `ipc/` (database, settings, repositories, notifications, menu, windows, windowBlur — гауссово DWM-размытие за окном v1.29.0) | 1–5 |
+| `electron/` | Main-процесс: `main.ts`, `preload.ts` (contextBridge, sandbox), `ipc/` (database, settings, repositories, notifications, menu, windows, windowBlur — размытие за окном с формой compat/rounded и журналом bg-blur.log, v1.29.0–v1.30.1) | 1–5 |
 | `src/` | Renderer (React 18): `components/` (включая AppSidebar — v1.22.0), `store/` (Zustand), `lib/` (чистая логика), `pages/`, `hooks/` (useHotkeys, usePopoverFlip, useTheme, useClosing — v1.21.0, useDeadlineToast — v1.22.0, useWindowShape — v1.23.0), `styles/global.css`, `types/`, `assets/fonts/` (43 woff2: Roboto/Inter/JetBrains Mono/Monaspace Neon v1.21.0 + OpenMono/Product Sans/IBM Plex Sans Variable/YouTube Marquee v1.27.0), `App.tsx`, `main.tsx` | 1–5 |
 | `index.html` | Точка входа renderer для Vite | 1 |
 | `tests/unit/` | Unit-тесты: 14 файлов (последний прогон v1.23.1: unit+регрессия 438/438) | 5 |
@@ -54,7 +54,7 @@
 | `scripts/make-readme-shots.py` | Пост-обработка сырых скриншотов в showcase-карточки (Pillow): радиус 28px, тень, градиентные подложки | 4 |
 | `tests/e2e/readme-shots.mjs` | Сценарий снятия скриншотов: запуск собранного приложения, демо-профиль, наполнение через `window.taskApi`, смена тем | 4 |
 | `tests/e2e/verify-closing-race.mjs` | Регрессионная проверка ERR-027 (v1.26.5): синтетический клик клона темы посреди exit-фазы закрытия модалки — имя нового диалога «(копия 2)», не от переиспользованного инстанса | 5 |
-| `tests/e2e/verify-bg-effects.mjs` | Живая проверка эффектов фона приложения (v1.28.0): слайдеры вкладки «Фон», живой предпросмотр (--bg-surface/--bg-blur/backdrop-filter .app-shell), сохранение+активация, переоткрытие редактора | 5 |
+| `tests/e2e/verify-bg-effects.mjs` | Живая проверка эффектов фона приложения (v1.28.0): слайдеры вкладки «Фон», живой предпросмотр (--bg-surface/--bg-blur/backdrop-filter .app-shell), сохранение+активация, переоткрытие редактора; v1.30.1 — проводка настройки blurShape и тихий IPC на не-Win10 | 5 |
 | `CHANGELOG.md` | История релизов 1.0.0 → 1.23.1 (Keep a Changelog 1.1.0) | 1, 4 |
 | `MANIFEST.md` | Полнота поставки (этот файл) | 7 |
 | `LICENSE` | Лицензия MIT | 1 |

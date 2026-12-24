@@ -7,6 +7,7 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import {
+  BLUR_SHAPES,
   COLOR_PROFILES,
   CUSTOM_THEME_COLOR_KEYS,
   CUSTOM_THEME_SLOT_KEYS,
@@ -18,6 +19,7 @@ import {
   LANGUAGES,
   TAG_COLORS,
   type Board,
+  type BlurShape,
   type BoardColumn,
   type BoardFolder,
   type ColorProfile,
@@ -1592,6 +1594,11 @@ export function createSettingsRepository(db: Database.Database): SettingsReposit
       fontFamily: (FONT_FAMILY_VALUES as readonly string[]).includes(map.get('fontFamily') ?? '')
         ? (map.get('fontFamily') as FontFamily)
         : DEFAULT_SETTINGS.fontFamily,
+      // v1.30.1: форма размытия фона; невалидное/отсутствующее значение
+      // (базы до v1.30.1) — дефолт 'compat' (прямоугольная DWM-политика)
+      blurShape: (BLUR_SHAPES as readonly string[]).includes(map.get('blurShape') ?? '')
+        ? (map.get('blurShape') as BlurShape)
+        : DEFAULT_SETTINGS.blurShape,
       notificationsEnabled: map.has('notificationsEnabled')
         ? map.get('notificationsEnabled') === 'true'
         : DEFAULT_SETTINGS.notificationsEnabled,
@@ -1632,6 +1639,12 @@ export function createSettingsRepository(db: Database.Database): SettingsReposit
         throw new Error('Некорректное семейство шрифта');
       }
       entries.push(['fontFamily', String(p.fontFamily)]);
+    }
+    if (p.blurShape !== undefined) {
+      if (!(BLUR_SHAPES as readonly string[]).includes(p.blurShape as string)) {
+        throw new Error('Некорректная форма размытия фона');
+      }
+      entries.push(['blurShape', String(p.blurShape)]);
     }
     if (p.notificationsEnabled !== undefined) {
       if (typeof p.notificationsEnabled !== 'boolean') {

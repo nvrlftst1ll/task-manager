@@ -18,7 +18,9 @@ import {
   FONT_FAMILIES,
   LANGUAGES,
   TAG_COLORS,
+  BLUR_SHAPES,
   type Board,
+  type BlurShape,
   type BoardColumn,
   type BoardFolder,
   type ColorProfile,
@@ -386,6 +388,14 @@ export class LocalStorageApi implements TaskApi {
       )
         ? (storedFont as FontFamily)
         : DEFAULT_SETTINGS.fontFamily;
+      // v1.30.1: форма размытия фона — санитизация зеркалит read()
+      // репозитория: невалидное сохранённое → дефолт 'compat'
+      const storedBlurShape = typeof parsed.blurShape === 'string' ? parsed.blurShape : '';
+      const blurShape: BlurShape = (BLUR_SHAPES as readonly string[]).includes(
+        storedBlurShape,
+      )
+        ? (storedBlurShape as BlurShape)
+        : DEFAULT_SETTINGS.blurShape;
       // Санитизация активной темы: только id существующей темы,
       // иначе null (зеркалит readActiveCustomThemeId репозитория)
       const storedCustomThemeId =
@@ -396,7 +406,7 @@ export class LocalStorageApi implements TaskApi {
         this.readCustomThemes().some((theme) => theme.id === storedCustomThemeId)
           ? storedCustomThemeId
           : null;
-      return { ...DEFAULT_SETTINGS, ...parsed, language, colorProfile, fontFamily, activeCustomThemeId };
+      return { ...DEFAULT_SETTINGS, ...parsed, language, colorProfile, fontFamily, blurShape, activeCustomThemeId };
     } catch (error) {
       console.error('[localStorage-api] не удалось прочитать настройки:', error);
       return { ...DEFAULT_SETTINGS };
@@ -1464,6 +1474,12 @@ export class LocalStorageApi implements TaskApi {
           !(FONT_FAMILY_VALUES as readonly string[]).includes(patch.fontFamily)
         ) {
           throw new Error('Некорректное семейство шрифта');
+        }
+        if (
+          patch.blurShape !== undefined &&
+          !(BLUR_SHAPES as readonly string[]).includes(patch.blurShape)
+        ) {
+          throw new Error('Некорректная форма размытия фона');
         }
         if (
           patch.deadlineThresholdHours !== undefined &&

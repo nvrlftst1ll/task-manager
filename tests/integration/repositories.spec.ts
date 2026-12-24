@@ -971,6 +971,7 @@ describe('SettingsRepository', () => {
       activeCustomThemeId: null, // свою тему не выбирали
       language: 'en',
       fontFamily: 'jetbrains',
+      blurShape: 'compat', // v1.30.1: не меняли — осталось дефолтным
       notificationsEnabled: true, // не меняли — осталось дефолтным
       deadlineThresholdHours: 6,
       onboarded: true,
@@ -984,10 +985,25 @@ describe('SettingsRepository', () => {
       activeCustomThemeId: null,
       language: 'ru',
       fontFamily: 'system',
+      blurShape: 'compat',
       notificationsEnabled: true,
       deadlineThresholdHours: 24,
       onboarded: false,
     });
+  });
+
+  it('форма размытия фона пишется и читается (в т.ч. старая база без ключа)', () => {
+    // старая БД до v1.30.1: ключа blurShape нет — дефолт 'compat'
+    expect(createSettingsRepository(db).read().blurShape).toBe('compat');
+
+    const settings = createSettingsRepository(db);
+    expect(settings.write({ blurShape: 'rounded' }).blurShape).toBe('rounded');
+    expect(settings.read().blurShape).toBe('rounded');
+    expect(settings.write({ blurShape: 'compat' }).blurShape).toBe('compat');
+
+    // невалидное значение отвергается записью с ошибкой
+    expect(() => settings.write({ blurShape: 'triangle' })).toThrow();
+    expect(settings.read().blurShape).toBe('compat');
   });
 
   it('шрифт интерфейса пишется и читается (в т.ч. старая база без ключа)', () => {

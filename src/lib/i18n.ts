@@ -303,6 +303,13 @@ const ru = {
   'settings.fontFamilyAria': 'Шрифт интерфейса',
   'settings.fontHint':
     'Шрифт применяется во всём приложении сразу. Roboto, Inter, JetBrains Mono, Monaspace Neon, OpenMono, Product Sans, IBM Plex Sans и YouTube Marquee встроены в приложение; Segoe UI и SF Pro берутся из системы.',
+  'settings.blurShapeSection': 'Размытие фона окна',
+  'settings.blurShape': 'Форма размытия',
+  'settings.blurShapeAria': 'Форма размытия фона окна',
+  'settings.blurShapeCompat': 'Совместимая',
+  'settings.blurShapeRounded': 'Скруглённая',
+  'settings.blurShapeHint':
+    'Способ отрисовки размытия фона темы (сила — слайдер «Размытие фона» в редакторе тем). «Совместимая» — надёжная прямоугольная заливка DWM: размытие работает всегда, при включённом размытии окно становится с прямыми углами (форма окна совпадает с формой заливки — без клиньев в углах). «Скруглённая» повторяет дугу окна; если на вашей сборке Windows размытие при ней пропадает — вернитесь к совместимой. События пишутся в журнал bg-blur.log рядом с базой приложения.',
   'settings.fontSystem': 'Системный',
   'settings.fontSegoe': 'Segoe UI',
   'settings.fontRoboto': 'Roboto',
@@ -896,6 +903,13 @@ const en: Record<TranslationKey, string> = {
   'settings.fontFamilyAria': 'Interface font',
   'settings.fontHint':
     'The font applies to the whole app immediately. Roboto, Inter, JetBrains Mono, Monaspace Neon, OpenMono, Product Sans, IBM Plex Sans and YouTube Marquee are bundled with the app; Segoe UI and SF Pro come from the system.',
+  'settings.blurShapeSection': 'Window background blur',
+  'settings.blurShape': 'Blur shape',
+  'settings.blurShapeAria': 'Window background blur shape',
+  'settings.blurShapeCompat': 'Compatible',
+  'settings.blurShapeRounded': 'Rounded',
+  'settings.blurShapeHint':
+    'How the theme background blur is drawn (strength — the “Background blur” slider in the theme editor). Compatible — the reliable rectangular DWM fill: blur always works, and with blur enabled the window becomes square-cornered (the window shape matches the fill — no corner wedges). Rounded follows the window arc; if blur disappears on your Windows build, switch back to compatible. Events are logged to bg-blur.log next to the app database.',
   'settings.fontSystem': 'System',
   'settings.fontSegoe': 'Segoe UI',
   'settings.fontRoboto': 'Roboto',

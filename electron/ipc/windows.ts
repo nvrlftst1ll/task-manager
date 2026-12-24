@@ -8,11 +8,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { getDb } from './database';
 import { createAppBgEffectsReader, createThemePaletteReader } from './themePalette';
+import { createSettingsReader } from './settings';
 import {
   applyNativeBackgroundBlur,
+  backgroundBlurRendersRect,
   normalizeBackgroundBlur,
   reapplyNativeBackgroundBlur,
+  setBackgroundBlurShape,
 } from './windowBlur';
+import type { BlurShape } from '../../src/types';
 import { DEFAULT_APP_PALETTE, type AppPalette } from '../../src/lib/appPalette';
 
 let mainWindow: BrowserWindow | null = null;
@@ -84,6 +88,13 @@ const readThemePalette = createThemePaletteReader(getDb);
  * стола (до первого пейнта renderer'а). Не бросает исключений.
  */
 const readAppBgEffects = createAppBgEffectsReader(getDb);
+
+/**
+ * Читатель настроек для формы размытия фона (v1.30.1): blurShape
+ * живёт в таблице настроек; читается один раз при создании окна,
+ * дальше значение прилетает IPC 'window:set-blur-shape'.
+ */
+const readSettingsForBlur = createSettingsReader(getDb);
 
 /**
  * Палитра текущего оформления (v1.25.0): фон окна до первого
@@ -402,16 +413,28 @@ export function createMainWindow(options: { waitForSplash?: boolean } = {}): Bro
     },
   });
 
-  // v1.29.0/v1.30.0: гауссово размытие за окном активной темы (репорт
-  // «не работает размытие прозрачного фона»): CSS backdrop-filter на
-  // .app-shell размывает только пиксели самого окна — за полупрозрачным
-  // фоном нужно размытие РАБОЧЕГО СТОЛА, его рисует ОС. v1.30.0 —
-  // Composition-клипом скруглённого прямоугольника (haze, радиус окна
-  // 20px), до него — прямоугольная DWM-политика (фолбэк). При
-  // создании окна применяем эффекты активной темы сразу (до первого
-  // пейнта), дальше значением управляет IPC 'window:set-bg-blur' из
-  // useTheme (живой предпросмотр редактора, смена/снятие темы)
+  // v1.29.0/v1.30.0/v1.30.1: гауссово размытие за окном активной
+  // темы (репорт «не работает размытие прозрачного фона»): CSS
+  // backdrop-filter на .app-shell размывает только пиксели самого
+  // окна — за полупрозрачным фоном нужно размытие РАБОЧЕГО СТОЛА,
+  // его рисует ОС. v1.30.1 (ERR-030, «блюр снова слетел»): форма
+  // размытия — настройка blurShape: 'compat' (дефолт) — прямо-
+  // угольная DWM-политика v1.29.1, подтверждённо работающая на
+  // Windows 10 (окно при включённом размытии — прямые углы, без
+  // клиньев по построению); 'rounded' — Composition-клип дуги
+  // (haze, v1.30.0) с фолбэком на тот же прямоугольник. При
+  // создании окна применяем форму и эффекты активной темы сразу
+  // (до первого пейнта), дальше значением управляет IPC
+  // 'window:set-bg-blur' из useTheme (живой предпросмотр
+  // редактора, смена/снятие темы)
   if (WINDOW_CSS_ROUNDED) {
+    let blurShape: BlurShape = 'compat';
+    try {
+      blurShape = readSettingsForBlur().blurShape;
+    } catch {
+      // БД ещё не готова/повреждена — форма остаётся дефолтной
+    }
+    setBackgroundBlurShape(mainWindow, blurShape);
     const bgEffects = readAppBgEffects();
     if (bgEffects !== null && bgEffects.blur > 0) {
       applyNativeBackgroundBlur(mainWindow, bgEffects.blur);
@@ -468,18 +491,16 @@ export function createMainWindow(options: { waitForSplash?: boolean } = {}): Bro
   // Рассылаем состояние окна для иконки «развернуть/восстановить»,
   // скрытия шапки в полноэкранном режиме (F11) и скруглённых углов
   // (v1.23.0: rounded сообщает renderer, что окно прозрачное и
-  // нужен класс window-rounded; в maximized/fullscreen он снимается).
+  // нужен класс window-rounded; в maximized/fullscreen он снимается;
+  // v1.30.1: rounded ДИНАМИЧЕСКИЙ — снимается и при прямоугольной
+  // DWM-заливке размытия, см. windowRoundedNow).
   // v1.29.1/v1.30.0: размытие переживает не все смены состояния окна —
   // после разворачивания/полного экрана/восстановления заказываем
   // его заново (reapply идемпотентен и молчит без blur); v1.30.0:
   // reapply же точечно обновляет радиус haze — развёрнутое/полно-
   // экранное окно квадратное (класс window-rounded снят), радиус 0
   const sendState = () => {
-    mainWindow?.webContents.send('window:state', {
-      maximized: mainWindow?.isMaximized() ?? false,
-      fullscreen: mainWindow?.isFullScreen() ?? false,
-      rounded: WINDOW_CSS_ROUNDED,
-    });
+    broadcastWindowState();
     reapplyNativeBackgroundBlur(mainWindow);
   };
   mainWindow.on('maximize', sendState);
@@ -628,6 +649,44 @@ function closeSplashWindow(): void {
 // [END: Окно заставки + reveal главного окна]
 // ==========================================
 
+/**
+ * Динамический флаг rounded для window:state (v1.30.1): углы
+ * скругляются CSS-ом, только когда платформа это умеет (Win10) И
+ * за окном НЕ красит прямоугольная DWM-заливка размытия —
+ * (compat-режим либо haze-фолбэк с включённым размытием): в этих
+ * случаях заливка прямоугольная и окно переводится в прямые
+ * углы, чтобы форма окна совпадала с формой размытия (клинья в
+ * угловых вырезах невозможны по построению). Развёрнутое/полно-
+ * экранное окно квадратное всегда.
+ */
+function windowRoundedNow(win: BrowserWindow | null): boolean {
+  if (win === null || win.isDestroyed()) return false;
+  return (
+    WINDOW_CSS_ROUNDED &&
+    !backgroundBlurRendersRect() &&
+    !win.isMaximized() &&
+    !win.isFullScreen()
+  );
+}
+
+/**
+ * Рассылает текущее состояние окна в renderer (window:state):
+ * иконка «развернуть/восстановить», скрытие шапки в полном экране
+ * и класс скругления углов (динамический rounded, v1.30.1).
+ * Вызывается и из слушателей состояний окна, и после смен формы/
+ * включения-выключения размытия — renderer перестраивает класс
+ * window-rounded без перезапуска.
+ */
+function broadcastWindowState(): void {
+  const win = getMainWindow();
+  if (win === null || win.isDestroyed()) return;
+  win.webContents.send('window:state', {
+    maximized: win.isMaximized(),
+    fullscreen: win.isFullScreen(),
+    rounded: windowRoundedNow(win),
+  });
+}
+
 /** Регистрирует IPC-каналы кнопок кастомного title bar. */
 export function registerWindowIpc(): void {
   // Начальное состояние окна (v1.23.0): useWindowShape запрашивает
@@ -638,7 +697,9 @@ export function registerWindowIpc(): void {
     return {
       maximized: win?.isMaximized() ?? false,
       fullscreen: win?.isFullScreen() ?? false,
-      rounded: WINDOW_CSS_ROUNDED,
+      // v1.30.1: динамический флаг (прямоугольная заливка размытия
+      // снимает скругление) — useWindowShape строит класс по нему
+      rounded: windowRoundedNow(win ?? null),
     };
   });
 
@@ -680,6 +741,23 @@ export function registerWindowIpc(): void {
   ipcMain.on('window:set-bg-blur', (_event, blurPx: unknown) => {
     if (!WINDOW_CSS_ROUNDED) return;
     applyNativeBackgroundBlur(mainWindow, normalizeBackgroundBlur(blurPx));
+    // v1.30.1: включение/выключение меняет форму заливки —
+    // rounded-флаг пересчитывается, renderer перестраивает класс
+    broadcastWindowState();
+  });
+
+  // v1.30.1: форма размытия фона окна (ERR-030) — настройка
+  // blurShape из настроек приложения: 'compat' (дефолт) —
+  // прямоугольная DWM-политика v1.29.1, окно при включённом
+  // размытии с прямыми углами; 'rounded' — Composition-размытие
+  // формы окна (haze v1.30.0). Настройки шлют значение при
+  // смене; стартовое значение читается при создании окна выше.
+  // На непрозрачном окне (Win11/macOS/Linux) канал молча
+  // игнорируется, как и set-bg-blur
+  ipcMain.on('window:set-blur-shape', (_event, shape: unknown) => {
+    if (!WINDOW_CSS_ROUNDED) return;
+    setBackgroundBlurShape(mainWindow, shape);
+    broadcastWindowState();
   });
 }
 // ============================================================

@@ -18,6 +18,9 @@
 // v1.30.0: размытие на Windows рисует Composition-клипом скруглён-
 // ного прямоугольника (haze, радиус окна; сила — слайдеру) — углы
 // окна за дугой не заливаются; на Linux путь по-прежнему неактивен.
+// v1.30.1: форма размытия — настройка blurShape ('compat' дефолт /
+// 'rounded', ERR-030): проверяется проводка настройки через IPC+
+// SQLite и тихое игнорирование window:set-blur-shape на не-Win10.
 // Запуск: DISPLAY=:99 CI=true node tests/e2e/verify-bg-effects.mjs
 // ============================================================
 import { _electron as electron } from 'playwright';
@@ -194,6 +197,29 @@ try {
   );
   const gradOn = await editEditor.locator('.ct-gradient__head input[type="checkbox"]').isChecked();
   report('редактирование: градиент фона включён', gradOn);
+
+  // 5. v1.30.1: форма размытия фона (blurShape) — настройка
+  // переживает IPC+SQLite; на Linux селектор в UI скрыт (win32),
+  // IPC window:set-blur-shape тихо игнорируется без ошибок
+  const shapeApi = await page.evaluate(async () => {
+    const api = window.taskApi;
+    if (!api) throw new Error('taskApi недоступен');
+    const initial = await api.settings.getAll();
+    if (initial.blurShape !== 'compat') throw new Error(`дефолт не compat: ${String(initial.blurShape)}`);
+    await api.settings.set({ blurShape: 'rounded' });
+    api.window?.setBackgroundBlurShape?.('rounded'); // не-Win10: тихо игнорируется
+    const after = await api.settings.getAll();
+    await api.settings.set({ blurShape: 'compat' });
+    api.window?.setBackgroundBlurShape?.('compat');
+    const restored = await api.settings.getAll();
+    return { after: after.blurShape, restored: restored.blurShape };
+  });
+  report('blurShape: дефолт compat, запись rounded → compat', shapeApi.after === 'rounded' && shapeApi.restored === 'compat', JSON.stringify(shapeApi));
+  const shapeSectionVisible = await page
+    .getByRole('heading', { name: 'Размытие фона окна' })
+    .isVisible({ timeout: 1000 })
+    .catch(() => false);
+  report('селектор формы размытия скрыт на не-Windows', !shapeSectionVisible);
 
   console.log(`\nИтог: ${results.filter((r) => r.ok).length}/${results.length} проверок пройдено`);
   if (results.some((r) => !r.ok)) process.exitCode = 1;

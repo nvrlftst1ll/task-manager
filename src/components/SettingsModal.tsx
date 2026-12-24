@@ -23,11 +23,13 @@
 // ============================================================
 import { useMemo, useState } from 'react';
 import {
+  BLUR_SHAPES,
   COLOR_PROFILES,
   DEADLINE_THRESHOLDS,
   FONT_FAMILIES,
   FONT_STACKS,
   LANGUAGES,
+  type BlurShape,
   type ColumnBackgroundEffects,
   type ColorProfile,
   type CustomTheme,
@@ -39,6 +41,7 @@ import {
   type ThemeMode,
 } from '../types';
 import { APP_AUTHOR, APP_LICENSE, APP_VERSION, diagnosticsReport } from '../lib/appInfo';
+import { getTaskApi } from '../lib/api';
 import {
   PROFILE_SWATCHES,
   clonePaletteFor,
@@ -483,6 +486,21 @@ export function SettingsModal() {
   const settings = useSettingsStore((s) => s.settings);
   const update = useSettingsStore((s) => s.update);
   const resetSettings = useSettingsStore((s) => s.resetSettings);
+  /**
+   * Секция «Размытие фона окна» (v1.30.1) — только на Windows:
+   * эффекты фона включаются на прозрачном окне Windows 10.
+   */
+  const isWindows = getTaskApi().platform === 'win32';
+  /**
+   * Смена формы размытия: настройка сохраняется оптимистично,
+   * main-процессу отправляется IPC — окно переключает отрисовку
+   * без перезапуска (на не-Win10 вызов тихо игнорируется).
+   */
+  const changeBlurShape = (shape: BlurShape) => {
+    if (shape === settings.blurShape) return;
+    void update({ blurShape: shape });
+    getTaskApi().window?.setBackgroundBlurShape?.(shape);
+  };
   const { t } = useTranslation();
   const profile = useSessionStore((s) => s.profile);
   const tasks = useTasksStore((s) => s.tasks);
@@ -1030,6 +1048,42 @@ export function SettingsModal() {
                     <p className="settings__hint">{t('settings.customThemesHint')}</p>
                   </div>
                 </section>
+
+                {/* Размытие фона окна (v1.30.1): форма заливки —
+                    совместимая (DWM-прямоугольник, надёжно на Win10)
+                    или скруглённая (Composition). Только Windows. */}
+                {isWindows && (
+                  <section className="settings__section">
+                    <h3 className="settings__section-title">
+                      <IconMonitor size={15} />
+                      {t('settings.blurShapeSection')}
+                    </h3>
+                    <div className="field">
+                      <span className="field__label">{t('settings.blurShape')}</span>
+                      <div
+                        className="segmented"
+                        role="radiogroup"
+                        aria-label={t('settings.blurShapeAria')}
+                      >
+                        {BLUR_SHAPES.map((shape) => (
+                          <button
+                            key={shape}
+                            type="button"
+                            role="radio"
+                            aria-checked={settings.blurShape === shape}
+                            className={`segmented__btn${
+                              settings.blurShape === shape ? ' segmented__btn--active' : ''
+                            }`}
+                            onClick={() => changeBlurShape(shape)}
+                          >
+                            {t(shape === 'compat' ? 'settings.blurShapeCompat' : 'settings.blurShapeRounded')}
+                          </button>
+                        ))}
+                      </div>
+                      <p className="settings__hint">{t('settings.blurShapeHint')}</p>
+                    </div>
+                  </section>
+                )}
 
                 {/* Язык и шрифт — рядом, на широкую панель */}
                 <section className="settings__section">
