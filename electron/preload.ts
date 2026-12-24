@@ -204,6 +204,10 @@ const api = {
     // выход из полноэкранного режима (кнопка .fullscreen-exit)
     toggleFullscreen: () => ipcRenderer.send('window:toggle-fullscreen'),
     close: () => ipcRenderer.send('window:close'),
+    // v1.29.0: гауссово DWM-размытие рабочего стола за полупрозрачным
+    // фоном темы — useTheme присылает blur при каждом применении темы
+    // (активная/предпросмотр); 0 — выключить
+    setBackgroundBlur: (blurPx: number) => ipcRenderer.send('window:set-bg-blur', blurPx),
     onStateChange: (cb: (state: WindowState) => void) => subscribe('window:state', cb),
   },
 

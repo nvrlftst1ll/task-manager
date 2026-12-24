@@ -7,7 +7,8 @@ import { app, BrowserWindow, ipcMain, screen, shell, type WebContents } from 'el
 import os from 'node:os';
 import path from 'node:path';
 import { getDb } from './database';
-import { createThemePaletteReader } from './themePalette';
+import { createAppBgEffectsReader, createThemePaletteReader } from './themePalette';
+import { applyNativeBackgroundBlur, normalizeBackgroundBlur } from './windowBlur';
 import { DEFAULT_APP_PALETTE, type AppPalette } from '../../src/lib/appPalette';
 
 let mainWindow: BrowserWindow | null = null;
@@ -72,6 +73,13 @@ const SPLASH_CLOSE_DELAY_MS = 120;
  * в bootstrap, циклического импорта с database.ts нет).
  */
 const readThemePalette = createThemePaletteReader(getDb);
+
+/**
+ * Читатель эффектов фона активной темы (v1.29.0): blur > 0 — окно
+ * создаётся с уже включённым гауссовым DWM-размытием рабочего
+ * стола (до первого пейнта renderer'а). Не бросает исключений.
+ */
+const readAppBgEffects = createAppBgEffectsReader(getDb);
 
 /**
  * Палитра текущего оформления (v1.25.0): фон окна до первого
@@ -390,6 +398,20 @@ export function createMainWindow(options: { waitForSplash?: boolean } = {}): Bro
     },
   });
 
+  // v1.29.0: гауссово DWM-размытие за окном активной темы (репорт
+  // «не работает размытие прозрачного фона»): CSS backdrop-filter на
+  // .app-shell размывает только пиксели самого окна — за полупрозрачным
+  // фоном нужно размытие РАБОЧЕГО СТОЛА, его заказывает ОС. При
+  // создании окна применяем эффекты активной темы сразу (до первого
+  // пейнта), дальше значением управляет IPC 'window:set-bg-blur' из
+  // useTheme (живой предпросмотр редактора, смена/снятие темы)
+  if (WINDOW_CSS_ROUNDED) {
+    const bgEffects = readAppBgEffects();
+    if (bgEffects !== null && bgEffects.blur > 0) {
+      applyNativeBackgroundBlur(mainWindow, bgEffects.blur);
+    }
+  }
+
   // Показываем окно, когда оно готово, — без «серого» мигания.
   // Пока активна заставка, показ отложен: окно раскрывает
   // revealMainWindow() по 'app-ready' (секция «Окно заставки»).
@@ -633,6 +655,17 @@ export function registerWindowIpc(): void {
     mainWindow.setFullScreen(!mainWindow.isFullScreen());
   });
   ipcMain.on('window:close', () => mainWindow?.close());
+
+  // v1.29.0: гауссово размытие рабочего стола за полупрозрачным фоном
+  // (DWM ACCENT_ENABLE_BLURBEHIND, Windows 10 — прозрачное окно):
+  // useTheme присылает blur активной темы/живого предпросмотра при
+  // каждом применении темы. На непрозрачном окне (Win11/macOS/Linux)
+  // канал молча игнорируется — под непрозрачными пикселями окна
+  // размытию нечего показывать
+  ipcMain.on('window:set-bg-blur', (_event, blurPx: unknown) => {
+    if (!WINDOW_CSS_ROUNDED) return;
+    applyNativeBackgroundBlur(mainWindow, normalizeBackgroundBlur(blurPx));
+  });
 }
 // ============================================================
 // [END: Главное окно + кастомный title bar]

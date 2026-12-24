@@ -16,7 +16,7 @@
 | `.github/workflows/build.yml` | CI: 6 джоб (quality → integration → build → e2e → package → release); порядок шагов — install → lint → audit → test → fuzz-ci → build; триггеры: push/PR в main, теги `v*.*.*`, ручной запуск с чекбоксом «Собрать установщики» | 3 |
 | `.github/workflows/fuzz-nightly.yml` | Ночной глубокий фаззинг: 1000 итераций/свойство, cron 03:20 UTC + `workflow_dispatch` — **создан ✓** (условная строка v1.1.4) | 3, 6 |
 | `.nvmrc` | Версия рантайма: Node 20 (engines: >= 20.19) | 1 |
-| `package.json` | Манифест зависимостей и npm-скриптов (дубликат Makefile-команд для Windows); конфиг electron-builder | 1 |
+| `package.json` | Манифест зависимостей и npm-скриптов (дубликат Makefile-команд для Windows); конфиг electron-builder; зависимости + koffi (FFI для DWM-размытия v1.29.0 — бинарные пакеты @koromix/koffi-*, без node-gyp; asarUnpack) | 1 |
 | `package-lock.json` | Lock-файл: точные версии, кэш и аудит в CI | 1 |
 | `Makefile` | Единая точка входа: CI-таргеты `install / lint / audit / test / fuzz-ci / build`, локальные `dev / fuzz / clean`, дополнительные `typecheck / test-integration / test-e2e / test-coverage / dist / format` | 1 |
 | `.env.example` | Переменные окружения (единственная — `VITE_DEV_SERVER_URL`, опциональна) | 1 |
@@ -33,12 +33,12 @@
 | `vitest.fuzz.config.ts` | Фаззинг-прогоны (fast-check; 100/1000 итераций, seed 42/1337) | 6 |
 | `playwright.config.ts` | E2E-конфиг Playwright (Electron) | 5 |
 | `tsconfig.json`, `tsconfig.electron.json` | TypeScript: renderer и electron-код | 1 |
-| `electron/` | Main-процесс: `main.ts`, `preload.ts` (contextBridge, sandbox), `ipc/` (database, settings, repositories, notifications, menu, windows) | 1–5 |
+| `electron/` | Main-процесс: `main.ts`, `preload.ts` (contextBridge, sandbox), `ipc/` (database, settings, repositories, notifications, menu, windows, windowBlur — гауссово DWM-размытие за окном v1.29.0) | 1–5 |
 | `src/` | Renderer (React 18): `components/` (включая AppSidebar — v1.22.0), `store/` (Zustand), `lib/` (чистая логика), `pages/`, `hooks/` (useHotkeys, usePopoverFlip, useTheme, useClosing — v1.21.0, useDeadlineToast — v1.22.0, useWindowShape — v1.23.0), `styles/global.css`, `types/`, `assets/fonts/` (43 woff2: Roboto/Inter/JetBrains Mono/Monaspace Neon v1.21.0 + OpenMono/Product Sans/IBM Plex Sans Variable/YouTube Marquee v1.27.0), `App.tsx`, `main.tsx` | 1–5 |
 | `index.html` | Точка входа renderer для Vite | 1 |
 | `tests/unit/` | Unit-тесты: 14 файлов (последний прогон v1.23.1: unit+регрессия 438/438) | 5 |
 | `tests/integration/` | Integration-тесты SQLite-репозиториев: 111 тестов (in-memory, ABI Node) | 5 |
-| `tests/e2e/` | E2E-сценарии Playwright: 18 тестов (Xvfb + CI=true) + `verify-*.mjs` живые проверки (sidebar-theme, startup, animations, closing-race, fonts — v1.27.0) | 5 |
+| `tests/e2e/` | E2E-сценарии Playwright: 18 тестов (Xvfb + CI=true) + `verify-*.mjs` живые проверки (sidebar-theme, startup, animations, closing-race, fonts — v1.27.0, bg-effects — v1.28.0) | 5 |
 | `tests/fuzz/` | Property-тесты fast-check: 37 свойств (format, color, validation, markdown, columns, tags, boardScroll) + `fuzz.setup.ts` | 6 |
 | `tests/regression/` | Контрпримеры фаззинга: `tags-prototype-key.spec.ts` (3 теста, ERR-017) | 6 |
 | `fixtures/` | Тестовые данные и seed (`.gitkeep`; наполняется по мере необходимости) | 1–6 |

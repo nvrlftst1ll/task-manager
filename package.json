@@ -1,7 +1,7 @@
 {
   "name": "task-manager",
   "productName": "Task Manager",
-  "version": "1.28.0",
+  "version": "1.29.0",
   "description": "Кроссплатформенный менеджер задач: Electron + React 18 + TypeScript + Zustand + better-sqlite3 (IPC)",
   "private": true,
   "main": "dist-electron/main.js",
@@ -13,9 +13,9 @@
   "scripts": {
     "dev": "concurrently -k -n RENDERER,MAIN,ELECTRON -c cyan,magenta,green \"npm:dev:renderer\" \"npm:dev:main\" \"npm:dev:electron\"",
     "dev:renderer": "vite",
-    "dev:main": "esbuild electron/main.ts electron/preload.ts --bundle --platform=node --format=cjs --external:electron --external:better-sqlite3 --outdir=dist-electron --watch",
+    "dev:main": "esbuild electron/main.ts electron/preload.ts --bundle --platform=node --format=cjs --external:electron --external:better-sqlite3 --external:koffi --outdir=dist-electron --watch",
     "dev:electron": "wait-on tcp:5173 && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .",
-    "compile:electron": "esbuild electron/main.ts electron/preload.ts --bundle --platform=node --format=cjs --external:electron --external:better-sqlite3 --outdir=dist-electron",
+    "compile:electron": "esbuild electron/main.ts electron/preload.ts --bundle --platform=node --format=cjs --external:electron --external:better-sqlite3 --external:koffi --outdir=dist-electron",
     "build": "npm run compile:electron && vite build",
     "start": "npm run build && electron .",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.electron.json",
@@ -36,6 +36,7 @@
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "better-sqlite3": "^11.10.0",
+    "koffi": "^3.5.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-markdown": "^10.1.0",
@@ -78,7 +79,9 @@
       "package.json"
     ],
     "asarUnpack": [
-      "user-flow.html"
+      "user-flow.html",
+      "**/node_modules/koffi/**",
+      "**/node_modules/@koromix/koffi-*/**"
     ],
     "directories": {
       "buildResources": "build",

@@ -811,6 +811,15 @@ export interface TaskApi {
     /** Переключает полноэкранный режим окна (F11, кнопка .fullscreen-exit). */
     toggleFullscreen(): void;
     close(): void;
+    /**
+     * Гауссово размытие рабочего стола за полупрозрачным фоном
+     * (v1.29.0, Windows 10): значение blur активной темы/живого
+     * предпросмотра пересылается main-процессу при каждом применении
+     * темы — DWM рисует размытие за окном (CSS backdrop-filter этого
+     * не может: за .app-shell нет пикселей окна). Реализуется только
+     * preload'ом Electron; браузерный фолбэк метода не имеет.
+     */
+    setBackgroundBlur?(blurPx: number): void;
     onStateChange(cb: (state: WindowState) => void): () => void;
   };
   menu?: {

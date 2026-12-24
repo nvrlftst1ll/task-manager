@@ -406,7 +406,7 @@ const ru = {
   'themeEditor.bgOpacity': 'Прозрачность фона',
   'themeEditor.bgBlur': 'Размытие фона',
   'themeEditor.bgEffectsHint':
-    'Полупрозрачный фон раскрывает окно — на Windows 10 сквозь него виден рабочий стол; размытие смягчает то, что просвечивает за фоном.',
+    'Полупрозрачный фон раскрывает окно — на Windows 10 сквозь него виден рабочий стол. Размытие — по Гауссу: сквозь фон просвечивает размытый рабочий стол (радиус подбирает система); любое значение больше нуля включает размытие, 0 — выключает.',
   'themeEditor.gradientBg': 'Градиент фона',
   'themeEditor.gradientColumns': 'Градиент столбцов',
   'themeEditor.gradientTo': 'Второй цвет',
@@ -1000,7 +1000,7 @@ const en: Record<TranslationKey, string> = {
   'themeEditor.bgOpacity': 'Background opacity',
   'themeEditor.bgBlur': 'Background blur',
   'themeEditor.bgEffectsHint':
-    'A semi-transparent background reveals the window — on Windows 10 the desktop shows through; blur softens whatever peeks through behind the background.',
+    'A semi-transparent background reveals the window — on Windows 10 the desktop shows through. The blur is Gaussian: a blurred desktop glows through the background (the radius is picked by the system); any value above zero turns the blur on, 0 turns it off.',
   'themeEditor.gradientBg': 'Background gradient',
   'themeEditor.gradientColumns': 'Column gradient',
   'themeEditor.gradientTo': 'Second color',

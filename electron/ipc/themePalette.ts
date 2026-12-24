@@ -10,8 +10,14 @@
 // ============================================================
 import type Database from 'better-sqlite3';
 import { nativeTheme } from 'electron';
-import { CUSTOM_THEME_COLOR_KEYS, type CustomTheme, type CustomThemeColors } from '../../src/types';
+import {
+  CUSTOM_THEME_COLOR_KEYS,
+  type CustomTheme,
+  type CustomThemeColors,
+  type SurfaceEffects,
+} from '../../src/types';
 import { normalizeHexColor } from '../../src/lib/color';
+import { normalizeSurfaceEffects } from '../../src/lib/validation';
 import { DEFAULT_APP_PALETTE, resolveAppPalette, type AppPalette } from '../../src/lib/appPalette';
 import { createSettingsRepository } from './repositories';
 
@@ -28,7 +34,9 @@ interface CustomThemeRow {
  * Валидация минимальна (зеркалит rowToCustomTheme): шесть базовых
  * цветов обязаны быть нормализуемым hex, иначе тема считается
  * повреждённой и тихо игнорируется (null) — оформление откатывается
- * к цветовому профилю. Опциональные слоты/эффекты заставке не нужны.
+ * к цветовому профилю. Эффекты фона приложения (v1.29.0) нужны
+ * главному окну для DWM-размытия — нормализуются мягко, как в
+ * rowToCustomTheme; для палитры заставки они безразличны.
  * @param getDb поставщик соединения с БД
  * @param id настройки activeCustomThemeId (null — тема не выбрана)
  * @returns тема либо null
@@ -52,7 +60,13 @@ function readActiveCustomTheme(
       if (hex === null) return null;
       colors[key] = hex;
     }
-    return { id: row.id, name: row.name, colors, createdAt: row.created_at };
+    const theme: CustomTheme = { id: row.id, name: row.name, colors, createdAt: row.created_at };
+    // v1.29.0: размытие фона активной темы (гауссово DWM-размытие за
+    // окном) — мягкая нормализация: темы до v1.28.0 и повреждённые
+    // записи читаются без эффектов (null → blur не включается)
+    const appBgEffects = normalizeSurfaceEffects(source.appBgEffects);
+    if (appBgEffects !== null) theme.appBgEffects = appBgEffects;
+    return theme;
   } catch {
     // Повреждённая запись не должна ронять старт приложения
     return null;
@@ -80,6 +94,29 @@ export function createThemePaletteReader(getDb: () => Database.Database): () => 
     } catch {
       // Ошибка чтения настроек/темы — дефолтная тёмная палитра
       return DEFAULT_APP_PALETTE;
+    }
+  };
+}
+/**
+ * Создаёт читатель эффектов фона приложения активной темы (v1.29.0):
+ * blur > 0 у активной пользовательской темы — главное окно создаётся
+ * с уже включённым гауссовым DWM-размытием (до первого пейнта
+ * renderer'а); сам IPC 'window:set-bg-blur' из useTheme доедет
+ * следом и повторно подтвердит то же состояние. Никогда не бросает
+ * исключений: нет темы/БД не готова/ошибка чтения → null.
+ * @param getDb поставщик соединения с БД
+ * @returns функция () => SurfaceEffects | null
+ */
+export function createAppBgEffectsReader(
+  getDb: () => Database.Database,
+): () => SurfaceEffects | null {
+  return () => {
+    try {
+      const settings = createSettingsRepository(getDb()).read();
+      const theme = readActiveCustomTheme(getDb, settings.activeCustomThemeId);
+      return theme?.appBgEffects ?? null;
+    } catch {
+      return null;
     }
   };
 }
