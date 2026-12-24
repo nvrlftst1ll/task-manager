@@ -8,7 +8,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { getDb } from './database';
 import { createAppBgEffectsReader, createThemePaletteReader } from './themePalette';
-import { applyNativeBackgroundBlur, normalizeBackgroundBlur } from './windowBlur';
+import {
+  applyNativeBackgroundBlur,
+  normalizeBackgroundBlur,
+  reapplyNativeBackgroundBlur,
+} from './windowBlur';
 import { DEFAULT_APP_PALETTE, type AppPalette } from '../../src/lib/appPalette';
 
 let mainWindow: BrowserWindow | null = null;
@@ -462,16 +466,21 @@ export function createMainWindow(options: { waitForSplash?: boolean } = {}): Bro
   // Рассылаем состояние окна для иконки «развернуть/восстановить»,
   // скрытия шапки в полноэкранном режиме (F11) и скруглённых углов
   // (v1.23.0: rounded сообщает renderer, что окно прозрачное и
-  // нужен класс window-rounded; в maximized/fullscreen он снимается)
+  // нужен класс window-rounded; в maximized/fullscreen он снимается).
+  // v1.29.1: DWM-политика размытия переживает не все смены состояния
+  // окна — после разворачивания/полного экрана/восстановления
+  // заказываем размытие заново (reapply идемпотентен и молчит без blur)
   const sendState = () => {
     mainWindow?.webContents.send('window:state', {
       maximized: mainWindow?.isMaximized() ?? false,
       fullscreen: mainWindow?.isFullScreen() ?? false,
       rounded: WINDOW_CSS_ROUNDED,
     });
+    reapplyNativeBackgroundBlur(mainWindow);
   };
   mainWindow.on('maximize', sendState);
   mainWindow.on('unmaximize', sendState);
+  mainWindow.on('restore', sendState);
   // F11: окно входит в полноэкранный режим и выходит из него —
   // renderer прячет шапку и показывает кнопку выхода
   mainWindow.on('enter-full-screen', sendState);
