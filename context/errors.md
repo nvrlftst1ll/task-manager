@@ -10,6 +10,7 @@ Self-Review / Env — фиксированный регистр для grep по
 (1.0.0–1.2.1) восстановлены ретроспективно из testlog.md и devlog.md,
 записи 1.3.0 — из отчётов субагентов фича-пака.
 
+
 ## ERR-001 — 2026-11-22 — версия 1.0.0
 
 **Источник:** Unit
@@ -1114,3 +1115,74 @@ v1.29.1 (`electron/ipc/windowBlur.ts`, `electron/ipc/windows.ts`):
   консервативный код (try/catch, тихая деградация), подтверждение
   у пользователя на его машине.
 - **Статус**: исправлено (v1.29.1).
+
+## ERR-029 — 2026-12-25 — версия 1.29.1 (размытие фона красило углы окна: клинья за дугой CSS-радиуса)
+
+**Источник:** пользователь
+**Где возникла:** Windows 10, живое приложение — скриншоты к репорту
+«поправь скругление углов при включённом размытии»: за дугой радиуса
+окна (20px, v1.23.x) в углах видны тёмные клинья — материал с
+размытием там, где должен быть чистый прозрачный вырез к рабочему
+столу.
+
+### Ошибка
+
+Включённое размытие фона (слайдер > 0) ломило скруглённые углы:
+углы окна, вырезанные CSS-радиусом, показывали размытый рабочий
+стол (тёмные клинья), на развёрнутом окне и в предпросмотре
+редактора тем — одинаково.
+
+### Причина
+
+`SetWindowCompositionAttribute` (DWM-политика ACCENT_*, v1.29.x)
+красит размытие ПРЯМОУГОЛЬНИКОМ на весь HWND — ни региона, ни
+клипа вызов не принимает; окон-регионы (`SetWindowRgn`) DWM-
+акцент не клипают (подтверждение мейнтейнеров window-vibrancy,
+issue #43/#142: «the blur can't be clipped to rounded corners on
+Win10»; their fix — тот же Composition-путь, что взят здесь).
+Окно на Win10 прозрачно (`transparent: true`), форму ему задаёт
+CSS (`window-rounded`, 20px) — системное размытие не знает про эту
+форму и заливает углы за дугой.
+
+### Решение
+
+v1.30.0 (`electron/ipc/windowBlur.ts`, vendored `electron/native/
+haze-blur/` — npm-пакет haze-blur 0.4.0 + haze.dll):
+
+1. Размытие рисует Windows.UI.Composition (vendored haze, FFI
+   через koffi): HostBackdropBrush в спрайт-визуале
+   DesktopWindowTarget ПОД контентом окна, разрезанный
+   CompositionGeometricClip скруглённого прямоугольника — форма
+   размытия = форме окна.
+2. Радиус клипа — 20px, литерал синхронизирован с global.css
+   (пара html.window-rounded + .app-shell); maximized/fullscreen —
+   радиус 0 (класс window-rounded снимается, окно квадратное),
+   обновляется из reapplyNativeBackgroundBlur по слушателям
+   состояния окна.
+3. Сила размытия — слайдеру (0–30px, значение реально управляет
+   силой); тинт 0 — цвет подмешивает полупрозрачный фон темы.
+4. SWCA-политика остаётся фолбэком: `haze_supported() == 0`
+   (Windows 10 < 1809) или DLL не загрузился — прежнее
+   прямоугольное размытие.
+5. Доставка: file:-зависимость (npm install → node_modules/
+   haze-blur), esbuild `--external:haze-blur`, electron-builder
+   `asarUnpack: **/node_modules/haze-blur/bin/**` — DLL не грузится
+   из asar; исходник пакета (MIT) в `electron/native/haze-blur/`.
+
+### Проверка
+
+- Экспорты кросс-собранной haze.dll (x86_64-pc-windows-gnullvm,
+  Rust + llvm-mingw) сверены с koffi-декларациями index.js 1:1 —
+  11 функций (attach/detach/fade/is_attached/last_error/
+  set_corner/set_regions(_ex)/set_scale/set_style/supported).
+- Зеркальный ABI-тест (gcc .so, Linux): те же koffi-декларации,
+  что в vendored index.js — hwnd uintptr_t значением, float-поля,
+  uint32 rgb, float*-регионы, хэндл-возврат — приходят в C точно
+  (hwnd 0x11223344, radius 20.0/strength 12.0, set_style с
+  radius 0 при сохранении силы, регионы Float32Array).
+- e2e 18/18 (xvfb), verify-bg-effects.mjs 16/16, typecheck 0/0
+  (оба конфига), ESLint 0, unit+регрессия 446/446.
+- Windows-путь (рисование в ОС) на Linux невоспроизводим —
+  консервативный код (try/catch, тихая деградация в SWCA-фолбэк),
+  подтверждение у пользователя на его машине.
+- **Статус**: исправлено (v1.30.0).

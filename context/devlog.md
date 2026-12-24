@@ -1,5 +1,63 @@
 # Devlog — Task Manager
 
+## [Доставка] - 2026-12-25 — v1.30.0: скруглённое гауссово размытие — Composition-клип углов вместо прямоугольной DWM-политики
+
+Вводные: репорт пользователя — «поправь скругление углов при
+включённом размытии» + два скриншота (VLM-разбор: за дугой
+CSS-радиуса окна в углах — тёмные клинья материала; углы «грязные»,
+размытие «выходит» за скругление). Размытие (v1.29.1) работает,
+скругление окна (v1.23.x) работает — вместе они конфликтуют.
+
+**Диагноз.** SWCA-политика (SetWindowCompositionAttribute) красит
+размытие прямоугольником на весь HWND — ни региона, ни клипа; на
+Win10 окно прозрачно, форму задаёт CSS (window-rounded, 20px), и в
+угловых вырезах системное размытие заливало «свои» клинья. Дешёвых
+путей нет: окон-регионы (SetWindowRgn) DWM-акцент не клипает
+(подтверждение мейнтейнеров window-vibrancy, issues #43/#142:
+«SetWindowCompositionAttribute always covers the whole window
+rectangle, so on Win10 the blur can't be clipped to rounded
+corners»; их рекомендация — Windows.UI.Composition). На Win11 вопрос
+решается DWMWA_WINDOW_CORNER_PREFERENCE, но поставка держит Win10.
+
+**Фикс — рисуем размытие сами, с клипом.** Vendored `haze` (MIT,
+spectrvm1337): HostBackdropBrush в спрайт-визуале DesktopWindow-
+Target ПОД контентом окна, разрезанный CompositionGeometricClip
+скруглённого прямоугольника — форма размытия = форме окна (радиус
+20px, синхронно с global.css; maximized/fullscreen — 0, окно там
+квадратное). Интеграция: npm-пакет `haze-blur` (file:-зависимость
+`electron/native/haze-blur/`: index.js/index.d.ts + bin/x64/
+haze.dll, koffi FFI — koffi уже зависимость приложения с v1.29.0),
+esbuild `--external:haze-blur`, electron-builder `asarUnpack` для
+DLL (LoadLibrary из asar не работает — путь переписывается в
+app.asar.unpacked самим index.js). Сила размытия — слайдеру
+«Размытие фона» (0–30px; раньше SWCA значение игнорировала — теперь
+слайдер управляет силой по-настоящему); тинт 0 — цвет поверх
+подмешивает полупрозрачный фон темы, как раньше. Haze сам
+переживает ресайз/DPI/свёртывание/рестарт DWM (SetWindowSubclass
+ловит смены), reapplyNativeBackgroundBlur точечно обновляет радиус.
+SWCA-политика v1.29.x осталась фолбэком — Windows < 1809
+(haze_supported()==0) или DLL не загрузился: прежнее прямоугольное
+размытие вместо его отсутствия (счётчик фич не меняется — чинится
+поведение фичи эффектов фона v1.28.0/v1.29.0).
+
+**Сборка haze.dll.** Кросс-компиляция из Linux-песочницы: rustup
+stable + Rust-таргет x86_64-pc-windows-gnullvm + llvm-mingw
+(Linux-hosted) — cargo build --release -p haze --features ffi;
+588 КБ, PE32+ x64, импортирует только системные библиотеки Win10
+(ucrt/d2d1/dwmapi/coremessaging/user32 — проверено llvm-readobj),
+экспорты 1:1 с koffi-декларациями index.js (11 функций).
+
+**Проверки.** Зеркальный ABI-тест (gcc .so): koffi-декларации
+index.js — hwnd uintptr_t значением (0x11223344), float-поля
+(radius 20.0/strength 12.0/tint 0), uint32 rgb, float*-регионы
+(Float32Array), хэндл-возврат, set_style с radius 0 при
+сохранённой силе — всё приходит в C точно. e2e 18/18 (xvfb, включая
+репортившиеся app.spec:468 и screenshot.spec:51), живая проверка
+verify-bg-effects.mjs 16/16, typecheck 0/0 (оба конфига), ESLint 0,
+unit+регрессия 446/446. Windows-рисование на Linux невоспроизводимо
+— консервативный код (try/catch, тихая деградация), подтверждение у
+пользователя. Витрина и архив — v1.30.0.
+
 ## [Доставка] - 2026-12-25 — v1.29.1: починка проводки DWM-размытия — HWND значением и канонические константы ACCENT
 
 Вводные: повторный репорт пользователя — «фон вообще не размывается,

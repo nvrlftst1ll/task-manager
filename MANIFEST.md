@@ -1,4 +1,4 @@
-# MANIFEST — Task Manager (v1.26.5)
+# MANIFEST — Task Manager (v1.30.0)
 
 > Назначение: таблица «файл / папка → назначение → этап» для проверки полноты
 > поставки за 10 секунд (методология Based v1.1.5, Этап 7). Столбец «Этап» —
@@ -33,6 +33,7 @@
 | `vitest.fuzz.config.ts` | Фаззинг-прогоны (fast-check; 100/1000 итераций, seed 42/1337) | 6 |
 | `playwright.config.ts` | E2E-конфиг Playwright (Electron) | 5 |
 | `tsconfig.json`, `tsconfig.electron.json` | TypeScript: renderer и electron-код | 1 |
+| `electron/native/haze-blur/` | Vendored npm-пакет скруглённого размытия (MIT, haze 0.4.0): index.js/index.d.ts + bin/x64/haze.dll — file:-зависимость, koffi FFI; asarUnpack для DLL (v1.30.0, ERR-029) | 4 |
 | `electron/` | Main-процесс: `main.ts`, `preload.ts` (contextBridge, sandbox), `ipc/` (database, settings, repositories, notifications, menu, windows, windowBlur — гауссово DWM-размытие за окном v1.29.0) | 1–5 |
 | `src/` | Renderer (React 18): `components/` (включая AppSidebar — v1.22.0), `store/` (Zustand), `lib/` (чистая логика), `pages/`, `hooks/` (useHotkeys, usePopoverFlip, useTheme, useClosing — v1.21.0, useDeadlineToast — v1.22.0, useWindowShape — v1.23.0), `styles/global.css`, `types/`, `assets/fonts/` (43 woff2: Roboto/Inter/JetBrains Mono/Monaspace Neon v1.21.0 + OpenMono/Product Sans/IBM Plex Sans Variable/YouTube Marquee v1.27.0), `App.tsx`, `main.tsx` | 1–5 |
 | `index.html` | Точка входа renderer для Vite | 1 |

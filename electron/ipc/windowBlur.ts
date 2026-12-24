@@ -1,5 +1,5 @@
 // ============================================================
-// [START: Нативное гауссово размытие за окном (v1.29.0/v1.29.1)]
+// [START: Нативное гауссово размытие за окном (v1.29.0–v1.30.0)]
 // Репорт пользователя: «не работает размытие прозрачного фона»,
 // повторный репорт: «фон вообще не размывается, хотя в настройках
 // я выставил параметр на максимум». Размытие фона приложения
@@ -11,35 +11,40 @@
 // CSS не умеет в принципе: это доступно только системному
 // композитору.
 //
-// Решение: DWM-политика ACCENT_* через SetWindowCompositionAttribute
-// (user32) — ОС рисует за окном гауссово размытый рабочий стол
-// (ядро размытия acrylic/glass-эффектов Windows — свёртка по
-// Гауссу), а полупрозрачный .app-shell поверх подмешивает цвет
-// темы. Неофициальный, но канонический вызов — тот же путь у
-// window-vibrancy (Tauri), TranslucentTB и acrylic-надстроек
-// Electron; радиус размытия выбирает ОС, слайдер «Размытие фона»
-// управляет вкл/выкл (0 = выключено).
+// v1.29.0 — DWM-политика ACCENT_* через SetWindowCompositionAttribute
+// (user32): ОС рисует за окном гауссово размытый рабочий стол, а
+// полупрозрачный .app-shell поверх подмешивает цвет темы.
 //
-// v1.29.1 — два фатальных бага проводки v1.29.0 (репорт «фон
-// вообще не размывается»):
-//  1) HWND маршалился адресом буфера, а не значением хэндла.
-//     win.getNativeWindowHandle() возвращает Buffer С БАЙТАМИ HWND,
-//     а koffi при передаче Buffer в параметр-указатель подставляет
-//     адрес ДАННЫХ буфера (&buf[0]) — SetWindowCompositionAttribute
-//     получал мусорный «хэндл» (адрес кучи Node), вызов проваливался
-//     и НИКАКАЯ политика не применялась — при любом состоянии.
-//     Зеркальный ABI-тест v1.29.0 (gcc .so на Linux) проверял
-//     вложенный объект в поле-указателе WCA — но hwnd-аргумент
-//     принимал «какой-то указатель» и ошибку не ловил.
-//  2) Константы ACCENT_STATE были из 0-варианта нумерации
-//     (BLURBEHIND=3, DISABLED=0). В канонической нумерации
-//     (window-vibrancy, канонические C#-гисты SWCA) BLURBEHIND=4,
-//     DISABLED=1, а состояние 3 — TRANSPARENTGRADIENT: с нулевым
-//     GradientColor он не даёт вообще ничего. В дикой природе
-//     встречаются ОБЕ нумерации, поэтому ниже состояние 4 на вкл
-//     (в канонической — BLURBEHIND, в 0-варианте — ACRYLICBLURBEHIND,
-//     оба — видимое гауссово размытие) и двухшаговое выключение,
-//     устойчивое к обеим интерпретациям.
+// v1.29.1 — два фатальных бага проводки v1.29.0:
+//  1) HWND маршалился адресом буфера, а не значением хэндла
+//     (readBigUInt64LE — значение хэндла как uint64);
+//  2) константы ACCENT_STATE были из смещённой нумерации —
+//     состояние 4 даёт видимое размытие в обеих встречающихся
+//     нумерациях (BLURBEHIND/ACRYLICBLURBEHIND), выключение
+//     двухшаговое.
+//
+// v1.30.0 (репорт «поправь скругление углов при включённом
+// размытии», ERR-029): SetWindowCompositionAttribute красит
+// размытие ПРЯМОУГОЛЬНИКОМ на всё окно — региона/клипа у него
+// нет (подтверждено мейнтейнерами window-vibrancy: «the blur
+// can't be clipped to rounded corners on Win10»). Окно на Win10
+// прозрачно и скруглено CSS-радиусом 20px — за дугой в углах
+// проступали клинья размытого рабочего стола вместо чистого
+// стола. Теперь размытие рисует Windows.UI.Composition:
+// vendored haze.dll (npm-пакет haze-blur, MIT, spectrvm1337)
+// через koffi — HostBackdropBrush в спрайт-визуале Desktop-
+// WindowTarget ПОД контентом окна, разрезанный геометрическим
+// клипом скруглённого прямоугольника: радиус равен радиусу окна
+// (20px, синхронно с global.css), сила размытия — слайдеру
+// «Размытие фона» (0–30px, теперь значение реально управляет
+// силой, а не только вкл/выкл), тинт — 0: цвет подмешивает
+// полупрозрачный фон темы поверх, как и раньше. Haze сам
+// переживает ресайз/DPI/свёртывание и рестарт DWM, при
+// разворачивании/полноэкранном радиус переводится в 0 (класс
+// window-rounded в эти состояния снимается — окно квадратное).
+// SWCA-политика v1.29.x остаётся фолбэком: haze_supported() == 0
+// (Windows < 1809) или DLL не загрузился — старое прямоугольное
+// размытие вместо его отсутствия.
 //
 // FFI через koffi (готовые бинарные пакеты @koromix/koffi-*,
 // без node-gyp — Linux-CI ставится без сборки). Всё обёрнуто в
@@ -52,6 +57,15 @@
 // ============================================================
 import type { BrowserWindow } from 'electron';
 import { COLUMN_BLUR_RANGE } from '../../src/lib/validation';
+
+/**
+ * Радиус скругления окна (v1.30.0): литерал 20px синхронизирован
+ * с global.css — пара html.window-rounded/body и .app-shell
+ * (v1.23.2). Рассинхрон дал бы либо клинья размытия за дугой,
+ * либо срезанное размытие. Haze единицы — CSS px, масштабируются
+ * DPI окна — совпадает с единицами CSS-радиуса.
+ */
+const WINDOW_RADIUS_PX = 20;
 
 /** WCA_ACCENT_POLICY — атрибут WINDOWCOMPOSITIONATTRIBDATA (0x13). */
 const WCA_ACCENT_POLICY = 19;
@@ -70,7 +84,7 @@ const ACCENT_POLICY_SIZE = 16;
  */
 const CLEAR_TINT = 0x01_00_00_00;
 
-/** C-структура ACCENT_POLICY (маршалинг koffi — по ссылке). */
+/** С-структура ACCENT_POLICY (маршалинг koffi — по ссылке). */
 interface AccentPolicy {
   AccentState: number;
   AccentFlags: number;
@@ -78,7 +92,7 @@ interface AccentPolicy {
   AnimationId: number;
 }
 
-/** C-структура WINDOWCOMPOSITIONATTRIBDATA (Data — указатель на ACCENT_POLICY). */
+/** С-структура WINDOWCOMPOSITIONATTRIBDATA (Data — указатель на ACCENT_POLICY). */
 interface WindowCompositionAttribData {
   Attribute: number;
   Data: AccentPolicy;
@@ -92,8 +106,38 @@ interface BlurFFI {
   set: SetCompositionAttribute;
 }
 
-/** Кэш загрузки FFI: undefined — не пробовали, null — недоступен. */
+/** Минимальное лицо vendored haze-blur (electron/native/haze-blur). */
+interface HazeStyle {
+  /** Радиус углов, CSS px (0 — прямоугольник). */
+  radius?: number;
+  /** Сила гауссова размытия, CSS px. */
+  strength?: number;
+  /** Доля тинта поверх размытия (0 — чистое размытие). */
+  tint?: number;
+  tintColor?: [number, number, number];
+  saturation?: number;
+}
+
+interface HazeHandle {
+  setStyle(style: HazeStyle): void;
+  animateTo(style: HazeStyle, ms: number): void;
+  isAttached(): boolean;
+  detach(): void;
+}
+
+interface HazeModule {
+  supported(): boolean;
+  attach(win: BrowserWindow, style?: HazeStyle): HazeHandle;
+}
+
+/** Кэш загрузки SWCA-FFI: undefined — не пробовали, null — недоступен. */
 let blurFFI: BlurFFI | null | undefined;
+
+/** Кэш загрузки haze-модуля: undefined — не пробовали, null — недоступен. */
+let hazeModule: HazeModule | null | undefined;
+
+/** Живой haze-хэндл окна (null — не приживлён). */
+let attachedHaze: { windowId: number; handle: HazeHandle } | null = null;
 
 /**
  * Лениво загружает user32!SetWindowCompositionAttribute через koffi.
@@ -143,11 +187,33 @@ function loadBlurFFI(): BlurFFI | null {
   return blurFFI;
 }
 
-/** Последнее применённое состояние (гашение повторных DWM-вызовов). */
-let lastApplied: { windowId: number; enabled: boolean } | null = null;
-
-/** Последнее запрошенное размытие (для reapply после смен состояния окна). */
-let lastBlurPx: number | null = null;
+/**
+ * Лениво загружает vendored haze-blur (v1.30.0): electron/native/
+ * haze-blur (file:-зависимость, при npm install — node_modules/
+ * haze-blur). Пакет тянет koffi (уже зависимость приложения) и
+ * бинарь haze.dll под x64 Windows; на не-Windows require не
+ * выполняется вовсе — модуль живёт за платформенным гейтом.
+ * supported() ложен на сборках < Windows 10 1809 — там остаётся
+ * SWCA-фолбэк.
+ */
+function loadHazeModule(): HazeModule | null {
+  if (hazeModule !== undefined) return hazeModule;
+  hazeModule = null;
+  if (process.platform !== 'win32' || process.arch !== 'x64') return hazeModule;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const haze = require('haze-blur') as HazeModule;
+    if (typeof haze.supported === 'function' && !haze.supported()) {
+      // Windows 10 старше 1809 — Composition HostBackdrop недоступен
+      return hazeModule;
+    }
+    hazeModule = haze;
+  } catch (error) {
+    console.error('[window-blur] haze (скруглённое размытие) недоступен, фолбэк — SWCA:', error);
+    hazeModule = null;
+  }
+  return hazeModule;
+}
 
 /**
  * Читает HWND из буфера Electron как целое значение (v1.29.1):
@@ -155,6 +221,66 @@ let lastBlurPx: number | null = null;
  */
 function readHwnd(hwnd: Buffer): bigint {
   return hwnd.readBigUInt64LE(0);
+}
+
+/**
+ * Полный стиль haze (v1.30.0): resolve() пакета достраивает стиль
+ * от пресета, поэтому передаём ВСЕ поля явно — частичный setStyle
+ * сбросил бы силу размытия к пресетной. Тинт 0: цвет поверх
+ * размытия подмешивает полупрозрачный фон темы (.app-shell),
+ * как это было у SWCA-размытия v1.29.
+ */
+function hazeStyle(strengthPx: number, rounded: boolean): HazeStyle {
+  return {
+    radius: rounded ? WINDOW_RADIUS_PX : 0,
+    strength: strengthPx,
+    tint: 0,
+    tintColor: [0, 0, 0],
+    saturation: 1,
+  };
+}
+
+/**
+ * Приживляет haze к окну либо обновляет стиль уже приживлённого
+ * (живой предпросмотр редактора тем — сила по слайдеру). False —
+ * haze недоступен или не прижился: вызывающий уйдёт в SWCA-фолбэк.
+ * @param win целевое окно
+ * @param strengthPx сила размытия (слайдер 0–30)
+ * @param rounded true — углы скруглены (обычное окно); false —
+ *   развёрнутое/полноэкранное, радиус 0
+ */
+function applyHaze(win: BrowserWindow, strengthPx: number, rounded: boolean): boolean {
+  const haze = loadHazeModule();
+  if (haze === null) return false;
+  const style = hazeStyle(strengthPx, rounded);
+  if (attachedHaze !== null && attachedHaze.windowId === win.id) {
+    if (attachedHaze.handle.isAttached()) {
+      // повторное применение — обновляем стиль, без нового attach
+      attachedHaze.handle.setStyle(style);
+      return true;
+    }
+    attachedHaze = null; // окно успело закрыться — приживляем заново
+  }
+  try {
+    const handle = haze.attach(win, style);
+    attachedHaze = { windowId: win.id, handle };
+    return true;
+  } catch (error) {
+    console.error('[window-blur] haze.attach не удался:', error);
+    attachedHaze = null;
+    return false;
+  }
+}
+
+/** Снимает haze с окна (размытие выкл — blur = 0). */
+function detachHaze(): void {
+  if (attachedHaze === null) return;
+  try {
+    attachedHaze.handle.detach();
+  } catch (error) {
+    console.error('[window-blur] ошибка снятия haze:', error);
+  }
+  attachedHaze = null;
 }
 
 /**
@@ -179,24 +305,52 @@ function applyPolicy(
   }
 }
 
+/** Последнее применённое состояние (гашение повторных вызовов). */
+let lastApplied: { windowId: number; enabled: boolean; blurPx: number } | null = null;
+
+/** Последнее запрошенное размытие (для reapply после смен состояния окна). */
+let lastBlurPx: number | null = null;
+
 /**
  * Включает/выключает гауссово размытие рабочего стола за окном
- * (DWM-политика через SetWindowCompositionAttribute). Вызывающий
- * обязан сам убедиться, что окно прозрачно (Windows 10,
- * transparent: true) — за непрозрачным окном размытию нечего
- * показывать.
+ * (v1.30.0 — haze со скруглёнными углами; фолбэк — DWM-политика
+ * через SetWindowCompositionAttribute). Вызывающий обязан сам
+ * убедиться, что окно прозрачно (Windows 10, transparent: true) —
+ * за непрозрачным окном размытию нечего показывать.
  * @param win целевое окно (null/закрытое — игнор)
- * @param blurPx величина размытия темы; >0 — включить, 0 — выключить
+ * @param blurPx величина размытия темы; >0 — включить (сила), 0 — выключить
  */
 export function applyNativeBackgroundBlur(win: BrowserWindow | null, blurPx: number): void {
-  const ffi = loadBlurFFI();
-  if (ffi === null || win === null || win.isDestroyed()) return;
+  if (win === null || win.isDestroyed()) return;
   const enabled = Number.isFinite(blurPx) && blurPx > 0;
+  const strengthPx = enabled ? Math.max(1, Math.trunc(blurPx)) : 0;
   const windowId = win.id;
-  if (lastApplied !== null && lastApplied.windowId === windowId && lastApplied.enabled === enabled) {
-    return; // состояние окна не изменилось — DWM зря не дёргаем
+  if (
+    lastApplied !== null &&
+    lastApplied.windowId === windowId &&
+    lastApplied.enabled === enabled &&
+    lastApplied.blurPx === strengthPx
+  ) {
+    return; // состояние окна не изменилось — вызовы зря не дёргаем
   }
-  lastBlurPx = enabled ? Math.trunc(blurPx) : 0;
+  lastBlurPx = strengthPx;
+
+  if (enabled) {
+    // v1.30.0: сначала haze — скруглённое гауссово размытие, радиус
+    // окна разворачивается в 0 в maximized/fullscreen (класс
+    // window-rounded в renderer там снят — окно квадратное)
+    const rounded = !win.isMaximized() && !win.isFullScreen();
+    if (applyHaze(win, strengthPx, rounded)) {
+      lastApplied = { windowId, enabled: true, blurPx: strengthPx };
+      return;
+    }
+  } else {
+    detachHaze();
+  }
+
+  // SWCA-фолбэк (v1.29.x): haze недоступен — прямоугольное размытие
+  const ffi = loadBlurFFI();
+  if (ffi === null) return;
   let applied = false;
   if (enabled) {
     // Состояние 4 — гауссово размытие в ОБЕИХ нумерациях ACCENT_STATE:
@@ -236,20 +390,26 @@ export function applyNativeBackgroundBlur(win: BrowserWindow | null, blurPx: num
     });
   }
   // При неудаче кэш не обновляем — следующий IPC попробует снова
-  lastApplied = applied ? { windowId, enabled } : null;
+  lastApplied = applied ? { windowId, enabled, blurPx: strengthPx } : null;
 }
 
 /**
- * Повторно применяет последнее размытие (v1.29.1). DWM-политика
- * переживает не все смены состояния окна (разворачивание,
- * полноэкранный режим, восстановление после сворачивания —
- * известные сценарии потери политики, с ними борется TranslucentTB),
- * после них заказываем размытие заново. Вызывается из слушателей
- * состояния окна в windows.ts.
+ * Повторно применяет последнее размытие (v1.29.1/v1.30.0). Для haze
+ * меняется радиус: развёрнутое/полноэкранное окно квадратное (CSS
+ * снимает window-rounded) — радиус 0, восстановленное — 20px. Haze
+ * переживает ресайз/DPI/свёртывание/рестарт DWM сам; SWCA-политика
+ * переживает не все смены состояния окна — после них заказываем
+ * размытие заново. Вызывается из слушателей состояния окна в
+ * windows.ts.
  */
 export function reapplyNativeBackgroundBlur(win: BrowserWindow | null): void {
   if (lastBlurPx === null || lastBlurPx <= 0) return;
   if (win === null || win.isDestroyed()) return;
+  if (attachedHaze !== null && attachedHaze.windowId === win.id && attachedHaze.handle.isAttached()) {
+    // haze уже на окне: точечно обновляем радиус под форму окна
+    attachedHaze.handle.setStyle(hazeStyle(lastBlurPx, !win.isMaximized() && !win.isFullScreen()));
+    return;
+  }
   lastApplied = null; // форсируем реальный повторный вызов DWM
   applyNativeBackgroundBlur(win, lastBlurPx);
 }
@@ -265,5 +425,5 @@ export function normalizeBackgroundBlur(value: unknown): number {
   return Math.min(Math.max(raw, COLUMN_BLUR_RANGE.min), COLUMN_BLUR_RANGE.max);
 }
 // ============================================================
-// [END: Нативное гауссово размытие за окном (v1.29.0/v1.29.1)]
+// [END: Нативное гауссово размытие за окном (v1.29.0–v1.30.0)]
 // ============================================================

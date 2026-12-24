@@ -1,0 +1,17 @@
+{
+  "name": "haze-blur",
+  "version": "0.4.0",
+  "description": "Rounded backdrop blur for Electron windows on Windows 10 (vendored: haze.dll + koffi FFI)",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "license": "MIT",
+  "repository": "github:spectrvm1337/Haze-blur",
+  "private": true,
+  "files": [
+    "LICENSE",
+    "index.js",
+    "index.d.ts",
+    "README.md",
+    "bin/x64/haze.dll"
+  ]
+}

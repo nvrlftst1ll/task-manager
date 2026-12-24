@@ -15,6 +15,9 @@
 // 'window:set-bg-blur' → DWM ACCENT_ENABLE_BLURBEHIND) — на Linux
 // (Xvfb) канал неактивен, проверяются CSS-переменные и проводка
 // IPC без ошибок; сам DWM-вызов живёт на Windows 10.
+// v1.30.0: размытие на Windows рисует Composition-клипом скруглён-
+// ного прямоугольника (haze, радиус окна; сила — слайдеру) — углы
+// окна за дугой не заливаются; на Linux путь по-прежнему неактивен.
 // Запуск: DISPLAY=:99 CI=true node tests/e2e/verify-bg-effects.mjs
 // ============================================================
 import { _electron as electron } from 'playwright';
