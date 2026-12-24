@@ -1,5 +1,42 @@
 # Журнал диалога
 
+## 2026-12-23 23:35 (Europe/Moscow)
+
+### Пользователь
+
+добавь в приложение эти шрифты, прикрепил архивы со скриншотами названий
+(вложения: «Добавить дополнительные шрифты для task manager.zip», «шрифты.zip»)
+
+### Ассистент
+
+Архивы распакованы: оба — задачи-вложения из самого приложения (task.md +
+скриншоты + woff2). Скриншоты разобраны VLM: OpenMono (моноширинный
+спесимен, Bold 700/ExtraBold 800, GitHub-страница с Download), Product Sans
+(Regular 400 + Italic, Medium 500 + Italic), IBM Plex Sans Variable
+(два снимка инспектора), EM Display (105.6px, огромный заголовок) и
+вложенный woff2 242 КБ — fontTools опознал как YouTube Marquee Regular
+(262 глифа, латиница, Copyright 2017 Google).
+
+Источники найдены: OpenMono — GitHub anomalyco/openmono (OFL 1.1, 90
+стилей; взяты 400/500/600/700 + Italic 400, пересабсечены до latin+
+cyrillic, лигатуры сохранены); Product Sans — срезы latin+cyrillic с
+fonts.gstatic v9 (400/500/700 + курсив 400/500); IBM Plex Sans Variable —
+официальный npm @ibm/plex-sans-variable (OFL, wght 100–700, кириллица,
+split-срезы Cyrillic/Latin1/Latin2/Pi); YouTube Marquee — woff2 из
+вложения как есть. EM Display легкодоступного дистрибутива не имеет
+(Google Fonts/MyFonts/Fontshare/beFonts/Typedump/github — пусто) — не
+включён, пользователь уведомлен: приложит файл — добавим пятым.
+
+Реестр шрифтов расширен ключами openmono/product-sans/plex-sans/
+youtube-marquee (11 семейств в селекторе), @font-face ×24 в global.css
+по шаблону v1.21.0 (unicode-range, ленивая загрузка), локализация ru/en.
+Прогоны: typecheck 0/0, lint 0, unit+регрессия 439/439, e2e 18/18,
+живая проверка verify-fonts.mjs 14/14 (--font-sans, document.fonts.check
+latin/cyr, скриншоты), VLM-осмотр: подписи селектора различимы, доска в
+OpenMono моноширинная vs Product Sans пропорциональный. Витрина обновлена
+(v1.27.0, zip 297 файлов, 13,8 МБ), CHANGELOG/devlog/testlog/MANIFEST,
+readme-users.md.
+
 ## 2026-11-22 21:35 (Europe/Moscow)
 
 ### Пользователь

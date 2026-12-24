@@ -53,6 +53,7 @@
 | `scripts/make-readme-shots.py` | Пост-обработка сырых скриншотов в showcase-карточки (Pillow): радиус 28px, тень, градиентные подложки | 4 |
 | `tests/e2e/readme-shots.mjs` | Сценарий снятия скриншотов: запуск собранного приложения, демо-профиль, наполнение через `window.taskApi`, смена тем | 4 |
 | `tests/e2e/verify-closing-race.mjs` | Регрессионная проверка ERR-027 (v1.26.5): синтетический клик клона темы посреди exit-фазы закрытия модалки — имя нового диалога «(копия 2)», не от переиспользованного инстанса | 5 |
+| `tests/e2e/verify-bg-effects.mjs` | Живая проверка эффектов фона приложения (v1.28.0): слайдеры вкладки «Фон», живой предпросмотр (--bg-surface/--bg-blur/backdrop-filter .app-shell), сохранение+активация, переоткрытие редактора | 5 |
 | `CHANGELOG.md` | История релизов 1.0.0 → 1.23.1 (Keep a Changelog 1.1.0) | 1, 4 |
 | `MANIFEST.md` | Полнота поставки (этот файл) | 7 |
 | `LICENSE` | Лицензия MIT | 1 |
@@ -81,10 +82,10 @@ for p in .github/workflows/build.yml .github/workflows/fuzz-nightly.yml \
   CHANGELOG.md MANIFEST.md LICENSE \
   CONTRIBUTING.md docs/screenshots scripts/make-readme-shots.py \
   tests/e2e/readme-shots.mjs tests/e2e/verify-closing-race.mjs \
-  tests/e2e/verify-fonts.mjs; do [ -e "$p" ] || echo "ОТСУТСТВУЕТ: $p"; done
+  tests/e2e/verify-fonts.mjs tests/e2e/verify-bg-effects.mjs; do [ -e "$p" ] || echo "ОТСУТСТВУЕТ: $p"; done
 ```
 
-**Счётчик:** 46 путей в таблице существуют (проверено `ls`, 2026-12-02, перепроверено 2026-12-14: v1.26.3 добавил readme-users.md, docs/screenshots/, scripts/make-readme-shots.py, tests/e2e/readme-shots.mjs; v1.26.5 — tests/e2e/verify-closing-race.mjs, регрессионная проверка ERR-027; v1.27.0 — tests/e2e/verify-fonts.mjs, живая проверка шрифтового реестра);
+**Счётчик:** 47 путей в таблице существуют (проверено `ls`, 2026-12-02, перепроверено 2026-12-14: v1.26.3 добавил readme-users.md, docs/screenshots/, scripts/make-readme-shots.py, tests/e2e/readme-shots.mjs; v1.26.5 — tests/e2e/verify-closing-race.mjs, регрессионная проверка ERR-027; v1.27.0 — tests/e2e/verify-fonts.mjs, живая проверка шрифтового реестра; v1.28.0 — tests/e2e/verify-bg-effects.mjs, живая проверка эффектов фона приложения);
 из условных строк не созданы 2 (api.md, .husky/); scripts/ (v1.26.3) и docs/design-tokens.md реализованы.
 Внутренности папок: `ls electron src tests figma` — файлы соответствуют колонке
 «Назначение» (electron: 9; src: 116, из них 43 woff2 в assets/fonts; tests: 32; figma: 4; fixtures: `.gitkeep`).

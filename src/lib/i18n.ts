@@ -401,6 +401,12 @@ const ru = {
   'themeEditor.columnBlur': 'Размытие фона',
   'themeEditor.effectsHint':
     'Прозрачность и размытие работают вместе — полупрозрачный столбец с размытым фоном за ним выглядит «стеклянным».',
+  // v1.28.0: эффекты фона приложения — зеркально столбцам/сайдбару
+  'themeEditor.bgEffects': 'Эффекты фона',
+  'themeEditor.bgOpacity': 'Прозрачность фона',
+  'themeEditor.bgBlur': 'Размытие фона',
+  'themeEditor.bgEffectsHint':
+    'Полупрозрачный фон раскрывает окно — на Windows 10 сквозь него виден рабочий стол; размытие смягчает то, что просвечивает за фоном.',
   'themeEditor.gradientBg': 'Градиент фона',
   'themeEditor.gradientColumns': 'Градиент столбцов',
   'themeEditor.gradientTo': 'Второй цвет',
@@ -989,6 +995,12 @@ const en: Record<TranslationKey, string> = {
   'themeEditor.columnBlur': 'Background blur',
   'themeEditor.effectsHint':
     'Opacity and blur work together — a semi-transparent column over a blurred backdrop looks glassy.',
+  // v1.28.0: app background effects — mirrors columns/sidebar
+  'themeEditor.bgEffects': 'Background effects',
+  'themeEditor.bgOpacity': 'Background opacity',
+  'themeEditor.bgBlur': 'Background blur',
+  'themeEditor.bgEffectsHint':
+    'A semi-transparent background reveals the window — on Windows 10 the desktop shows through; blur softens whatever peeks through behind the background.',
   'themeEditor.gradientBg': 'Background gradient',
   'themeEditor.gradientColumns': 'Column gradient',
   'themeEditor.gradientTo': 'Second color',

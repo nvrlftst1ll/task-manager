@@ -328,6 +328,70 @@ describe('validateCustomThemeName — инлайн-ошибки формы', () 
     expect(validateCustomThemeName('Рабочая')).toBeNull();
   });
 });
+
+// -------- v1.28.0: эффекты фона приложения (прозрачность/размытие) --------
+describe('customThemeCssVars — эффекты фона приложения v1.28.0', () => {
+  it('без эффектов — нейтральные значения: сплошной цвет и none', () => {
+    const vars = customThemeCssVars(LIGHT_COLORS);
+    expect(vars['bg-surface']).toBe(LIGHT_COLORS.appBg);
+    expect(vars['bg-blur']).toBe('none');
+    // градиент фона выключен
+    expect(vars['bg-gradient']).toBe('none');
+  });
+
+  it('эффекты дают rgba-цвет и blur-фильтр', () => {
+    const vars = customThemeCssVars(LIGHT_COLORS, undefined, {
+      appBgEffects: { opacity: 60, blur: 20 },
+    });
+    expect(vars['bg-surface']).toBe('rgba(241, 245, 249, 0.6)');
+    expect(vars['bg-blur']).toBe('blur(20px)');
+    // сам --bg не затрагивается — производные (границы и пр.) стабильны
+    expect(vars['bg']).toBe(LIGHT_COLORS.appBg);
+  });
+
+  it('прозрачность применяется и к градиенту фона — оба стопа с альфой', () => {
+    const vars = customThemeCssVars(LIGHT_COLORS, undefined, {
+      appBgGradient: { to: '#dde6ed', angle: 135 },
+      appBgEffects: { opacity: 40, blur: 0 },
+    });
+    expect(vars['bg-gradient']).toBe('linear-gradient(135deg, rgba(241, 245, 249, 0.4), rgba(221, 230, 237, 0.4))');
+    // размытие 0 — выключено
+    expect(vars['bg-blur']).toBe('none');
+  });
+
+  it('нейтральные эффекты (100/0) эквивалентны отсутствию поля', () => {
+    const neutral = customThemeCssVars(LIGHT_COLORS, undefined, {
+      appBgEffects: { opacity: 100, blur: 0 },
+    });
+    const absent = customThemeCssVars(LIGHT_COLORS);
+    expect(neutral['bg-surface']).toBe(absent['bg-surface']);
+    expect(neutral['bg-blur']).toBe(absent['bg-blur']);
+  });
+});
+
+describe('assertCustomThemeInput — эффекты фона v1.28.0', () => {
+  const valid = { name: 'Стекло', colors: LIGHT_COLORS };
+
+  it('валидные эффекты нормализуются и проходят насквозь', () => {
+    const result = assertCustomThemeInput({
+      ...valid,
+      appBgEffects: { opacity: 70.4, blur: 12.6 },
+    });
+    expect(result.appBgEffects).toEqual({ opacity: 70, blur: 13 });
+  });
+
+  it('null/undefined — настройка выключена, поле не пишется', () => {
+    expect(assertCustomThemeInput({ ...valid, appBgEffects: null }).appBgEffects).toBeUndefined();
+    expect(assertCustomThemeInput(valid).appBgEffects).toBeUndefined();
+  });
+
+  it('мусорные эффекты отклоняются', () => {
+    expect(() =>
+      assertCustomThemeInput({ ...valid, appBgEffects: { opacity: 'x', blur: 0 } }),
+    ).toThrow();
+    expect(() => assertCustomThemeInput({ ...valid, appBgEffects: 42 })).toThrow();
+  });
+});
 // ============================================================
 // [END: Unit-тесты пользовательских тем оформления]
 // ============================================================

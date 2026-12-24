@@ -102,6 +102,10 @@ export const CUSTOM_THEME_VARS: readonly string[] = [
   'column-surface',
   'column-blur',
   'bg-gradient',
+  // v1.28.0: фон приложения — прозрачность и размытие, как у
+  // столбцов/сайдбара; эмитятся всегда (нейтраль при выключенных)
+  'bg-surface',
+  'bg-blur',
   // v1.24.0: сайдбар — цвет поверхности + эффекты (прозрачность,
   // размытие) и градиент, как у столбцов; эмитятся всегда
   'sidebar-bg',
@@ -131,6 +135,7 @@ export const CUSTOM_THEME_VARS: readonly string[] = [
 export interface CustomThemeExtras {
   columnEffects?: ColumnBackgroundEffects | null;
   appBgGradient?: SurfaceGradient | null;
+  appBgEffects?: SurfaceEffects | null;
   columnGradient?: SurfaceGradient | null;
   sidebarEffects?: SurfaceEffects | null;
   sidebarGradient?: SurfaceGradient | null;
@@ -171,6 +176,10 @@ export function customThemeCssVars(
   const { appBg, columns, cards, font, modals, lists } = colors;
   const effects = extras.columnEffects ?? null;
   const opacity = effects === null ? 1 : effects.opacity / 100;
+  // Эффекты фона приложения (v1.28.0): прозрачность красит
+  // --bg-surface/--bg-gradient, размытие — --bg-blur
+  const appBgEffects = extras.appBgEffects ?? null;
+  const appBgOpacity = appBgEffects === null ? 1 : appBgEffects.opacity / 100;
   // Эффекты сайдбара (v1.24.0): те же правила, что у столбцов
   const sidebarEffects = extras.sidebarEffects ?? null;
   const sidebarOpacity = sidebarEffects === null ? 1 : sidebarEffects.opacity / 100;
@@ -211,8 +220,16 @@ export function customThemeCssVars(
       sidebarEffects !== null && sidebarEffects.blur > 0
         ? `blur(${sidebarEffects.blur}px)`
         : 'none',
-    // Градиент фона приложения: линейный либо none
-    'bg-gradient': buildSurfaceGradient(appBg, extras.appBgGradient ?? null),
+    // Градиент фона приложения: линейный либо none. Стопы получают
+    // альфу эффектов фона (v1.28.0) — прозрачность применяется и к
+    // градиенту, как у столбцов/сайдбара
+    'bg-gradient': buildSurfaceGradient(appBg, appBgOpacity, extras.appBgGradient ?? null),
+    // Поверхность фона приложения (v1.28.0): сплошной цвет с
+    // прозрачностью; без эффектов — сам цвет (нейтраль)
+    'bg-surface': appBgOpacity < 1 ? withAlpha(appBg, appBgOpacity) : appBg,
+    // Размытие за фоном приложения: готовый фильтр либо none
+    'bg-blur':
+      appBgEffects !== null && appBgEffects.blur > 0 ? `blur(${appBgEffects.blur}px)` : 'none',
     // Производные: границы и вторичный текст — смеси с цветом шрифта
     border: borderMix,
     'border-strong': borderStrongMix,
@@ -266,10 +283,10 @@ function buildSurfaceValue(
   return base;
 }
 
-/** Линейный градиент поверхности либо 'none'. */
-function buildSurfaceGradient(base: string, gradient: SurfaceGradient | null): string {
+/** Линейный градиент поверхности либо 'none'; альфа применяется к обоим стопам. */
+function buildSurfaceGradient(base: string, opacity: number, gradient: SurfaceGradient | null): string {
   if (gradient === null) return 'none';
-  return `linear-gradient(${gradient.angle}deg, ${base}, ${gradient.to})`;
+  return `linear-gradient(${gradient.angle}deg, ${withAlpha(base, opacity)}, ${withAlpha(gradient.to, opacity)})`;
 }
 
 /** Формирует rgba(r, g, b, a) из hex (невалидный — нейтральный тёмный). */

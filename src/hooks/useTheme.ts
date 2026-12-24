@@ -97,7 +97,7 @@ export function useTheme(): void {
     const apply = () => {
       // Живой предпросмотр редактора сильнее сохранённой темы;
       // синтетическая тема без id — из драйфта (цвета + эффекты
-      // столбцов/сайдбара + градиенты, v1.19.0/v1.24.0)
+      // столбцов/сайдбара/фона + градиенты, v1.19.0/v1.24.0/v1.28.0)
       let customTheme: CustomTheme | null = null;
       if (preview !== null) {
         customTheme = {
@@ -106,6 +106,7 @@ export function useTheme(): void {
           colors: preview.colors,
           columnEffects: preview.columnEffects ?? undefined,
           appBgGradient: preview.appBgGradient ?? undefined,
+          appBgEffects: preview.appBgEffects ?? undefined,
           columnGradient: preview.columnGradient ?? undefined,
           sidebarEffects: preview.sidebarEffects ?? undefined,
           sidebarGradient: preview.sidebarGradient ?? undefined,
@@ -134,6 +135,7 @@ export function useTheme(): void {
         customVars = customThemeCssVars(customTheme.colors, undefined, {
           columnEffects: customTheme.columnEffects ?? null,
           appBgGradient: customTheme.appBgGradient ?? null,
+          appBgEffects: customTheme.appBgEffects ?? null,
           columnGradient: customTheme.columnGradient ?? null,
           sidebarEffects: customTheme.sidebarEffects ?? null,
           sidebarGradient: customTheme.sidebarGradient ?? null,

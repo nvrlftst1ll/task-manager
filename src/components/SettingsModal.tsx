@@ -168,6 +168,7 @@ interface EditorInitial {
   colors: CustomThemeColors;
   columnEffects?: ColumnBackgroundEffects;
   appBgGradient?: SurfaceGradient;
+  appBgEffects?: SurfaceEffects;
   columnGradient?: SurfaceGradient;
   sidebarEffects?: SurfaceEffects;
   sidebarGradient?: SurfaceGradient;
@@ -639,6 +640,7 @@ export function SettingsModal() {
         colors: activeTheme.colors,
         columnEffects: activeTheme.columnEffects,
         appBgGradient: activeTheme.appBgGradient,
+        appBgEffects: activeTheme.appBgEffects,
         columnGradient: activeTheme.columnGradient,
         sidebarEffects: activeTheme.sidebarEffects,
         sidebarGradient: activeTheme.sidebarGradient,

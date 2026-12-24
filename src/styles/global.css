@@ -962,14 +962,19 @@ kbd {
    body): .app-shell заливает окно на всех платформах. Градиент
    кастомных тем (v1.19.0) — линейный поверх базового цвета; у
    встроенных тем — none. Регистрируется после background, т.к.
-   шортханд сбрасывает background-image в none */
+   шортханд сбрасывает background-image в none.
+   v1.28.0: эффекты фона — --bg-surface (сплошной цвет с альфой,
+   нейтраль = --bg) и --bg-blur (backdrop-filter). Прозрачность
+   раскрывает окно: на Windows 10 (transparent: true) сквозь фон
+   виден рабочий стол; размытие смягчает просвечивающий фон */
 .app-shell {
   height: 100%;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--bg);
+  background: var(--bg-surface, var(--bg));
   background-image: var(--bg-gradient, none);
+  backdrop-filter: var(--bg-blur, none);
 }
 
 .app-body {

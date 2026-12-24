@@ -338,11 +338,13 @@ export class LocalStorageApi implements TaskApi {
           };
           const columnEffects = normalizeColumnEffects(record.columnEffects);
           const appBgGradient = normalizeSurfaceGradient(record.appBgGradient);
+          const appBgEffects = normalizeSurfaceEffects(record.appBgEffects);
           const columnGradient = normalizeSurfaceGradient(record.columnGradient);
           const sidebarEffects = normalizeSurfaceEffects(record.sidebarEffects);
           const sidebarGradient = normalizeSurfaceGradient(record.sidebarGradient);
           if (columnEffects !== null) theme.columnEffects = columnEffects;
           if (appBgGradient !== null) theme.appBgGradient = appBgGradient;
+          if (appBgEffects !== null) theme.appBgEffects = appBgEffects;
           if (columnGradient !== null) theme.columnGradient = columnGradient;
           if (sidebarEffects !== null) theme.sidebarEffects = sidebarEffects;
           if (sidebarGradient !== null) theme.sidebarGradient = sidebarGradient;
@@ -1384,6 +1386,7 @@ export class LocalStorageApi implements TaskApi {
         };
         if (normalized.columnEffects !== undefined) updated.columnEffects = normalized.columnEffects;
         if (normalized.appBgGradient !== undefined) updated.appBgGradient = normalized.appBgGradient;
+        if (normalized.appBgEffects !== undefined) updated.appBgEffects = normalized.appBgEffects;
         if (normalized.columnGradient !== undefined) updated.columnGradient = normalized.columnGradient;
         if (normalized.sidebarEffects !== undefined) updated.sidebarEffects = normalized.sidebarEffects;
         if (normalized.sidebarGradient !== undefined) updated.sidebarGradient = normalized.sidebarGradient;
@@ -1400,6 +1403,7 @@ export class LocalStorageApi implements TaskApi {
       };
       if (normalized.columnEffects !== undefined) created.columnEffects = normalized.columnEffects;
       if (normalized.appBgGradient !== undefined) created.appBgGradient = normalized.appBgGradient;
+      if (normalized.appBgEffects !== undefined) created.appBgEffects = normalized.appBgEffects;
       if (normalized.columnGradient !== undefined) created.columnGradient = normalized.columnGradient;
       if (normalized.sidebarEffects !== undefined) created.sidebarEffects = normalized.sidebarEffects;
       if (normalized.sidebarGradient !== undefined) created.sidebarGradient = normalized.sidebarGradient;

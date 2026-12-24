@@ -120,6 +120,14 @@ export interface CustomTheme {
   columnEffects?: ColumnBackgroundEffects;
   /** Градиент фона приложения вместо сплошного цвета (v1.19.0). */
   appBgGradient?: SurfaceGradient;
+  /**
+   * Эффекты фона приложения (v1.28.0): прозрачность и размытие —
+   * «стеклянный» фон окна, как у столбцов/сайдбара. Прозрачность
+   * раскрывает фон окна: на Windows 10 (прозрачное окно) сквозь
+   * него виден рабочий стол. Отсутствует у тем, созданных раньше,
+   * — непрозрачный фон без размытия.
+   */
+  appBgEffects?: SurfaceEffects;
   /** Градиент фона столбцов вместо сплошного цвета (v1.19.0). */
   columnGradient?: SurfaceGradient;
   /**
@@ -170,6 +178,9 @@ export const DEFAULT_COLUMN_EFFECTS: SurfaceEffects = DEFAULT_SURFACE_EFFECTS;
 /** Эффекты сайдбара по умолчанию (v1.24.0): непрозрачно, без размытия. */
 export const DEFAULT_SIDEBAR_EFFECTS: SurfaceEffects = DEFAULT_SURFACE_EFFECTS;
 
+/** Эффекты фона приложения по умолчанию (v1.28.0): непрозрачно, без размытия. */
+export const DEFAULT_APP_BG_EFFECTS: SurfaceEffects = DEFAULT_SURFACE_EFFECTS;
+
 /**
  * Черновик темы для живого предпросмотра в редакторе: цвета
  * плюс эффекты/градиенты; null-поля — соответствующая настройка
@@ -179,6 +190,7 @@ export interface CustomThemeDraft {
   colors: CustomThemeColors;
   columnEffects: ColumnBackgroundEffects | null;
   appBgGradient: SurfaceGradient | null;
+  appBgEffects: SurfaceEffects | null;
   columnGradient: SurfaceGradient | null;
   sidebarEffects: SurfaceEffects | null;
   sidebarGradient: SurfaceGradient | null;
@@ -195,6 +207,7 @@ export interface CustomThemeInput {
   colors: CustomThemeColors;
   columnEffects?: ColumnBackgroundEffects;
   appBgGradient?: SurfaceGradient;
+  appBgEffects?: SurfaceEffects;
   columnGradient?: SurfaceGradient;
   sidebarEffects?: SurfaceEffects;
   sidebarGradient?: SurfaceGradient;

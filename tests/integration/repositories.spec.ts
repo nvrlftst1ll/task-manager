@@ -1174,6 +1174,49 @@ describe('CustomThemeRepository', () => {
     expect(listed.colors.cardOutline).toBeUndefined();
   });
 
+  // -------- v1.28.0: эффекты фона приложения --------
+  it('save сохраняет эффекты фона, list возвращает их; null — выключены', () => {
+    const saved = customThemes.save({
+      name: 'Стеклянный фон',
+      colors,
+      appBgEffects: { opacity: 70, blur: 12 },
+    });
+    expect(saved.appBgEffects).toEqual({ opacity: 70, blur: 12 });
+
+    // list читает эффекты из JSON-блоба
+    const [listed] = customThemes.list();
+    expect(listed.appBgEffects).toEqual({ opacity: 70, blur: 12 });
+
+    // update без эффектов снимает настройку
+    const updated = customThemes.save({
+      id: saved.id,
+      name: 'Без эффектов',
+      colors,
+      appBgEffects: null,
+    });
+    expect(updated.appBgEffects).toBeUndefined();
+    // и в БД ключа нет
+    const row = db
+      .prepare('SELECT colors FROM custom_themes WHERE id = ?')
+      .get(updated.id) as { colors: string };
+    expect(JSON.parse(row.colors).appBgEffects).toBeUndefined();
+  });
+
+  it('save отклоняет битые эффекты фона; повреждённые в БД читаются как выключенные', () => {
+    expect(() =>
+      customThemes.save({ name: 'T', colors, appBgEffects: { opacity: 'x', blur: 0 } }),
+    ).toThrow();
+
+    // «руками» записываем битые эффекты — list тихо пропускает их
+    const ok = customThemes.save({ name: 'Ок', colors });
+    db.prepare('UPDATE custom_themes SET colors = ? WHERE id = ?').run(
+      JSON.stringify({ ...colors, appBgEffects: { opacity: 'broken' } }),
+      ok.id,
+    );
+    const [listed] = customThemes.list();
+    expect(listed.appBgEffects).toBeUndefined();
+  });
+
   it('remove удаляет тему и возвращает оставшийся список', () => {
     const a = customThemes.save({ name: 'A', colors });
     const b = customThemes.save({ name: 'B', colors });

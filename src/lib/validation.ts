@@ -509,6 +509,7 @@ export function assertCustomThemeInput(value: unknown): {
   colors: CustomThemeColors;
   columnEffects?: ColumnBackgroundEffects;
   appBgGradient?: SurfaceGradient;
+  appBgEffects?: SurfaceEffects;
   columnGradient?: SurfaceGradient;
   sidebarEffects?: SurfaceEffects;
   sidebarGradient?: SurfaceGradient;
@@ -580,6 +581,17 @@ export function assertCustomThemeInput(value: unknown): {
     appBgGradient = normalizedGradient;
   }
 
+  // Эффекты фона приложения (v1.28.0): те же правила — поле
+  // отсутствует = выключено, при наличии — строгая нормализация
+  let appBgEffects: SurfaceEffects | undefined;
+  if (value.appBgEffects !== undefined && value.appBgEffects !== null) {
+    const normalizedEffects = normalizeSurfaceEffects(value.appBgEffects);
+    if (normalizedEffects === null) {
+      throw new Error('Некорректные эффекты фона');
+    }
+    appBgEffects = normalizedEffects;
+  }
+
   let columnGradient: SurfaceGradient | undefined;
   if (value.columnGradient !== undefined && value.columnGradient !== null) {
     const normalizedGradient = normalizeSurfaceGradient(value.columnGradient);
@@ -615,6 +627,7 @@ export function assertCustomThemeInput(value: unknown): {
     colors: CustomThemeColors;
     columnEffects?: ColumnBackgroundEffects;
     appBgGradient?: SurfaceGradient;
+    appBgEffects?: SurfaceEffects;
     columnGradient?: SurfaceGradient;
     sidebarEffects?: SurfaceEffects;
     sidebarGradient?: SurfaceGradient;
@@ -622,6 +635,7 @@ export function assertCustomThemeInput(value: unknown): {
   if (id !== undefined) result.id = id;
   if (columnEffects !== undefined) result.columnEffects = columnEffects;
   if (appBgGradient !== undefined) result.appBgGradient = appBgGradient;
+  if (appBgEffects !== undefined) result.appBgEffects = appBgEffects;
   if (columnGradient !== undefined) result.columnGradient = columnGradient;
   if (sidebarEffects !== undefined) result.sidebarEffects = sidebarEffects;
   if (sidebarGradient !== undefined) result.sidebarGradient = sidebarGradient;

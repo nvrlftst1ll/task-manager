@@ -17,7 +17,10 @@
 // поверхности (цвет + прозрачность/размытие + градиент) живут
 // в её вкладке, а не в общих секциях внизу:
 //  * «Основа» — карточки, шрифт, модальные окна, списки;
-//  * «Фон» — цвет фона приложения + его градиент;
+//  * «Фон» — цвет фона приложения + его градиент; v1.28.0 — и
+//    эффекты (прозрачность 0–100%, размытие 0–30px): прозрачный
+//    фон раскрывает окно (на Windows 10 сквозь него виден рабочий
+//    стол), размытие смягчает просвечивающий фон;
 //  * «Столбцы» — цвет столбцов + эффекты (прозрачность 0–100%,
 //    размытие 0–30px, «стекло»/glassmorphism v1.19.0) + градиент;
 //  * «Сайдбар» — НОВОЕ (v1.24.0): цвет фона сайдбара (слот
@@ -27,11 +30,12 @@
 //    обводки, уведомления и шапка).
 // Значения по умолчанию (непрозрачно/без размытия/без градиентов)
 // не пишутся в тему: старые темы открываются с нейтральными
-// настройками, вид неотличим от созданных до v1.19.0/v1.24.0.
+// настройками, вид неотличим от созданных до v1.19.0/v1.24.0/v1.28.0.
 // ============================================================
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   CUSTOM_THEME_COLOR_KEYS,
+  DEFAULT_APP_BG_EFFECTS,
   DEFAULT_COLUMN_EFFECTS,
   DEFAULT_SIDEBAR_EFFECTS,
   type ColumnBackgroundEffects,
@@ -78,6 +82,7 @@ interface CustomThemeEditorModalProps {
     colors: CustomThemeColors;
     columnEffects?: ColumnBackgroundEffects;
     appBgGradient?: SurfaceGradient;
+    appBgEffects?: SurfaceEffects;
     columnGradient?: SurfaceGradient;
     sidebarEffects?: SurfaceEffects;
     sidebarGradient?: SurfaceGradient;
@@ -171,6 +176,7 @@ function CustomThemeEditor({
     colors: CustomThemeColors;
     columnEffects?: ColumnBackgroundEffects;
     appBgGradient?: SurfaceGradient;
+    appBgEffects?: SurfaceEffects;
     columnGradient?: SurfaceGradient;
     sidebarEffects?: SurfaceEffects;
     sidebarGradient?: SurfaceGradient;
@@ -204,6 +210,12 @@ function CustomThemeEditor({
   const [appGradient, setAppGradient] = useState<SurfaceGradient | null>(
     theme?.appBgGradient ?? initial?.appBgGradient ?? null,
   );
+  // Эффекты фона приложения (v1.28.0): у тем до v1.28.0 поля нет —
+  // нейтральные значения (непрозрачно, без размытия); в режиме
+  // создания переносятся из снимка текущего оформления
+  const [appBgEffects, setAppBgEffects] = useState<SurfaceEffects>(
+    theme?.appBgEffects ?? initial?.appBgEffects ?? DEFAULT_APP_BG_EFFECTS,
+  );
   const [columnGradient, setColumnGradient] = useState<SurfaceGradient | null>(
     theme?.columnGradient ?? initial?.columnGradient ?? null,
   );
@@ -225,12 +237,22 @@ function CustomThemeEditor({
       colors,
       columnEffects: effects,
       appBgGradient: appGradient,
+      appBgEffects,
       columnGradient: columnGradient,
       sidebarEffects,
       sidebarGradient: sidebarGradient,
     });
     return () => setPreview(null);
-  }, [colors, effects, appGradient, columnGradient, sidebarEffects, sidebarGradient, setPreview]);
+  }, [
+    colors,
+    effects,
+    appGradient,
+    appBgEffects,
+    columnGradient,
+    sidebarEffects,
+    sidebarGradient,
+    setPreview,
+  ]);
 
   /**
    * Клиентская проверка: формат имени + уникальность среди других
@@ -259,12 +281,17 @@ function CustomThemeEditor({
         name: name.trim(),
         colors,
         // Нейтральные настройки не пишутся: тема без эффектов
-        // совпадает с созданной до v1.19.0/v1.24.0 (и наоборот)
+        // совпадает с созданной до v1.19.0/v1.24.0/v1.28.0 (и наоборот)
         columnEffects:
           effects.opacity === DEFAULT_COLUMN_EFFECTS.opacity &&
           effects.blur === DEFAULT_COLUMN_EFFECTS.blur
             ? undefined
             : effects,
+        appBgEffects:
+          appBgEffects.opacity === DEFAULT_APP_BG_EFFECTS.opacity &&
+          appBgEffects.blur === DEFAULT_APP_BG_EFFECTS.blur
+            ? undefined
+            : appBgEffects,
         sidebarEffects:
           sidebarEffects.opacity === DEFAULT_SIDEBAR_EFFECTS.opacity &&
           sidebarEffects.blur === DEFAULT_SIDEBAR_EFFECTS.blur
@@ -569,6 +596,28 @@ function CustomThemeEditor({
         {tab === 'background' && (
           <>
             {renderColorsField(renderBaseColorRow('appBg'))}
+            {/* v1.28.0 — эффекты фона приложения: прозрачность + размытие,
+                зеркально столбцам/сайдбару */}
+            <div className="field">
+              <span className="field__label">{t('themeEditor.bgEffects')}</span>
+              <div className="ct-effects">
+                {renderSlider(
+                  t('themeEditor.bgOpacity'),
+                  appBgEffects.opacity,
+                  '%',
+                  COLUMN_OPACITY_RANGE,
+                  (opacity) => setAppBgEffects((prev) => ({ ...prev, opacity })),
+                )}
+                {renderSlider(
+                  t('themeEditor.bgBlur'),
+                  appBgEffects.blur,
+                  'px',
+                  COLUMN_BLUR_RANGE,
+                  (blur) => setAppBgEffects((prev) => ({ ...prev, blur })),
+                )}
+              </div>
+              <p className="settings__hint">{t('themeEditor.bgEffectsHint')}</p>
+            </div>
             {renderGradientCard({
               label: t('themeEditor.gradientBg'),
               base: colors.appBg,

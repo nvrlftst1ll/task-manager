@@ -1729,11 +1729,13 @@ function rowToCustomTheme(row: CustomThemeRow): CustomTheme | null {
     // записи с повреждёнными полями грузятся без эффектов
     const columnEffects = normalizeColumnEffects(source.columnEffects);
     const appBgGradient = normalizeSurfaceGradient(source.appBgGradient);
+    const appBgEffects = normalizeSurfaceEffects(source.appBgEffects);
     const columnGradient = normalizeSurfaceGradient(source.columnGradient);
     const sidebarEffects = normalizeSurfaceEffects(source.sidebarEffects);
     const sidebarGradient = normalizeSurfaceGradient(source.sidebarGradient);
     if (columnEffects !== null) theme.columnEffects = columnEffects;
     if (appBgGradient !== null) theme.appBgGradient = appBgGradient;
+    if (appBgEffects !== null) theme.appBgEffects = appBgEffects;
     if (columnGradient !== null) theme.columnGradient = columnGradient;
     if (sidebarEffects !== null) theme.sidebarEffects = sidebarEffects;
     if (sidebarGradient !== null) theme.sidebarGradient = sidebarGradient;
@@ -1758,6 +1760,7 @@ function applyExtras<
   normalized: {
     columnEffects?: CustomTheme['columnEffects'];
     appBgGradient?: CustomTheme['appBgGradient'];
+    appBgEffects?: CustomTheme['appBgEffects'];
     columnGradient?: CustomTheme['columnGradient'];
     sidebarEffects?: CustomTheme['sidebarEffects'];
     sidebarGradient?: CustomTheme['sidebarGradient'];
@@ -1765,6 +1768,7 @@ function applyExtras<
 ): T {
   if (normalized.columnEffects !== undefined) theme.columnEffects = normalized.columnEffects;
   if (normalized.appBgGradient !== undefined) theme.appBgGradient = normalized.appBgGradient;
+  if (normalized.appBgEffects !== undefined) theme.appBgEffects = normalized.appBgEffects;
   if (normalized.columnGradient !== undefined) theme.columnGradient = normalized.columnGradient;
   if (normalized.sidebarEffects !== undefined) theme.sidebarEffects = normalized.sidebarEffects;
   if (normalized.sidebarGradient !== undefined) theme.sidebarGradient = normalized.sidebarGradient;
@@ -1814,6 +1818,7 @@ export function createCustomThemeRepository(db: Database.Database): CustomThemeR
         ...normalized.colors,
         ...(normalized.columnEffects !== undefined && { columnEffects: normalized.columnEffects }),
         ...(normalized.appBgGradient !== undefined && { appBgGradient: normalized.appBgGradient }),
+        ...(normalized.appBgEffects !== undefined && { appBgEffects: normalized.appBgEffects }),
         ...(normalized.columnGradient !== undefined && { columnGradient: normalized.columnGradient }),
         ...(normalized.sidebarEffects !== undefined && {
           sidebarEffects: normalized.sidebarEffects,
