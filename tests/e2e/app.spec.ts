@@ -538,6 +538,44 @@ test('контекстное меню по правой кнопке: карто
   await app.close();
 });
 
+test('крестик кнопки закрытия модала отцентрован точно (v1.33.1)', async () => {
+  const app = await launchApp();
+  const window = await mainWindow(app);
+  await window.waitForLoadState('domcontentloaded');
+  await signInAndOnboard(window);
+
+  // Форма задачи: крестик закрытия — IconX SVG в .modal__head
+  await window.keyboard.press('Control+n');
+  await window.getByRole('dialog', { name: 'Новая задача' }).waitFor({ timeout: 5000 });
+
+  // Геометрия: SVG-иконка центрирована в кнопке симметрично по обеим
+  // осям. До фикса (ERR-036) UA-паддинг Chromium «1px 6px» сужал
+  // контент-бокс до 14px, «safe center» grid прижимал иконку 16px
+  // к левому краю: отступ слева был 7px против 5px справа
+  const geometry = await window.evaluate(() => {
+    const btn = document.querySelector('.modal__head .icon-btn');
+    const svg = btn?.querySelector('svg');
+    if (!btn || !svg) return null;
+    document.querySelectorAll('.modal').forEach((m) => (m.style.animation = 'none'));
+    const b = btn.getBoundingClientRect();
+    const s = svg.getBoundingClientRect();
+    return {
+      dx: s.x - b.x,
+      dy: s.y - b.y,
+      expectedDx: (b.width - s.width) / 2,
+      expectedDy: (b.height - s.height) / 2,
+      padding: getComputedStyle(btn).padding,
+    };
+  });
+  expect(geometry).not.toBeNull();
+  expect(geometry!.dx).toBeCloseTo(geometry!.expectedDx, 1);
+  expect(geometry!.dy).toBeCloseTo(geometry!.expectedDy, 1);
+  // UA-паддинг сброшен глобально (button { padding: 0 }, ERR-036)
+  expect(geometry!.padding).toBe('0px');
+
+  await app.close();
+});
+
 test('цвет тега из палитры в деталях и цвет столбца из меню «⋮»', async () => {
   const app = await launchApp();
   const window = await mainWindow(app);
