@@ -2741,6 +2741,90 @@ html.window-rounded body::after {
   margin-bottom: var(--space-1);
 }
 
+/* ============================================================
+   [START: Контекстное меню по правой кнопке (v1.33.0)]
+   Портал в body (как модалы): position: fixed в точке курсора,
+   вписывание в вьюпорт — placeContextMenu (src/lib). Содержимое —
+   либо ряды .ctx-menu__item (карточка/сайдбар/фон доски), либо
+   тело меню столбца (ColumnMenuBody — классы board-col__dropdown-*,
+   они плоские и работают в любом контейнере). z-index 50: над
+   дропдаунами доски (30), FAB (40) и попапом пикера (45), под
+   модальным оверлеем (60) — контекстные меню модалок не открывают.
+   ============================================================ */
+.ctx-menu {
+  position: fixed;
+  z-index: 50;
+  min-width: 200px;
+  max-width: 340px;
+  /* Составные тела (меню столбца с раскрытым пикером) дышат
+     высотой; излишек скроллится — внутренний скролл не закрывает
+     меню (ContextMenu это различает) */
+  max-height: 70vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  animation: popover-in 0.12s ease-out;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+/* Закрывающееся меню: fade-out на прежнем месте (useClosing) */
+.ctx-menu--out {
+  animation: popover-out 0.12s ease-in forwards;
+  pointer-events: none;
+}
+
+/* Рядовой пункт — зеркало пунктов дропдауна столбца (v1.31.x) */
+.ctx-menu__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-5);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font-size: var(--text-md);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 0.12s,
+    color 0.12s;
+}
+
+.ctx-menu__item:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+}
+
+.ctx-menu__item--danger {
+  color: var(--danger);
+}
+
+.ctx-menu__item--danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+
+.ctx-menu__item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Разделитель зоны опасных действий (перед «Удалить») */
+.ctx-menu__separator {
+  border-top: 1px solid var(--border);
+  margin: var(--space-2) var(--space-1) var(--space-1);
+}
+/* ============================================================
+   [END: Контекстное меню по правой кнопке]
+   ============================================================ */
+
 .board-col__list {
   flex: 1;
   min-height: 0;

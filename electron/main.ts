@@ -11,6 +11,7 @@ import { createSettingsReader, registerSettingsIpc } from './ipc/settings';
 import { registerCustomThemesIpc } from './ipc/customThemes';
 import { createDeadlineWatcher, type DeadlineWatcher } from './ipc/notifications';
 import { buildAppMenu } from './ipc/menu';
+import { setupInputContextMenu } from './ipc/contextMenu';
 import {
   createMainWindow,
   createSplashWindow,
@@ -108,6 +109,9 @@ function bootstrap(): void {
   const win = createMainWindow({ waitForSplash: true });
   createSplashWindow();
   buildAppMenu(win);
+  // Контекстное меню полей ввода (v1.33.0): язык читается из
+  // настроек на каждом правом клике — смена применяется сразу
+  setupInputContextMenu(win, () => readSettings().language);
 
   watcher = createDeadlineWatcher({
     repository,

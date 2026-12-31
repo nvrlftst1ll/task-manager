@@ -267,8 +267,13 @@ const ru = {
   'detail.created': 'Создана',
   'detail.updated': 'Обновлена',
   'detail.description': 'Описание',
+  'detail.copyDescription': 'Скопировать описание',
   'detail.archive': 'В архив',
   'detail.edit': 'Редактировать',
+
+  // Контекстное меню (правая кнопка мыши, v1.33.0)
+  'ctx.openDetails': 'Открыть детали',
+  'ctx.name': 'Контекстное меню',
 
   // Диалог подтверждения удаления задачи
   'confirm.deleteTaskTitle': 'Удалить задачу?',
@@ -877,8 +882,13 @@ const en: Record<TranslationKey, string> = {
   'detail.created': 'Created',
   'detail.updated': 'Updated',
   'detail.description': 'Description',
+  'detail.copyDescription': 'Copy description',
   'detail.archive': 'Archive',
   'detail.edit': 'Edit',
+
+  // Context menu (right mouse button, v1.33.0)
+  'ctx.openDetails': 'Open details',
+  'ctx.name': 'Context menu',
 
   // Task deletion confirmation dialog
   'confirm.deleteTaskTitle': 'Delete task?',

@@ -42,6 +42,8 @@ import { useBoardsStore } from '../store/boardsStore';
 import { useSessionStore } from '../store/sessionStore';
 import { useTasksStore } from '../store/tasksStore';
 import { useUiStore } from '../store/uiStore';
+import { useContextMenuStore } from '../store/contextMenuStore';
+import { ContextMenuItems } from './ContextMenu';
 import {
   IconArchive,
   IconChevronDown,
@@ -135,13 +137,21 @@ function MiniMenu({ items, ariaLabel }: MiniMenuProps) {
         <div
           className={`sidebar-menu__popover${anim.closing ? ' sidebar-menu__popover--out' : ''}`}
           role="menu"
+          onContextMenu={(event) => {
+            // Правый клик по самому открытому поповеру не должен
+            // открывать второе меню поверх — только глушим системное
+            event.preventDefault();
+            event.stopPropagation();
+          }}
         >
           {items.map((item) => (
             <button
               key={item.key}
               type="button"
               role="menuitem"
-              className={item.danger ? 'sidebar-menu__item sidebar-menu__item--danger' : 'sidebar-menu__item'}
+              className={
+                item.danger ? 'sidebar-menu__item sidebar-menu__item--danger' : 'sidebar-menu__item'
+              }
               onClick={(event) => {
                 event.stopPropagation();
                 setOpen(false);
@@ -204,6 +214,8 @@ function BoardRow({ board, collapsed }: { board: Board; collapsed: boolean }) {
   const menuLabel = t('boards.menuLabel', { name: board.name });
   const dragged = dnd?.dragItem ?? null;
   const isDragging = dragged !== null && dragged.kind === 'board' && dragged.id === board.id;
+  // Контекстное меню (v1.33.0): пункты — те же, что у мини-меню «⋮»
+  const openContextMenu = useContextMenuStore((s) => s.openMenu);
 
   // Пункты меню: экспорт → переименование → перенос → удаление.
   // Папки показываются путями («Работа / 2025») — при вложенности
@@ -269,7 +281,9 @@ function BoardRow({ board, collapsed }: { board: Board; collapsed: boolean }) {
     return (
       <button
         type="button"
-        className={isActive ? 'sidebar-board-chip sidebar-board-chip--active' : 'sidebar-board-chip'}
+        className={
+          isActive ? 'sidebar-board-chip sidebar-board-chip--active' : 'sidebar-board-chip'
+        }
         onClick={() => {
           // В свёрнутом виде клик открывает доску И разворачивает
           // сайдбар: имя доски видно только в развёрнутом дереве
@@ -307,6 +321,16 @@ function BoardRow({ board, collapsed }: { board: Board; collapsed: boolean }) {
         dnd?.beginDrag({ kind: 'board', id: board.id });
       }}
       onDragEnd={() => dnd?.endDrag()}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openContextMenu(
+          event.clientX,
+          event.clientY,
+          <ContextMenuItems items={items} />,
+          menuLabel,
+        );
+      }}
     >
       <button
         type="button"
@@ -338,6 +362,8 @@ function FolderRow({ folder }: { folder: BoardFolder }) {
   const childFolders = folders
     .filter((child) => (child.parentId ?? null) === folder.id)
     .sort((a, b) => a.position - b.position);
+  // Контекстное меню (v1.33.0): пункты — те же, что у мини-меню «⋮»
+  const openContextMenu = useContextMenuStore((s) => s.openMenu);
 
   const dragged = dnd?.dragItem ?? null;
   const isSelf = dragged !== null && dragged.kind === 'folder' && dragged.id === folder.id;
@@ -433,6 +459,18 @@ function FolderRow({ folder }: { folder: BoardFolder }) {
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
+      onContextMenu={(event) => {
+        // Правый клик по папке (шапка/фон содержимого; строки досок
+        // перехватывают клик собой) — пункты мини-меню «⋮»
+        event.preventDefault();
+        event.stopPropagation();
+        openContextMenu(
+          event.clientX,
+          event.clientY,
+          <ContextMenuItems items={items} />,
+          t('boards.folderMenuLabel', { name: folder.name }),
+        );
+      }}
     >
       {/* Шапка — источник перетаскивания папки (в другую папку/в корень) */}
       <div
@@ -440,7 +478,10 @@ function FolderRow({ folder }: { folder: BoardFolder }) {
         draggable
         onDragStart={(event) => {
           event.dataTransfer.effectAllowed = 'move';
-          event.dataTransfer.setData('text/plain', JSON.stringify({ kind: 'folder', id: folder.id }));
+          event.dataTransfer.setData(
+            'text/plain',
+            JSON.stringify({ kind: 'folder', id: folder.id }),
+          );
           dnd?.beginDrag({ kind: 'folder', id: folder.id });
         }}
         onDragEnd={() => dnd?.endDrag()}
@@ -452,7 +493,11 @@ function FolderRow({ folder }: { folder: BoardFolder }) {
           aria-expanded={expanded}
         >
           <span
-            className={expanded ? 'sidebar-folder__chevron' : 'sidebar-folder__chevron sidebar-folder__chevron--closed'}
+            className={
+              expanded
+                ? 'sidebar-folder__chevron'
+                : 'sidebar-folder__chevron sidebar-folder__chevron--closed'
+            }
             aria-hidden="true"
           >
             <IconChevronDown size={13} />
@@ -583,9 +628,7 @@ export function AppSidebar() {
         const board = boards.find((candidate) => candidate.id === dragItem.id);
         // Уже в этой папке — перетаскивание не требуется
         if (!board || board.folderId === folderId) return;
-        void moveBoard(board.id, folderId).catch(() =>
-          showToast(t('boards.moveFailed'), 'error'),
-        );
+        void moveBoard(board.id, folderId).catch(() => showToast(t('boards.moveFailed'), 'error'));
       } else {
         const folder = folders.find((candidate) => candidate.id === dragItem.id);
         if (!folder || folder.id === folderId) return;
@@ -602,9 +645,7 @@ export function AppSidebar() {
       if (dragItem.kind === 'board') {
         const board = boards.find((candidate) => candidate.id === dragItem.id);
         if (!board || board.folderId === null) return;
-        void moveBoard(board.id, null).catch(() =>
-          showToast(t('boards.moveFailed'), 'error'),
-        );
+        void moveBoard(board.id, null).catch(() => showToast(t('boards.moveFailed'), 'error'));
       } else {
         const folder = folders.find((candidate) => candidate.id === dragItem.id);
         if (!folder || (folder.parentId ?? null) === null) return;
@@ -728,7 +769,10 @@ export function AppSidebar() {
         {/* Свёрнутый режим: чипы досок (только корневые и активная,
             остальное — после разворота: дерево нечитаемо в 58px) */}
         {collapsed && (
-          <div className="sidebar-boards sidebar-boards--collapsed" aria-label={t('sidebar.boards')}>
+          <div
+            className="sidebar-boards sidebar-boards--collapsed"
+            aria-label={t('sidebar.boards')}
+          >
             {collapsedBoards.map((board) => (
               <BoardRow key={board.id} board={board} collapsed />
             ))}

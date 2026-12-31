@@ -12,7 +12,11 @@
 // карточек), полноэкранный режим (F11), прокрутка столбцов колесом
 // мыши, выход из профиля; v1.31.1 — кнопка копирования описания
 // (реальный буфер обмена читается из главного процесса, включая
-// перелив за лимит 10000). Drag & drop проверяется вручную (см. readme,
+// перелив за лимит 10000); v1.32.1 — та же кнопка в деталях задачи
+// (буфер получает исходный Markdown-текст поля); v1.33.0 —
+// контекстные меню по правой кнопке (карточка, столбец, доска
+// сайдбара, фон доски; поля ввода уходят нативному меню main —
+// его содержимое ОС-уровня, проверяется руками). Drag & drop проверяется вручную (см. readme,
 // раздел «Тесты»). Локально этот файл НЕ запускается — держим код
 // логически корректным под текущую структуру доски.
 // ============================================================
@@ -411,6 +415,125 @@ test('кнопка копирования под полем описания к�
   ).toBeVisible();
   await copyButton.click();
   expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe(longText);
+
+  await app.close();
+});
+
+test('кнопка копирования описания в деталях задачи кладёт текст в буфер (v1.32.1)', async () => {
+  const app = await launchApp();
+  const window = await mainWindow(app);
+  await window.waitForLoadState('domcontentloaded');
+  await signInAndOnboard(window);
+
+  // Задача с Markdown-описанием: кнопка в деталях обязана положить
+  // в буфер ИСХОДНЫЙ текст поля (с маркерами ** и чек-листами),
+  // а не отрендеренную разметку
+  const uniqueTitle = `E2E-детали-копия-${Date.now()}`;
+  await window.keyboard.press('Control+n');
+  await window.getByPlaceholder('Что нужно сделать?').fill(uniqueTitle);
+  const description = `План вылета **${Date.now()}**\n\n- [ ] первый\n- [x] второй`;
+  await window.getByPlaceholder('Детали, ссылки, критерии готовности…').fill(description);
+  await taskFormSubmitButton(window).click();
+  await expect(window.locator('.task-card', { hasText: uniqueTitle })).toBeVisible({
+    timeout: 5000,
+  });
+
+  // Детали: кнопка видна под блоком описания (блок рендерится только
+  // на непустом описании — отдельного состояния «отключена» нет)
+  await window.locator('.task-card', { hasText: uniqueTitle }).first().click();
+  const dialog = window.getByRole('dialog', { name: 'Детали задачи' });
+  const copyButton = dialog.getByRole('button', { name: 'Скопировать описание' });
+  await expect(copyButton).toBeVisible();
+
+  // Клик — тост успеха; главный процесс читает из буфера исходник
+  await copyButton.click();
+  await expect(
+    window.locator('.toast--success', { hasText: 'Описание скопировано в буфер обмена' }),
+  ).toBeVisible();
+  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe(description);
+
+  await app.close();
+});
+
+test('контекстное меню по правой кнопке: карточка, столбец, сайдбар, фон доски (v1.33.0)', async () => {
+  const app = await launchApp();
+  const window = await mainWindow(app);
+  await window.waitForLoadState('domcontentloaded');
+  await signInAndOnboard(window);
+
+  // Задача на доске
+  const uniqueTitle = `E2E-ctx-${Date.now()}`;
+  await window.keyboard.press('Control+n');
+  await window.getByPlaceholder('Что нужно сделать?').fill(uniqueTitle);
+  await taskFormSubmitButton(window).click();
+  const card = window.locator('.task-card', { hasText: uniqueTitle });
+  await expect(card).toBeVisible({ timeout: 5000 });
+
+  // 1. Правый клик по карточке: меню быстрых действий у курсора.
+  // В To Do задача не выполнена — пункта «В архив» нет
+  await card.first().click({ button: 'right' });
+  const ctx = window.locator('.ctx-menu');
+  await expect(ctx).toBeVisible();
+  await expect(ctx.getByRole('menuitem', { name: 'Открыть детали' })).toBeVisible();
+  await expect(ctx.getByRole('menuitem', { name: 'Редактировать' })).toBeVisible();
+  await expect(ctx.getByRole('menuitem', { name: 'Экспорт' })).toBeVisible();
+  await expect(ctx.getByRole('menuitem', { name: 'Удалить', exact: true })).toBeVisible();
+  await expect(ctx.getByRole('menuitem', { name: 'В архив' })).toHaveCount(0);
+
+  // «Открыть детали» открывает окно деталей этой задачи
+  await ctx.getByRole('menuitem', { name: 'Открыть детали' }).click();
+  const details = window.getByRole('dialog', { name: 'Детали задачи' });
+  await expect(details).toBeVisible();
+  await expect(details.locator('.detail__title')).toHaveText(uniqueTitle);
+  await window.keyboard.press('Escape');
+  await expect(details).toHaveCount(0, { timeout: 5000 });
+
+  // 2. Правый клик по столбцу: то же тело, что у «⋮» (действия,
+  // секции цвета и архивации) — проверяем действия и свотчи
+  await window.locator('.board-col__head').first().click({ button: 'right' });
+  await expect(ctx.getByRole('menuitem', { name: 'Переименовать' })).toBeVisible();
+  await expect(ctx.locator('.board-col__swatches .board-col__swatch')).toHaveCount(6);
+  await ctx.getByRole('menuitem', { name: 'Переименовать' }).click();
+  const renameColumn = window.getByRole('dialog', { name: 'Переименование столбца' });
+  await expect(renameColumn).toBeVisible();
+  await window.keyboard.press('Escape');
+  await expect(renameColumn).toHaveCount(0, { timeout: 5000 });
+
+  // 3. Правый клик по доске в сайдбаре: пункты мини-меню «⋮»
+  await window.locator('.sidebar-board').first().click({ button: 'right' });
+  await expect(ctx.getByRole('menuitem', { name: 'Переименовать' })).toBeVisible();
+  await ctx.getByRole('menuitem', { name: 'Переименовать' }).click();
+  const renameBoard = window.getByRole('dialog', { name: 'Переименовать доску' });
+  await expect(renameBoard).toBeVisible();
+  await window.keyboard.press('Escape');
+  await expect(renameBoard).toHaveCount(0, { timeout: 5000 });
+
+  // 4. Правый клик по фону доски (клик мимо столбцов — плитка
+  // «Добавить столбец»): меню создания
+  await window.locator('.board-add').click({ button: 'right' });
+  await expect(ctx.getByRole('menuitem', { name: 'Новая задача' })).toBeVisible();
+  await expect(ctx.getByRole('menuitem', { name: 'Добавить столбец' })).toBeVisible();
+  await ctx.getByRole('menuitem', { name: 'Новая задача' }).click();
+  const newTaskForm = window.getByRole('dialog', { name: 'Новая задача' });
+  await expect(newTaskForm).toBeVisible();
+  await window.keyboard.press('Escape');
+  await expect(newTaskForm).toHaveCount(0, { timeout: 5000 });
+
+  // 5. Esc закрывает открытое меню (после exit-анимации узла нет)
+  await card.first().click({ button: 'right' });
+  await expect(ctx).toBeVisible();
+  await window.keyboard.press('Escape');
+  await expect(ctx).toHaveCount(0, { timeout: 5000 });
+
+  // 6. Правый клик по полю поиска НЕ открывает наше меню: поля
+  // ввода обслуживает нативное меню правки главного процесса
+  // (Electron) — его содержимое живёт на уровне ОС и в e2e не
+  // инспектируется; проверяем только отсутствие .ctx-menu.
+  // Выполняется последним: нативный popup держит ввод в xvfb
+  await window.getByPlaceholder('Поиск по названию, описанию, тегам…  (Ctrl+F)').click({
+    button: 'right',
+  });
+  await expect(ctx).toHaveCount(0, { timeout: 2000 });
 
   await app.close();
 });

@@ -39,6 +39,7 @@ import { ProfileModal } from './components/ProfileModal';
 import { BoardNameModal } from './components/BoardNameModal';
 import { BoardDeleteConfirm } from './components/BoardDeleteConfirm';
 import { ExportDialog } from './components/ExportDialog';
+import { ContextMenu } from './components/ContextMenu';
 import { Fab } from './components/Fab';
 import { BoardPage } from './pages/BoardPage';
 import { AuthScreen } from './components/AuthScreen';
@@ -216,6 +217,10 @@ export default function App() {
 
       {/* Слои поверх интерфейса */}
       <ToastStack />
+      {/* Контекстное меню (v1.33.0): портал в body, содержимое —
+          из contextMenuStore; смонтировано всегда — заодно держит
+          подавление системного Chromium-меню */}
+      <ContextMenu />
       <OnboardingModal />
       <TaskFormModal />
       <TaskDetailModal />

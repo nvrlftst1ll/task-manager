@@ -36,10 +36,20 @@ describe('Fuzz: tags', () => {
     const arbitraryOverride = fc.constantFrom<TagColorValue>('#a1b2c3', '#ff0000', '#0f0');
     fc.assert(
       fc.property(arbitraryTag, arbitraryOverride, (tag, override) => {
-        // Типизированная сборка поэлементно: computed-литерал расширяет
-        // значение до string и не проходит Record<string, TagColorValue>
+        // Типизированная сборка через defineProperty: присваивание
+        // `overrides[tag] = override` для имени «__proto__» НЕ создаёт
+        // собственное свойство (срабатывает setter прототипа, значение-
+        // примитив молча отбрасывается) — фикстура врала «override
+        // задан», а продукт честно видел hasOwnProperty=false и падал
+        // в дефолт (находка глубокого фаззинга seed 1337, ERR-034).
+        // defineProperty создаёт настоящий own-ключ для ЛЮБОГО имени
         const overrides: Record<string, TagColorValue> = {};
-        overrides[tag] = override;
+        Object.defineProperty(overrides, tag, {
+          value: override,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
         expect(resolveTagColor(tag, overrides)).toBe(override);
       }),
     );

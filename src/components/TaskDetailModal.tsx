@@ -13,6 +13,9 @@
 // v1.25.0: окно 80% от размеров приложения; вложения — файлы,
 // картинки и скриншоты из буфера (загружаются сразу — задача
 // существует); кнопка экспорта задачи в zip-архив.
+// v1.32.1: кнопка «Скопировать описание» под правым нижним углом
+// блока описания — та же семантика, что у кнопки в форме задачи
+// (v1.31.1): в буфер уходит сохранённый текст поля.
 // ============================================================
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { colorToHex } from '../lib/color';
@@ -34,6 +37,7 @@ import { Select, ColumnDot, type SelectOption } from './Select';
 import { TagChip } from './TagChip';
 import {
   IconArchive,
+  IconCopy,
   IconExportBox,
   IconPencil,
   IconRotateCcw,
@@ -161,6 +165,47 @@ export function TaskDetailModal() {
     [task, updateTask],
   );
 
+  /**
+   * Копирует описание в буфер обмена (v1.32.1): кнопка под правым
+   * нижним углом блока описания — зеркало кнопки формы задачи
+   * (v1.31.1). В буфер уходит сохранённый текст поля
+   * (task.description) — ровно то, что показывает блок; файл-
+   * продолжение (перелив v1.31.0) остаётся обычным вложением и в
+   * копию не подмешивается — как и в форме на сохранённой задаче.
+   * Буфер — Async Clipboard API с execCommand-фолбэком (паттерн
+   * копирования диагностики в настройках). Блок описания рендерится
+   * только на непустом тексте — состояния «копировать нечего» нет.
+   */
+  const copyDescription = useCallback(async () => {
+    if (!task) return;
+    const text = task.description;
+    if (text === '') return;
+    try {
+      // Основной путь — Async Clipboard API; при отказе (нет прав/
+      // нет user-activation) — скрытая textarea + execCommand
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(text);
+          showToast(t('toast.descriptionCopied'));
+          return;
+        }
+      } catch {
+        // падаем в execCommand-фолбэк ниже
+      }
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      const copied = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      if (copied) showToast(t('toast.descriptionCopied'));
+    } catch (error) {
+      console.error('[taskDetail] не удалось скопировать описание:', error);
+    }
+  }, [task, t, showToast]);
+
   // Быстрое действие доступно, только если дефолтный столбец To Do существует
   const canReturnToTodo =
     task !== null && task.columnId !== 'todo' && columns.some((c) => c.id === 'todo');
@@ -271,10 +316,20 @@ export function TaskDetailModal() {
                   Модал не перемонтируется: описание меняется текстом,
                   остальные поля (селект столбца и т.д.) сохраняют состояние. */}
               <div className="detail__desc">
-                <MarkdownView
-                  text={task.description}
-                  onToggleCheckbox={handleToggleCheckbox}
-                />
+                <MarkdownView text={task.description} onToggleCheckbox={handleToggleCheckbox} />
+              </div>
+              {/* Копирование описания (v1.32.1): та же композиция, что
+                  в форме задачи — ряд .field__desc-foot прижимает
+                  кнопку к правому нижнему углу блока описания */}
+              <div className="field__desc-foot">
+                <button
+                  type="button"
+                  className="btn field__desc-copy"
+                  onClick={() => void copyDescription()}
+                >
+                  <IconCopy size={15} />
+                  {t('detail.copyDescription')}
+                </button>
               </div>
             </div>
           )}
@@ -323,15 +378,17 @@ export function TaskDetailModal() {
               <button
                 type="button"
                 className="btn btn--ghost"
-                onClick={() =>
-                  openExportDialog({ kind: 'task', id: task.id, name: task.title })
-                }
+                onClick={() => openExportDialog({ kind: 'task', id: task.id, name: task.title })}
               >
                 <IconExportBox size={14} />
                 {t('detail.export')}
               </button>
             )}
-            <button type="button" className="btn btn--danger-ghost" onClick={() => askDelete(task.id)}>
+            <button
+              type="button"
+              className="btn btn--danger-ghost"
+              onClick={() => askDelete(task.id)}
+            >
               <IconTrash size={14} />
               {t('common.delete')}
             </button>

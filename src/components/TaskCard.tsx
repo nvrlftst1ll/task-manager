@@ -7,6 +7,9 @@
 // Если в описании есть чек-лист — рядом со сниппетом значок
 // прогресса «☑ 2/5» (checkboxProgress, интерактивные чек-боксы —
 // в модале деталей).
+// v1.33.0: правый клик открывает контекстное меню быстрых
+// действий — детали, редактирование, экспорт, архив (для
+// выполненных) и удаление; во время drag меню не открывается.
 // ============================================================
 import { memo, useMemo } from 'react';
 import { useDraggable } from '@dnd-kit/core';
@@ -17,8 +20,11 @@ import { useTranslation } from '../lib/i18n';
 import { checkboxProgress, markdownToPlain } from '../lib/markdown';
 import { resolveTagColor } from '../lib/tags';
 import { useTagsStore } from '../store/tagsStore';
+import { useTasksStore } from '../store/tasksStore';
 import { useUiStore } from '../store/uiStore';
-import { IconCalendar } from './icons';
+import { useContextMenuStore } from '../store/contextMenuStore';
+import { ContextMenuItems, type ContextMenuItem } from './ContextMenu';
+import { IconArchive, IconCalendar, IconExportBox, IconInfo, IconPencil, IconTrash } from './icons';
 import { TagChip } from './TagChip';
 
 // ============================================================
@@ -76,9 +82,7 @@ export const TaskCardView = memo(function TaskCardView({
   const checklist = useMemo(() => checkboxProgress(task.description), [task.description]);
 
   return (
-    <article
-      className={`task-card${overlay ? ' task-card--overlay' : ''}`}
-    >
+    <article className={`task-card${overlay ? ' task-card--overlay' : ''}`}>
       <div className="task-card__top">
         <span className={`chip chip--prio-${task.priority}`}>{t(`priority.${task.priority}`)}</span>
         {overdue && <span className="task-card__overdue">{t('card.overdue')}</span>}
@@ -128,8 +132,20 @@ export const TaskCardView = memo(function TaskCardView({
  * обёртку, и презентацию целиком (замер: полный ре-рендер доски
  * из 500 карточек ~26 мс → ~0.4 мс при неизменных задачах).
  */
-export const TaskCard = memo(function TaskCard({ task, isDone = false }: { task: Task; isDone?: boolean }) {
+export const TaskCard = memo(function TaskCard({
+  task,
+  isDone = false,
+}: {
+  task: Task;
+  isDone?: boolean;
+}) {
   const openDetail = useUiStore((s) => s.openDetail);
+  const openForm = useUiStore((s) => s.openForm);
+  const askDelete = useUiStore((s) => s.askDelete);
+  const openExportDialog = useUiStore((s) => s.openExportDialog);
+  const archiveTask = useTasksStore((s) => s.archiveTask);
+  const openContextMenu = useContextMenuStore((s) => s.openMenu);
+  const { t } = useTranslation();
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: task.id,
   });
@@ -145,6 +161,59 @@ export const TaskCard = memo(function TaskCard({ task, isDone = false }: { task:
       {...attributes}
       {...listeners}
       onClick={() => openDetail(task.id)}
+      onContextMenu={(event) => {
+        // Во время drag правый клик игнорируем (сенсор держит
+        // карточку); иначе — меню быстрых действий в точке курсора
+        if (isDragging) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const items: ContextMenuItem[] = [
+          {
+            key: 'details',
+            label: t('ctx.openDetails'),
+            icon: <IconInfo size={15} />,
+            onSelect: () => openDetail(task.id),
+          },
+          {
+            key: 'edit',
+            label: t('detail.edit'),
+            icon: <IconPencil size={15} />,
+            onSelect: () => openForm('edit', task.id),
+          },
+          {
+            key: 'export',
+            label: t('detail.export'),
+            icon: <IconExportBox size={15} />,
+            onSelect: () => openExportDialog({ kind: 'task', id: task.id, name: task.title }),
+          },
+          // «В архив» — только для выполненных (тот же признак,
+          // что у кнопки в деталях: столбец с isDone)
+          ...(isDone
+            ? [
+                {
+                  key: 'archive',
+                  label: t('detail.archive'),
+                  icon: <IconArchive size={15} />,
+                  onSelect: () => void archiveTask(task.id),
+                },
+              ]
+            : []),
+          {
+            key: 'delete',
+            label: t('common.delete'),
+            icon: <IconTrash size={15} />,
+            danger: true,
+            separatorBefore: true,
+            onSelect: () => askDelete(task.id),
+          },
+        ];
+        openContextMenu(
+          event.clientX,
+          event.clientY,
+          <ContextMenuItems items={items} />,
+          t('detail.title'),
+        );
+      }}
       onKeyDown={(event) => {
         // Space отдан dnd-kit (старт drag с клавиатуры), Enter — детали
         if (event.key === 'Enter') {

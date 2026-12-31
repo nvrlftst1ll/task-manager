@@ -1,6 +1,6 @@
 // ============================================================
-// Живая проверка кнопки копирования описания v1.31.1 (не входит
-// в CI-набор):
+// Живая проверка кнопки копирования описания v1.31.1 + v1.32.1
+// (не входит в CI-набор):
 //  1. Кнопка «Скопировать описание» стоит ПОД ПРАВЫМ НИЖНИМ углом
 //     поля описания: правый край совпадает с правым краем textarea
 //     (допуск 2px), зазор снизу — один гэп .field (≈8px)
@@ -11,6 +11,9 @@
 //     вставка 12 000 символов копируется обратно целиком
 //  5. Ряд подсказок (счётчик/Markdown) остаётся ПОД кнопкой —
 //     кнопка прижата к углу поля, а не к концу блока
+//  6. v1.32.1 — в деталях задачи кнопка стоит под правым нижним
+//     углом БЛОКА описания (.detail__desc) и кладёт в буфер
+//     исходный Markdown-текст поля (с маркерами, не рендер)
 // Запуск: DISPLAY=:99 CI=true node tests/e2e/verify-copy-button.mjs
 // ============================================================
 import { _electron as electron } from 'playwright';
@@ -139,6 +142,70 @@ try {
   await button.click();
   const clipboard3 = await app.evaluate(({ clipboard }) => clipboard.readText());
   report('из предпросмотра копирование работает', clipboard3 === longText);
+
+  // 7. Детали задачи (v1.32.1): та же кнопка под правым нижним углом
+  // БЛОКА описания (.detail__desc); в буфер уходит исходный
+  // Markdown-текст поля — с маркерами ** и чек-листами, не рендер
+  await window.keyboard.press('Escape'); // закрываем форму с длинным текстом
+  await window.keyboard.press('Control+n');
+  const detailTitle = `verify-copy-detail-${Date.now()}`;
+  await window.getByPlaceholder('Что нужно сделать?').fill(detailTitle);
+  const detailDescription = `Вылет **в 9:00**\n\n- [ ] посадочные\n- [x] паспорт`;
+  await window.getByPlaceholder('Детали, ссылки, критерии готовности…').fill(detailDescription);
+  await window
+    .getByRole('dialog', { name: 'Новая задача' })
+    .getByRole('button', { name: 'Создать задачу' })
+    .click();
+  await window.locator('.task-card', { hasText: detailTitle }).first().click();
+  const detailDialog = window.getByRole('dialog', { name: 'Детали задачи' });
+  await detailDialog.locator('.detail__desc').waitFor({ timeout: 5000 });
+  const detailButton = detailDialog.getByRole('button', { name: 'Скопировать описание' });
+  report('в деталях кнопка видна', await detailButton.isVisible());
+
+  const descBox = await detailDialog.locator('.detail__desc').boundingBox();
+  const detailBtn = await detailButton.boundingBox();
+  const rightDeltaDetail = Math.abs(descBox.x + descBox.width - (detailBtn.x + detailBtn.width));
+  const belowGapDetail = detailBtn.y - (descBox.y + descBox.height);
+  report(
+    'в деталях правый край кнопки совпадает с правым краем блока описания',
+    rightDeltaDetail <= 2,
+    `дельта ${rightDeltaDetail.toFixed(1)}px (допуск 2px)`,
+  );
+  report(
+    'в деталях кнопка стоит под блоком описания',
+    // Зазор = flex-gap .field (--space-2, 4px) — тот же ритм, что у
+    // блока предпросмотра в форме (textarea в редакторе добавляет
+    // свой margin, блок — нет); допуск снизу 2px покрывает
+    // субпиксельное округление (3.9px на дробной высоте блока)
+    belowGapDetail >= 2 && belowGapDetail <= 16,
+    `зазор ${belowGapDetail.toFixed(1)}px`,
+  );
+
+  await detailButton.click();
+  const clipboard4 = await app.evaluate(({ clipboard }) => clipboard.readText());
+  report(
+    'из деталей буфер получает исходный Markdown-текст',
+    clipboard4 === detailDescription,
+    `буфер ${clipboard4.length} символов`,
+  );
+
+  // 8. Задача без описания: блока и кнопки в деталях нет —
+  // копировать нечего, кнопка не рендерится
+  await window.keyboard.press('Escape');
+  await window.keyboard.press('Control+n');
+  const noDescTitle = `verify-copy-nodesc-${Date.now()}`;
+  await window.getByPlaceholder('Что нужно сделать?').fill(noDescTitle);
+  await window
+    .getByRole('dialog', { name: 'Новая задача' })
+    .getByRole('button', { name: 'Создать задачу' })
+    .click();
+  await window.locator('.task-card', { hasText: noDescTitle }).first().click();
+  const noDescDialog = window.getByRole('dialog', { name: 'Детали задачи' });
+  await noDescDialog.waitFor({ timeout: 5000 });
+  report(
+    'без описания кнопки в деталях нет',
+    (await noDescDialog.getByRole('button', { name: 'Скопировать описание' }).count()) === 0,
+  );
 } finally {
   await app.close();
 }

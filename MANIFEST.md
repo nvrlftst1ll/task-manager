@@ -1,4 +1,4 @@
-# MANIFEST — Task Manager (v1.32.0)
+# MANIFEST — Task Manager (v1.33.0)
 
 > Назначение: таблица «файл / папка → назначение → этап» для проверки полноты
 > поставки за 10 секунд (методология Based v1.1.5, Этап 7). Столбец «Этап» —
@@ -16,7 +16,23 @@
 > существующих файлов — CustomThemeEditorModal.tsx (раскладка
 > половин + сцена), i18n.ts (ключ предпросмотра), global.css
 > (.ct-editor-modal/.ctp-*), app.spec.ts и verify-sidebar-theme.mjs
-> (проверки раскладки)).
+> (проверки раскладки); актуализация 2027-01-01: v1.32.1 — кнопка
+> копирования описания в окне «Детали задачи», правки только
+> существующих файлов — TaskDetailModal.tsx/i18n.ts (ключ
+> detail.copyDescription), tests/unit/i18n.spec.ts (requiredKeys),
+> app.spec.ts (новый e2e-тест) и verify-copy-button.mjs (секция
+> v1.32.1; ERR-032 — допуск зазора); v1.33.0 — контекстные меню
+> по правой кнопке (полный набор): НОВЫЕ файлы —
+> src/components/ContextMenu.tsx (портал-примитив + ContextMenuItems),
+> src/store/contextMenuStore.ts, src/lib/contextMenu.ts
+> (placeContextMenu), electron/ipc/contextMenu.ts (нативное меню
+> полей ввода), tests/unit/contextMenu.spec.ts,
+> tests/fuzz/contextMenu.fuzz.spec.ts (ERR-033),
+> tests/e2e/verify-context-menu.mjs; правки существующих —
+> TaskCard/TaskColumn (извлечение ColumnMenuBody)/AppSidebar/
+> KanbanBoard/App/i18n/global.css/main.ts (подключение),
+> tests/fuzz/tags.fuzz.spec.ts (ERR-034), app.spec.ts (новый
+> e2e-тест; ERR-035 — грейс на скролл в ContextMenu.tsx)).
 
 > **Чек-лист использования скиллов (Based v1.1.5, гейт 7.5):** заполнен в
 > `handoff.md`, раздел «Использованные скиллы» — 5/5 применены
@@ -46,13 +62,13 @@
 | `playwright.config.ts` | E2E-конфиг Playwright (Electron) | 5 |
 | `tsconfig.json`, `tsconfig.electron.json` | TypeScript: renderer и electron-код | 1 |
 | `electron/native/haze-blur/` | Vendored npm-пакет скруглённого размытия (MIT, haze 0.4.0): index.js/index.d.ts + bin/x64/haze.dll — file:-зависимость, koffi FFI; asarUnpack для DLL (v1.30.0, ERR-029) | 4 |
-| `electron/` | Main-процесс: `main.ts`, `preload.ts` (contextBridge, sandbox), `ipc/` (database, settings, repositories, notifications, menu, windows, windowBlur — размытие за окном с формой compat/rounded и журналом bg-blur.log, v1.29.0–v1.30.1) | 1–5 |
+| `electron/` | Main-процесс: `main.ts`, `preload.ts` (contextBridge, sandbox), `ipc/` (database, settings, repositories, notifications, menu, windows, windowBlur — размытие за окном с формой compat/rounded и журналом bg-blur.log, v1.29.0–v1.30.1; contextMenu — нативное меню правки полей ввода RU/EN, v1.33.0) | 1–5 |
 | `src/` | Renderer (React 18): `components/` (включая AppSidebar — v1.22.0), `store/` (Zustand), `lib/` (чистая логика), `pages/`, `hooks/` (useHotkeys, usePopoverFlip, useTheme, useClosing — v1.21.0, useDeadlineToast — v1.22.0, useWindowShape — v1.23.0), `styles/global.css`, `types/`, `assets/fonts/` (43 woff2: Roboto/Inter/JetBrains Mono/Monaspace Neon v1.21.0 + OpenMono/Product Sans/IBM Plex Sans Variable/YouTube Marquee v1.27.0), `App.tsx`, `main.tsx` | 1–5 |
 | `index.html` | Точка входа renderer для Vite | 1 |
-| `tests/unit/` | Unit-тесты: 16 файлов (последний прогон v1.32.0: unit+регрессия 461/461 — descriptionOverflow.spec.ts: лимит описания 10000, UTF-8-упаковка излишка, суффиксы имён вложений) | 5 |
+| `tests/unit/` | Unit-тесты: 17 файлов (последний прогон v1.33.0: unit+регрессия 474/474 — contextMenu.spec.ts: геометрия placeContextMenu + шаблон нативного меню правки, v1.33.0) | 5 |
 | `tests/integration/` | Integration-тесты SQLite-репозиториев: 114 тестов (in-memory, ABI Node) | 5 |
 | `tests/e2e/` | E2E-сценарии Playwright: 19 тестов (Xvfb + CI=true; v1.32.0 — раскладка редактора тем 80% с предпросмотром) + `verify-*.mjs` живые проверки (sidebar-theme — v1.32.0: окно 80% + половины + сцена, startup, animations, closing-race, fonts — v1.27.0, bg-effects — v1.28.0, copy-button — v1.31.1: геометрия кнопки под правым углом поля + буфер) | 5 |
-| `tests/fuzz/` | Property-тесты fast-check: 37 свойств (format, color, validation, markdown, columns, tags, boardScroll) + `fuzz.setup.ts` | 6 |
+| `tests/fuzz/` | Property-тесты fast-check: 40 свойств (format, color, validation, markdown, columns, tags, boardScroll, contextMenu — вписывание меню в вьюпорт, ERR-033) + `fuzz.setup.ts` | 6 |
 | `tests/regression/` | Контрпримеры фаззинга: `tags-prototype-key.spec.ts` (3 теста, ERR-017) | 6 |
 | `fixtures/` | Тестовые данные и seed (`.gitkeep`; наполняется по мере необходимости) | 1–6 |
 | `figma/` | Кит переноса дизайна: `design-tokens.json` (Tokens Studio, light/dark/core + 5 профилей), `plugin/` (manifest.json + code.js — генератор 13 экранов v1.22.0), `export/` (скриптовый конвейер регенерации `.fig`: мок Figma API + движок auto-layout + Kiwi-сериализация, см. figma/export/README.md), `README.md` (инструкция переноса) | 4 |
@@ -66,6 +82,7 @@
 | `scripts/make-readme-shots.py` | Пост-обработка сырых скриншотов в showcase-карточки (Pillow): радиус 28px, тень, градиентные подложки | 4 |
 | `tests/e2e/readme-shots.mjs` | Сценарий снятия скриншотов: запуск собранного приложения, демо-профиль, наполнение через `window.taskApi`, смена тем | 4 |
 | `tests/e2e/verify-closing-race.mjs` | Регрессионная проверка ERR-027 (v1.26.5): синтетический клик клона темы посреди exit-фазы закрытия модалки — имя нового диалога «(копия 2)», не от переиспользованного инстанса | 5 |
+| `tests/e2e/verify-context-menu.mjs` | Живая проверка контекстных меню v1.33.0 (21 пункт): геометрия у курсора, составы меню карточки/столбца/доски/фона, пикер «Свой цвет» внутри меню, прижатие к краю в минимальном окне, подавление системного меню, поле ввода | 5 |
 | `tests/e2e/verify-bg-effects.mjs` | Живая проверка эффектов фона приложения (v1.28.0): слайдеры вкладки «Фон», живой предпросмотр (--bg-surface/--bg-blur/backdrop-filter .app-shell), сохранение+активация, переоткрытие редактора; v1.30.1 — проводка настройки blurShape и тихий IPC на не-Win10; v1.30.3 — burst-ресайзы setBounds из главного процесса: окно живо, эффекты/IPC не сброшены | 5 |
 | `CHANGELOG.md` | История релизов 1.0.0 → 1.30.3 (Keep a Changelog 1.1.0) | 1, 4 |
 | `MANIFEST.md` | Полнота поставки (этот файл) | 7 |

@@ -59,11 +59,14 @@ import {
 } from '../lib/boardScroll';
 import { useTasksStore } from '../store/tasksStore';
 import { useColumnsStore } from '../store/columnsStore';
+import { useUiStore } from '../store/uiStore';
+import { useContextMenuStore } from '../store/contextMenuStore';
 import { TaskColumn } from './TaskColumn';
 import { TaskCardView } from './TaskCard';
+import { ContextMenuItems } from './ContextMenu';
 import { ColumnFormModal, type ColumnFormState } from './ColumnFormModal';
 import { ColumnConfirmDialog } from './ColumnConfirmDialog';
-import { IconPlus } from './icons';
+import { IconColumns, IconPlus } from './icons';
 
 // Space стартует и завершает клавиатурное перетаскивание; Enter
 // оставлен карточке (открыть детали), Esc — отмена drag
@@ -84,6 +87,8 @@ export function KanbanBoard({ tasks }: { tasks: Task[] }) {
   const columns = useColumnsStore((s) => s.columns);
   const moveTask = useTasksStore((s) => s.moveTask);
   const reorderColumns = useColumnsStore((s) => s.reorder);
+  const openForm = useUiStore((s) => s.openForm);
+  const openContextMenu = useContextMenuStore((s) => s.openMenu);
   const { t } = useTranslation();
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [activeColumnId, setActiveColumnId] = useState<string | null>(null);
@@ -133,10 +138,8 @@ export function KanbanBoard({ tasks }: { tasks: Task[] }) {
       // горизонтальную прокрутку доски — оба скроллбара реагировали
       // на одно движение (репорт о двух скроллбарах)
       const target = event.target;
-      const column =
-        target instanceof Element ? target.closest('.board-col') : null;
-      const list =
-        column instanceof HTMLElement ? column.querySelector('.board-col__list') : null;
+      const column = target instanceof Element ? target.closest('.board-col') : null;
+      const list = column instanceof HTMLElement ? column.querySelector('.board-col__list') : null;
       if (list instanceof HTMLElement && canScrollVertically(list, event.deltaY)) {
         return;
       }
@@ -268,7 +271,37 @@ export function KanbanBoard({ tasks }: { tasks: Task[] }) {
         setActiveColumnId(null);
       }}
     >
-      <div className="board" ref={boardRef}>
+      <div
+        className="board"
+        ref={boardRef}
+        onContextMenu={(event) => {
+          // Правый клик по фону доски (заголовки/списки столбцов и
+          // карточки перехватывают клик собой) — меню создания:
+          // как правый клик по рабочему столу ОС
+          event.preventDefault();
+          openContextMenu(
+            event.clientX,
+            event.clientY,
+            <ContextMenuItems
+              items={[
+                {
+                  key: 'new-task',
+                  label: t('board.newTask'),
+                  icon: <IconPlus size={15} />,
+                  onSelect: () => openForm('create'),
+                },
+                {
+                  key: 'add-column',
+                  label: t('board.addColumn'),
+                  icon: <IconColumns size={15} />,
+                  onSelect: () => setColumnForm({ mode: 'create' }),
+                },
+              ]}
+            />,
+            t('ctx.name'),
+          );
+        }}
+      >
         {/* SortableContext: перетаскивание столбцов за грип; items —
             id столбцов в текущем порядке. Плитка «Добавить столбец»
             не участвует в сортировке (вне контекста и без useSortable) */}
