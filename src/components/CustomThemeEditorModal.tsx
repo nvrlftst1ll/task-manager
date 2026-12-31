@@ -34,6 +34,14 @@
 // Значения по умолчанию (непрозрачно/без размытия/без градиентов)
 // не пишутся в тему: старые темы открываются с нейтральными
 // настройками, вид неотличим от созданных до v1.19.0/v1.24.0/v1.28.0.
+//
+// v1.32.0 — окно редактора занимает 80% окна приложения (80vw ×
+// 80vh, класс .ct-editor-modal у Modal, зеркально окну настроек
+// v1.20.0) и поделено пополам: слева панель редактора (было узким
+// 480px-окном), справа — окно живого предпросмотра (ThemePreviewPane,
+// запрос: «на правую половину добавь окно предпросмотра»):
+// миниатюра приложения из настоящих классов (шапка, сайдбар, доска,
+// попап, тост), перекрашивается тем же preview-драйфтом.
 // ============================================================
 import { useEffect, useState, type FormEvent } from 'react';
 import {
@@ -65,7 +73,7 @@ import { useCustomThemesStore } from '../store/customThemesStore';
 import { useUiStore } from '../store/uiStore';
 import { ColorPicker } from './ColorPicker';
 import { Modal } from './Modal';
-import { IconRotateCcw } from './icons';
+import { IconCalendar, IconMinus, IconRotateCcw, IconSquare, IconX } from './icons';
 
 interface CustomThemeEditorModalProps {
   open: boolean;
@@ -93,7 +101,8 @@ interface CustomThemeEditorModalProps {
 }
 
 /** Ключ слота с развёрнутым пикером: цвет поверхности, слот тонкой настройки или второй цвет градиента. */
-type PickerSlot = keyof CustomThemeColors | 'appGradientTo' | 'columnGradientTo' | 'sidebarGradientTo';
+type PickerSlot =
+  keyof CustomThemeColors | 'appGradientTo' | 'columnGradientTo' | 'sidebarGradientTo';
 
 /** Вкладки редактора (v1.24.0): порядок в сегмент-контроле. */
 type EditorTab = 'base' | 'background' | 'columns' | 'sidebar' | 'details';
@@ -556,192 +565,329 @@ function CustomThemeEditor({
   );
 
   return (
-    <form className="form" onSubmit={(e) => void handleSubmit(e)} noValidate>
-      <label className="field">
-        <span className="field__label">{t('themeEditor.name')}</span>
-        <input
-          className={`input${error ? ' input--error' : ''}`}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder={t('themeEditor.namePlaceholder')}
-          maxLength={MAX_CUSTOM_THEME_NAME_LENGTH}
-          autoFocus
-          aria-invalid={Boolean(error)}
-        />
-        {error && <span className="field__error">{error}</span>}
-      </label>
+    <form className="form ct-editor-layout" onSubmit={(e) => void handleSubmit(e)} noValidate>
+      {/* v1.32.0 — окно редактора занимает 80% окна приложения
+          (класс .ct-editor-modal у Modal) и поделено пополам: слева
+          панель редактора (имя + вкладки + панель активной вкладки +
+          футер, собственный скролл), справа — сцена живого
+          предпросмотра (ThemePreviewPane) */}
+      <div className="ct-editor-pane">
+        <label className="field">
+          <span className="field__label">{t('themeEditor.name')}</span>
+          <input
+            className={`input${error ? ' input--error' : ''}`}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={t('themeEditor.namePlaceholder')}
+            maxLength={MAX_CUSTOM_THEME_NAME_LENGTH}
+            autoFocus
+            aria-invalid={Boolean(error)}
+          />
+          {error && <span className="field__error">{error}</span>}
+        </label>
 
-      {/* v1.24.0 — сегмент-контрол вкладок: настройки разложены по
+        {/* v1.24.0 — сегмент-контрол вкладок: настройки разложены по
           поверхностям. Переключение сворачивает открытый пикер
           (строки других вкладок размонтируются) */}
-      <div className="ct-tabs" role="tablist" aria-label={t('themeEditor.tabsLabel')}>
-        {EDITOR_TABS.map(({ key, labelKey }) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            id={`ct-tab-${key}`}
-            aria-selected={tab === key}
-            className={`ct-tab${tab === key ? ' ct-tab--active' : ''}`}
-            onClick={() => {
-              setTab(key);
-              setOpenColor(null);
-            }}
-          >
-            {t(labelKey)}
-          </button>
-        ))}
-      </div>
+        <div className="ct-tabs" role="tablist" aria-label={t('themeEditor.tabsLabel')}>
+          {EDITOR_TABS.map(({ key, labelKey }) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              id={`ct-tab-${key}`}
+              aria-selected={tab === key}
+              className={`ct-tab${tab === key ? ' ct-tab--active' : ''}`}
+              onClick={() => {
+                setTab(key);
+                setOpenColor(null);
+              }}
+            >
+              {t(labelKey)}
+            </button>
+          ))}
+        </div>
 
-      <div role="tabpanel" aria-labelledby={`ct-tab-${tab}`}>
-        {tab === 'base' && renderColorsField(BASE_TAB_KEYS.map(renderBaseColorRow))}
+        <div role="tabpanel" aria-labelledby={`ct-tab-${tab}`}>
+          {tab === 'base' && renderColorsField(BASE_TAB_KEYS.map(renderBaseColorRow))}
 
-        {tab === 'background' && (
-          <>
-            {renderColorsField(renderBaseColorRow('appBg'))}
-            {/* v1.28.0 — эффекты фона приложения: прозрачность + размытие,
+          {tab === 'background' && (
+            <>
+              {renderColorsField(renderBaseColorRow('appBg'))}
+              {/* v1.28.0 — эффекты фона приложения: прозрачность + размытие,
                 зеркально столбцам/сайдбару */}
-            <div className="field">
-              <span className="field__label">{t('themeEditor.bgEffects')}</span>
-              <div className="ct-effects">
-                {renderSlider(
-                  t('themeEditor.bgOpacity'),
-                  appBgEffects.opacity,
-                  '%',
-                  COLUMN_OPACITY_RANGE,
-                  (opacity) => setAppBgEffects((prev) => ({ ...prev, opacity })),
-                )}
-                {renderSlider(
-                  t('themeEditor.bgBlur'),
-                  appBgEffects.blur,
-                  'px',
-                  COLUMN_BLUR_RANGE,
-                  (blur) => setAppBgEffects((prev) => ({ ...prev, blur })),
-                )}
+              <div className="field">
+                <span className="field__label">{t('themeEditor.bgEffects')}</span>
+                <div className="ct-effects">
+                  {renderSlider(
+                    t('themeEditor.bgOpacity'),
+                    appBgEffects.opacity,
+                    '%',
+                    COLUMN_OPACITY_RANGE,
+                    (opacity) => setAppBgEffects((prev) => ({ ...prev, opacity })),
+                  )}
+                  {renderSlider(
+                    t('themeEditor.bgBlur'),
+                    appBgEffects.blur,
+                    'px',
+                    COLUMN_BLUR_RANGE,
+                    (blur) => setAppBgEffects((prev) => ({ ...prev, blur })),
+                  )}
+                </div>
+                <p className="settings__hint">{t('themeEditor.bgEffectsHint')}</p>
               </div>
-              <p className="settings__hint">{t('themeEditor.bgEffectsHint')}</p>
-            </div>
-            {renderGradientCard({
-              label: t('themeEditor.gradientBg'),
-              base: colors.appBg,
-              gradient: appGradient,
-              slot: 'appGradientTo',
-              onToggle: setAppGradient,
-              onAngle: (angle) =>
-                setAppGradient((prev) => (prev === null ? prev : { ...prev, angle })),
-            })}
-            <p className="settings__hint">{t('themeEditor.gradientsHint')}</p>
-          </>
-        )}
+              {renderGradientCard({
+                label: t('themeEditor.gradientBg'),
+                base: colors.appBg,
+                gradient: appGradient,
+                slot: 'appGradientTo',
+                onToggle: setAppGradient,
+                onAngle: (angle) =>
+                  setAppGradient((prev) => (prev === null ? prev : { ...prev, angle })),
+              })}
+              <p className="settings__hint">{t('themeEditor.gradientsHint')}</p>
+            </>
+          )}
 
-        {tab === 'columns' && (
-          <>
-            {renderColorsField(renderBaseColorRow('columns'))}
-            <div className="field">
-              <span className="field__label">{t('themeEditor.effects')}</span>
-              <div className="ct-effects">
-                {renderSlider(
-                  t('themeEditor.columnOpacity'),
-                  effects.opacity,
-                  '%',
-                  COLUMN_OPACITY_RANGE,
-                  (opacity) => setEffects((prev) => ({ ...prev, opacity })),
-                )}
-                {renderSlider(
-                  t('themeEditor.columnBlur'),
-                  effects.blur,
-                  'px',
-                  COLUMN_BLUR_RANGE,
-                  (blur) => setEffects((prev) => ({ ...prev, blur })),
-                )}
+          {tab === 'columns' && (
+            <>
+              {renderColorsField(renderBaseColorRow('columns'))}
+              <div className="field">
+                <span className="field__label">{t('themeEditor.effects')}</span>
+                <div className="ct-effects">
+                  {renderSlider(
+                    t('themeEditor.columnOpacity'),
+                    effects.opacity,
+                    '%',
+                    COLUMN_OPACITY_RANGE,
+                    (opacity) => setEffects((prev) => ({ ...prev, opacity })),
+                  )}
+                  {renderSlider(
+                    t('themeEditor.columnBlur'),
+                    effects.blur,
+                    'px',
+                    COLUMN_BLUR_RANGE,
+                    (blur) => setEffects((prev) => ({ ...prev, blur })),
+                  )}
+                </div>
+                <p className="settings__hint">{t('themeEditor.effectsHint')}</p>
               </div>
-              <p className="settings__hint">{t('themeEditor.effectsHint')}</p>
-            </div>
-            {renderGradientCard({
-              label: t('themeEditor.gradientColumns'),
-              base: colors.columns,
-              gradient: columnGradient,
-              slot: 'columnGradientTo',
-              onToggle: setColumnGradient,
-              onAngle: (angle) =>
-                setColumnGradient((prev) => (prev === null ? prev : { ...prev, angle })),
-            })}
-          </>
-        )}
+              {renderGradientCard({
+                label: t('themeEditor.gradientColumns'),
+                base: colors.columns,
+                gradient: columnGradient,
+                slot: 'columnGradientTo',
+                onToggle: setColumnGradient,
+                onAngle: (angle) =>
+                  setColumnGradient((prev) => (prev === null ? prev : { ...prev, angle })),
+              })}
+            </>
+          )}
 
-        {/* v1.24.0 — сайдбар: цвет (слот «Авто» = карточки) +
+          {/* v1.24.0 — сайдбар: цвет (слот «Авто» = карточки) +
             прозрачность/размытие + градиент, зеркально столбцам */}
-        {tab === 'sidebar' && (
-          <>
-            {renderColorsField(renderSlotRow('sidebar'))}
-            <div className="field">
-              <span className="field__label">{t('themeEditor.sidebarEffects')}</span>
-              <div className="ct-effects">
-                {renderSlider(
-                  t('themeEditor.sidebarOpacity'),
-                  sidebarEffects.opacity,
-                  '%',
-                  COLUMN_OPACITY_RANGE,
-                  (opacity) => setSidebarEffects((prev) => ({ ...prev, opacity })),
-                )}
-                {renderSlider(
-                  t('themeEditor.sidebarBlur'),
-                  sidebarEffects.blur,
-                  'px',
-                  COLUMN_BLUR_RANGE,
-                  (blur) => setSidebarEffects((prev) => ({ ...prev, blur })),
-                )}
+          {tab === 'sidebar' && (
+            <>
+              {renderColorsField(renderSlotRow('sidebar'))}
+              <div className="field">
+                <span className="field__label">{t('themeEditor.sidebarEffects')}</span>
+                <div className="ct-effects">
+                  {renderSlider(
+                    t('themeEditor.sidebarOpacity'),
+                    sidebarEffects.opacity,
+                    '%',
+                    COLUMN_OPACITY_RANGE,
+                    (opacity) => setSidebarEffects((prev) => ({ ...prev, opacity })),
+                  )}
+                  {renderSlider(
+                    t('themeEditor.sidebarBlur'),
+                    sidebarEffects.blur,
+                    'px',
+                    COLUMN_BLUR_RANGE,
+                    (blur) => setSidebarEffects((prev) => ({ ...prev, blur })),
+                  )}
+                </div>
+                <p className="settings__hint">{t('themeEditor.sidebarEffectsHint')}</p>
               </div>
-              <p className="settings__hint">{t('themeEditor.sidebarEffectsHint')}</p>
-            </div>
-            {renderGradientCard({
-              label: t('themeEditor.sidebarGradient'),
-              base: colors.sidebar ?? colors.cards,
-              gradient: sidebarGradient,
-              slot: 'sidebarGradientTo',
-              onToggle: setSidebarGradient,
-              onAngle: (angle) =>
-                setSidebarGradient((prev) => (prev === null ? prev : { ...prev, angle })),
-            })}
-          </>
-        )}
+              {renderGradientCard({
+                label: t('themeEditor.sidebarGradient'),
+                base: colors.sidebar ?? colors.cards,
+                gradient: sidebarGradient,
+                slot: 'sidebarGradientTo',
+                onToggle: setSidebarGradient,
+                onAngle: (angle) =>
+                  setSidebarGradient((prev) => (prev === null ? prev : { ...prev, angle })),
+              })}
+            </>
+          )}
 
-        {/* v1.22.0 — группы слотов тонкой настройки. Каждый слот
+          {/* v1.22.0 — группы слотов тонкой настройки. Каждый слот
             имеет состояние «Авто» (пунктирная точка + курсив):
             значение не задано и выводится из базовых цветов;
             кнопка-сброс рядом со строкой возвращает слот в «Авто».
             Пикер в «Авто» сидируется производным значением —
             предпросмотр показывает его как есть */}
-        {tab === 'details' &&
-          SLOT_GROUPS.map((group) => (
-            <div className="field" key={group.labelKey}>
-              <span className="field__label">{t(group.labelKey)}</span>
-              <div className="ct-rows" role="group" aria-label={t(group.labelKey)}>
-                {group.keys.map(renderSlotRow)}
+          {tab === 'details' &&
+            SLOT_GROUPS.map((group) => (
+              <div className="field" key={group.labelKey}>
+                <span className="field__label">{t(group.labelKey)}</span>
+                <div className="ct-rows" role="group" aria-label={t(group.labelKey)}>
+                  {group.keys.map(renderSlotRow)}
+                </div>
+              </div>
+            ))}
+        </div>
+
+        <footer className="modal__foot">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              // Отмена: preview снимется при размонтировании — доска
+              // вернётся к активной теме/профилю
+              onClose();
+            }}
+          >
+            {t('common.cancel')}
+          </button>
+          <button type="submit" className="btn btn--primary" disabled={saving}>
+            {saving ? t('common.saving') : t('common.save')}
+          </button>
+        </footer>
+      </div>
+
+      {/* Правая половина окна — предпросмотр (v1.32.0) */}
+      <ThemePreviewPane />
+    </form>
+  );
+}
+
+/**
+ * Правая половина окна редактора — живой предпросмотр (v1.32.0,
+ * запрос: «на правую половину добавь окно предпросмотра»).
+ * Миниатюра всего приложения: шапка-тайтлбар, сайдбар, доска со
+ * столбцами и карточками, всплывающее окно и тост. Элементы —
+ * настоящие классы приложения (board-col, task-card, chip, btn,
+ * toast), а цвета читаются из тех же CSS-переменных, что драйфт
+ * редактора льёт на <html> через preview-стор: правая половина
+ * перекрашивается в реальном времени вместе с доской за окном.
+ * Фон сцены — --bg-surface/--bg-gradient с эффектами вкладки
+ * «Фон» (прозрачность/размытие), сайдбар и столбцы — свои слоты со
+ * своими эффектами, попап — --modal-bg, тост — --toast-bg. Сцена
+ * декоративна: интерактивных элементов нет (кнопки — span с
+ * классом .btn), весь блок aria-hidden — фокус-трап модала в сцену
+ * не заходит, Tab идёт по элементам редактора.
+ */
+function ThemePreviewPane() {
+  const { t } = useTranslation();
+  return (
+    <aside className="ct-preview-pane">
+      <span className="pv__label">{t('themeEditor.preview')}</span>
+
+      <div className="ctp" aria-hidden="true">
+        {/* Шапка окна: слот «Шапка» (--titlebar-bg) */}
+        <header className="ctp__titlebar">
+          <span className="ctp__logo" />
+          <span className="ctp__titlebar-title">Task Manager</span>
+          <span className="ctp__controls">
+            <IconMinus size={9} />
+            <IconSquare size={8} />
+            <IconX size={9} />
+          </span>
+        </header>
+
+        <div className="ctp__body">
+          {/* Сайдбар: слот «Сайдбар» с прозрачностью/размытием */}
+          <nav className="ctp__sidebar">
+            <span className="ctp__sidebar-label">{t('sidebar.boards')}</span>
+            <span className="ctp__boarditem ctp__boarditem--active">
+              <span className="ctp__boarditem-dot ctp__boarditem-dot--amber" />
+              {t('boards.defaultName')}
+            </span>
+            <span className="ctp__boarditem">
+              <span className="ctp__boarditem-dot ctp__boarditem-dot--teal" />
+              {t('boards.createBoardTitle')}
+            </span>
+            <span className="ctp__archive">{t('search.archive')}</span>
+            <span className="ctp__profile">
+              <span className="ctp__profile-avatar">AB</span>
+              {t('settings.tabProfile')}
+            </span>
+          </nav>
+
+          {/* Доска: фон приложения + столбцы (свои поверхности и
+              эффекты) с настоящими карточками задач */}
+          <div className="ctp__board">
+            <section className="board-col board-col--amber ctp__col">
+              <header className="board-col__head">
+                <span className="board-col__dot board-col__dot--amber" />
+                <h2 className="board-col__title">{t('settings.previewColumn')}</h2>
+                <span className="board-col__count">2</span>
+              </header>
+              <ul className="board-col__list">
+                <li className="task-card-wrap">
+                  <article className="task-card">
+                    <div className="task-card__top">
+                      <span className="chip chip--prio-medium">{t('priority.medium')}</span>
+                    </div>
+                    <h4 className="task-card__title">{t('settings.previewTaskTitle')}</h4>
+                    <p className="task-card__desc">{t('settings.previewTaskDesc')}</p>
+                    <div className="task-card__meta">
+                      <span className="task-card__deadline">
+                        <IconCalendar size={13} />
+                        {t('settings.previewDeadline')}
+                      </span>
+                    </div>
+                  </article>
+                </li>
+                <li className="task-card-wrap">
+                  <article className="task-card">
+                    <div className="task-card__top">
+                      <span className="chip chip--prio-low">{t('priority.low')}</span>
+                    </div>
+                    <h4 className="task-card__title">{t('board.newTask')}</h4>
+                  </article>
+                </li>
+              </ul>
+            </section>
+
+            <section className="board-col board-col--emerald ctp__col">
+              <header className="board-col__head">
+                <span className="board-col__dot board-col__dot--emerald" />
+                <h2 className="board-col__title">{t('card.done')}</h2>
+                <span className="board-col__count">1</span>
+              </header>
+              <ul className="board-col__list">
+                <li className="task-card-wrap">
+                  <article className="task-card">
+                    <div className="task-card__top">
+                      <span className="chip chip--prio-low">{t('priority.low')}</span>
+                    </div>
+                    <h4 className="task-card__title">{t('settings.previewTag')}</h4>
+                  </article>
+                </li>
+              </ul>
+            </section>
+
+            {/* Всплывающее окно поверх доски: слот «Модальные окна»
+                (--modal-bg) + кнопка (слот «Кнопки», --btn-bg) */}
+            <div className="ctp__dialog">
+              <span className="ctp__dialog-title">{t('themeEditor.slot.taskDetail')}</span>
+              <p className="ctp__dialog-text">{t('settings.previewTaskDesc')}.</p>
+              <div className="ctp__dialog-actions">
+                <span className="btn">{t('common.cancel')}</span>
+                <span className="btn btn--primary">{t('common.save')}</span>
               </div>
             </div>
-          ))}
+
+            {/* Тост: слоты «Тост» (--toast-bg/--toast-fg) */}
+            <span className="toast toast--success ctp__toast">{t('settings.previewToast')}</span>
+          </div>
+        </div>
       </div>
 
       <p className="settings__hint">{t('themeEditor.previewHint')}</p>
-
-      <footer className="modal__foot">
-        <button
-          type="button"
-          className="btn"
-          onClick={() => {
-            // Отмена: preview снимется при размонтировании — доска
-            // вернётся к активной теме/профилю
-            onClose();
-          }}
-        >
-          {t('common.cancel')}
-        </button>
-        <button type="submit" className="btn btn--primary" disabled={saving}>
-          {saving ? t('common.saving') : t('common.save')}
-        </button>
-      </footer>
-    </form>
+    </aside>
   );
 }
 
@@ -756,7 +902,7 @@ export function CustomThemeEditorModal({
   const title = theme === null ? t('themeEditor.newTitle') : t('themeEditor.editTitle');
 
   return (
-    <Modal open={open} title={title} onClose={onClose} width={480} className="ct-editor">
+    <Modal open={open} title={title} onClose={onClose} width="80vw" className="ct-editor-modal">
       {open && <CustomThemeEditor theme={theme} initial={initial} onClose={onClose} />}
     </Modal>
   );

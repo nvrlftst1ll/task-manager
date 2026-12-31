@@ -54,34 +54,32 @@ export function readAttachmentFile(file: File): Promise<PendingAttachment> {
   }
   const id = makeId();
   const isImage = file.type.startsWith('image/');
-  return file.arrayBuffer().then(
-    (buffer) => {
-      const pending: PendingAttachment = {
-        id,
-        name: file.name || 'Файл',
-        mime: file.type || 'application/octet-stream',
-        size: file.size,
-        data: new Uint8Array(buffer),
-        dataUrl: null,
+  return file.arrayBuffer().then((buffer) => {
+    const pending: PendingAttachment = {
+      id,
+      name: file.name || 'Файл',
+      mime: file.type || 'application/octet-stream',
+      size: file.size,
+      data: new Uint8Array(buffer),
+      dataUrl: null,
+    };
+    if (!isImage) return pending;
+    // Превью картинки: data:-URL и в списке вложений, и в кэше
+    // (markdown-предпросмотр описания ссылается на этот же id)
+    return new Promise<PendingAttachment>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const url = typeof reader.result === 'string' ? reader.result : null;
+        pending.dataUrl = url;
+        if (url !== null) cacheAttachmentUrl(id, url);
+        resolve(pending);
       };
-      if (!isImage) return pending;
-      // Превью картинки: data:-URL и в списке вложений, и в кэше
-      // (markdown-предпросмотр описания ссылается на этот же id)
-      return new Promise<PendingAttachment>((resolve) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-          const url = typeof reader.result === 'string' ? reader.result : null;
-          pending.dataUrl = url;
-          if (url !== null) cacheAttachmentUrl(id, url);
-          resolve(pending);
-        };
-        // Ошибка чтения превью не блокирует вложение: файл сам
-        // прочитан успешно — отдаём без dataUrl
-        reader.onerror = () => resolve(pending);
-        reader.readAsDataURL(file);
-      });
-    },
-  );
+      // Ошибка чтения превью не блокирует вложение: файл сам
+      // прочитан успешно — отдаём без dataUrl
+      reader.onerror = () => resolve(pending);
+      reader.readAsDataURL(file);
+    });
+  });
 }
 
 /**
@@ -90,9 +88,7 @@ export function readAttachmentFile(file: File): Promise<PendingAttachment> {
  * @param clipboard объект clipboardData события
  * @returns массив файлов-картинок (может быть пустым)
  */
-export function clipboardImageFiles(
-  clipboard: DataTransfer | null,
-): File[] {
+export function clipboardImageFiles(clipboard: DataTransfer | null): File[] {
   if (clipboard === null || clipboard.files.length === 0) return [];
   const files: File[] = [];
   // files содержит и картинки, и обычные файлы при вставке из Проводника
@@ -100,6 +96,48 @@ export function clipboardImageFiles(
     if (file.type.startsWith('image/')) files.push(file);
   }
   return files;
+}
+
+/**
+ * Упаковывает текст в .txt-вложение (v1.31.0): излишек описания
+ * сверх лимита формы автоматически переносится в поле вложений.
+ * Байты — UTF-8 (TextEncoder), превью не нужно (текст, не картинка).
+ * @param text текст файла (хвост описания сверх лимита)
+ * @param name имя файла (локализуется вызывающей стороной)
+ * @param id фиксированный id при обновлении уже созданного файла
+ */
+export function textToPendingAttachment(
+  text: string,
+  name: string,
+  id?: string,
+): PendingAttachment {
+  const data = new TextEncoder().encode(text);
+  return {
+    id: id ?? makeId(),
+    name,
+    mime: 'text/plain',
+    size: data.byteLength,
+    data,
+    dataUrl: null,
+  };
+}
+
+/**
+ * Подбирает имя для файла-продолжения описания без коллизий:
+ * базовое имя, при совпадении — суффикс « (2)», « (3)», …
+ * @param base базовое имя (локализованное, с расширением .txt)
+ * @param taken уже занятые имена (сохранённые + pending вложения)
+ */
+export function uniqueAttachmentName(base: string, taken: ReadonlyArray<string>): string {
+  const used = new Set(taken.map((name) => name.toLowerCase()));
+  if (!used.has(base.toLowerCase())) return base;
+  const dot = base.lastIndexOf('.');
+  const stem = dot > 0 ? base.slice(0, dot) : base;
+  const ext = dot > 0 ? base.slice(dot) : '';
+  for (let i = 2; ; i += 1) {
+    const candidate = `${stem} (${i})${ext}`;
+    if (!used.has(candidate.toLowerCase())) return candidate;
+  }
 }
 
 /**

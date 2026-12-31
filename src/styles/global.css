@@ -3258,6 +3258,19 @@ html.window-rounded body::after {
   overflow-wrap: anywhere;
 }
 
+/* Ряд действия под полем описания (v1.31.1): кнопка копирования
+   стоит под правым нижним углом поля (textarea/предпросмотра) */
+.field__desc-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* Компактная кнопка копирования описания — меньше штатной .btn */
+.field__desc-copy {
+  padding: var(--space-3) var(--space-5);
+  font-size: var(--text-sm);
+}
+
 .input {
   width: 100%;
   padding: var(--space-4) var(--space-6);
@@ -4956,6 +4969,411 @@ button.tag-chip:hover {
   from {
     opacity: 0;
     transform: translateY(-3px);
+  }
+}
+
+/* ---------- Окно редактора тем: 80% приложения (v1.32.0) ---------- */
+/* Запрос: «модальное окно редактора цветовых тем — 80% от размера
+   окна приложения; на левой половине окна редактор, на правой —
+   окно предпросмотра». Размер зеркален окну настроек (80vw × 80vh
+   с полами), тело без паддинга: слева панель редактора с собственным
+   скроллом, справа — сцена живого предпросмотра. Редактор — вложенный
+   модал поверх окна настроек (портал в body), 80% отсчитывается от
+   того же окна приложения */
+.ct-editor-modal {
+  width: 80vw;
+  min-width: 760px;
+  max-width: 80vw;
+  height: 80vh;
+  min-height: 540px;
+  max-height: 80vh;
+}
+
+/* Тело: flex-контейнер на всю высоту, скролл — только в панелях */
+.ct-editor-modal .modal__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  padding: 0;
+  overflow: hidden;
+}
+
+/* Форма редактора как flex-строка из двух половин; .form задавал
+   колонку — раскладка перекрывает направление, панель редактора
+   воспроизводит прежнюю колонку с тем же gap */
+.form.ct-editor-layout {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: row;
+  gap: 0;
+}
+
+/* Левая половина — редактор (имя, вкладки, панель активной
+   вкладки, футер); собственный скролл, отделена от предпросмотра
+   рамкой. Футер прижат к низу панели: на «текущих» вкладках
+   (Основа/Детали) содержимое короче половины окна — кнопки не
+   «висят» за контентом, а стоят у нижнего края; при переполнении
+   (эффекты/градиенты) — идут обычным потоком за контентом */
+.ct-editor-pane {
+  flex: 1 1 50%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-7);
+  padding: var(--space-8) var(--space-9);
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+}
+
+.ct-editor-pane .modal__foot {
+  margin-top: auto;
+}
+
+/* Правая половина — окно предпросмотра. Подложка panel-alt
+   визуально отличает половину редактора; сцена — ниже */
+.ct-preview-pane {
+  flex: 1 1 50%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-8) var(--space-9);
+  background: var(--panel-alt);
+  overflow: hidden;
+}
+
+.ct-preview-pane .settings__hint {
+  margin: 0;
+}
+
+/* Сцена предпросмотра — миниатюра окна приложения. Фон сцены —
+   поверхность фона приложения (--bg-surface/--bg-gradient,
+   вкладка «Фон»: цвет + прозрачность + градиент), НЕ --bg:
+   эффекты драйфта честно показываются. Прозрачность сцены
+   просвечивает подложку panel-alt (замена рабочего стола за
+   настоящим окном), --bg-blur размывает её же. Сайдбар/столбцы
+   берут свои --*-surface/--*-blur — переиспользуются переменными
+   кастомной темы, живой драйфт перекрашивает сцену целиком */
+.ctp {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--bg-surface, var(--bg));
+  background-image: var(--bg-gradient, none);
+  backdrop-filter: var(--bg-blur, none);
+}
+
+/* Шапка мини-окна: слот «Шапка» (--titlebar-bg), ~⅔ высоты
+   настоящей шапки (26px против 40px) */
+.ctp__titlebar {
+  flex: none;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 0 var(--space-4);
+  background: var(--titlebar-bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.ctp__logo {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 20%;
+  /* Лого — мини-иконка приложения: акцент темы */
+  background: var(--accent);
+}
+
+.ctp__titlebar-title {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  color: var(--text-muted);
+}
+
+/* Кнопки окна (— □ ×): глит-глифы иконок, без интерактива */
+.ctp__controls {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+}
+
+.ctp__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  /* Сайдбар мини-окна: ~40% настоящего (96px против 232px) —
+     подписи навигации («Мои задачи», «Профиль») помещаются целиком */
+  --ctp-sidebar: 96px;
+}
+
+/* Сайдбар сцены: слот «Сайдбар» (--sidebar-surface) с его
+   прозрачностью/размытием — эффекты драйфта видны прямо в сцене */
+.ctp__sidebar {
+  flex: none;
+  width: var(--ctp-sidebar);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: var(--space-4) var(--space-3);
+  background: var(--sidebar-surface, var(--panel));
+  backdrop-filter: var(--sidebar-blur, none);
+  border-right: 1px solid var(--border);
+  overflow: hidden;
+  font-size: 9px;
+  line-height: 1.3;
+  color: var(--text-muted);
+}
+
+.ctp__sidebar-label {
+  flex: none;
+  padding: 0 var(--space-2);
+  font-size: 7px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  opacity: 0.7;
+}
+
+.ctp__boarditem {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ctp__boarditem--active {
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.ctp__boarditem-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+}
+
+.ctp__boarditem-dot--amber {
+  background: var(--col-amber);
+}
+
+.ctp__boarditem-dot--teal {
+  background: var(--col-teal);
+}
+
+.ctp__archive {
+  margin-top: var(--space-2);
+  padding: var(--space-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Профиль прижат к низу сайдбара, как в приложении */
+.ctp__profile {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--panel-alt);
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.ctp__profile-avatar {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: 7px;
+  font-weight: 700;
+}
+
+/* Доска сцены: столбцы с настоящими карточками задач.
+   .board-col берёт --column-surface/--column-blur сам — остаётся
+   подогнать размеры под миниатюру (п рост ~60%, ширина 1:2) */
+.ctp__board {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  overflow: hidden;
+}
+
+.ctp .board-col {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: none;
+  min-height: 0;
+}
+
+.ctp .board-col__head {
+  padding: var(--space-3) var(--space-4);
+}
+
+.ctp .board-col__title {
+  font-size: 10px;
+}
+
+.ctp .board-col__count {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 9px;
+}
+
+.ctp .board-col__list {
+  overflow: visible;
+  padding: var(--space-3);
+  gap: var(--space-3);
+}
+
+.ctp .task-card {
+  padding: var(--space-4);
+}
+
+.ctp .task-card__title {
+  font-size: 11px;
+}
+
+.ctp .task-card__desc {
+  font-size: 9px;
+}
+
+.ctp .task-card__deadline {
+  font-size: 9px;
+}
+
+.ctp .chip {
+  font-size: 8px;
+  padding: 1px var(--space-3);
+}
+
+/* Всплывающее окно поверх доски (слот «Модальные окна»): абсолютом
+   к правому нижнему углу доски и на ступень выше тоста —
+   сцена любой высоты сбалансирована, элементы не толпятся
+   на одной линии */
+.ctp__dialog {
+  position: absolute;
+  right: var(--space-6);
+  bottom: calc(var(--space-6) + var(--space-5));
+  width: 42%;
+  min-width: 150px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  border: 1px solid var(--outline-window, var(--border));
+  border-radius: var(--radius-md);
+  background: var(--modal-bg);
+  box-shadow: var(--shadow-lg);
+}
+
+.ctp__dialog-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.ctp__dialog-text {
+  margin: 0;
+  font-size: 9px;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+
+.ctp__dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+
+/* Кнопки-реплики в сцене — span с классом .btn: убираем курсор
+   интерактивного элемента, размер миниатюры */
+.ctp .btn {
+  padding: var(--space-3) var(--space-5);
+  font-size: 10px;
+  cursor: default;
+}
+
+/* Тост: слоты --toast-bg/--toast-fg, без анимации входа —
+   постоянный элемент сцены. Слева внизу доски, над пустым низом
+   первого столбца (карточки идут от верха) и на ступень ниже
+   правого попапа — элементы не пересекаются */
+.ctp__toast {
+  position: absolute;
+  left: var(--space-6);
+  bottom: var(--space-5);
+  padding: var(--space-3) var(--space-5);
+  font-size: 10px;
+  white-space: nowrap;
+  animation: none;
+}
+
+/* ---------- Адаптив окна редактора (v1.32.0) ---------- */
+/* Зеркально окну настроек: до ~960px и на низких экранах 80%
+   тесно — окно разворачивается в почти полный экран (запас 32px) */
+@media (max-width: 960px) {
+  .ct-editor-modal {
+    width: calc(100vw - 32px);
+    min-width: 0;
+    max-width: calc(100vw - 32px);
+    height: calc(100vh - 32px);
+    min-height: 0;
+    max-height: calc(100vh - 32px);
+  }
+}
+
+@media (max-height: 700px) {
+  .ct-editor-modal {
+    height: calc(100vh - 32px);
+    min-height: 0;
+    max-height: calc(100vh - 32px);
+  }
+}
+
+/* Узкие окна (браузерный фолбэк; в Electron minWidth 960): половины
+   складываются в столбец — редактор сверху, сцена снизу */
+@media (max-width: 720px) {
+  .form.ct-editor-layout {
+    flex-direction: column;
+  }
+
+  .ct-editor-pane {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .ct-preview-pane {
+    flex: none;
+    /* Сцена фиксируется разумной высотой: содержимое редактора
+       важнее, но предпросмотр остаётся видимым */
+    height: 300px;
   }
 }
 

@@ -12,6 +12,10 @@ import { _electron as electron } from 'playwright';
 
 const CI_ARGS = ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'];
 const results = [];
+// Имя темы — уникально на прогон: библиотека своих тем глобальна
+// (одна БД на все запуски приложения), повторный прогон с тем же
+// именем упирается в валидацию «Тема уже существует» на «Сохранить»
+const themeName = `Сайдбар-стекло ${Date.now() % 10000}`;
 const report = (name, ok, detail) => {
   results.push({ name, ok, detail });
   console.log(`${ok ? 'PASS' : 'FAIL'} — ${name}${detail ? ` (${detail})` : ''}`);
@@ -59,7 +63,27 @@ try {
   await createBtn.click();
   const editor = page.getByRole('dialog', { name: 'Новая тема' });
   await editor.waitFor({ state: 'visible', timeout: 5000 });
-  await editor.getByLabel('Название').fill('Сайдбар-стекло v1.24.0');
+  await editor.getByLabel('Название').fill(themeName);
+
+  // 0. v1.32.0: окно редактора — 80% окна приложения (после входной
+  //    анимации modal-in 0.18s со scale(0.98)) и поделено пополам:
+  //    слева панель редактора, справа сцена живого предпросмотра
+  await page.waitForTimeout(400);
+  const vp = await page.evaluate(() => ({ w: innerWidth, h: innerHeight }));
+  const eb = await editor.boundingBox();
+  report(
+    'окно 80% приложения',
+    eb && Math.abs(eb.width - vp.w * 0.8) < 8 && Math.abs(eb.height - vp.h * 0.8) < 8,
+    eb ? `${Math.round(eb.width)}×${Math.round(eb.height)} из ${vp.w}×${vp.h}` : 'нет',
+  );
+  const hasPane = await editor.locator('.ct-editor-pane').isVisible();
+  const hasPreview = await editor.locator('.ct-preview-pane').isVisible();
+  report('половины: панель редактора + предпросмотр', hasPane && hasPreview, 'ct-editor-pane / ct-preview-pane');
+  const sceneBits = await editor
+    .locator('.ctp__titlebar, .ctp__sidebar, .ctp__dialog, .ctp__toast, .ctp .task-card')
+    .count();
+  report('сцена: шапка/сайдбар/попап/тост/карточки', sceneBits === 7, `${sceneBits} элементов`);
+  await editor.screenshot({ path: 'test-results/v1320-editor-preview.png' });
 
   // 1. Вкладки на месте и в правильном порядке
   const tabNames = await editor.locator('.ct-tab').allTextContents();
@@ -165,10 +189,10 @@ try {
   await editor.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await editor.waitFor({ state: 'detached', timeout: 5000 });
   await dialog
-    .locator('.ct-card', { hasText: 'Сайдбар-стекло v1.24.0' })
+    .locator('.ct-card', { hasText: themeName })
     .first()
     .scrollIntoViewIfNeeded();
-  await dialog.locator('.ct-card', { hasText: 'Сайдбар-стекло v1.24.0' }).first().click();
+  await dialog.locator('.ct-card', { hasText: themeName }).first().click();
   await page.waitForTimeout(500);
 
   // Активная тема: переменные сайдбара на <html>

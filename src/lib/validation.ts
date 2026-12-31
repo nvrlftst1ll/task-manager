@@ -26,7 +26,9 @@ import { normalizeHexColor } from './color';
 // ------------------------------------------------------------
 
 export const MAX_TITLE_LENGTH = 200;
-export const MAX_DESCRIPTION_LENGTH = 2000;
+/** Лимит описания задачи (v1.31.0: 2000 → 10000); сверх лимита
+ * форма автоматически переносит излишек в .txt-вложение. */
+export const MAX_DESCRIPTION_LENGTH = 10000;
 export const MAX_TAGS_COUNT = 10;
 export const MAX_TAG_LENGTH = 24;
 /** Максимальная длина идентификатора столбца (uuid и слаги). */
@@ -87,6 +89,8 @@ export function validateTaskForm(values: TaskFormValues): FormErrors {
   }
 
   if (values.description.length > MAX_DESCRIPTION_LENGTH) {
+    // v1.31.0: форма переливает излишек в .txt-вложение до отправки —
+    // ветка остаётся страховкой для программных вызовов
     errors.title = `Описание: не больше ${MAX_DESCRIPTION_LENGTH} символов`;
   }
 
@@ -349,9 +353,7 @@ export function isBoardTitleUnique(
   excludeId?: string,
 ): boolean {
   const key = title.trim().toLowerCase();
-  return !boards.some(
-    (board) => board.id !== excludeId && board.name.trim().toLowerCase() === key,
-  );
+  return !boards.some((board) => board.id !== excludeId && board.name.trim().toLowerCase() === key);
 }
 
 /**
@@ -442,9 +444,7 @@ export function isCustomThemeNameUnique(
   excludeId?: string,
 ): boolean {
   const key = name.trim().toLowerCase();
-  return !themes.some(
-    (theme) => theme.id !== excludeId && theme.name.trim().toLowerCase() === key,
-  );
+  return !themes.some((theme) => theme.id !== excludeId && theme.name.trim().toLowerCase() === key);
 }
 
 /** Диапазон прозрачности фона поверхностей (столбцы/сайдбар), % (0 — полностью прозрачно). */
@@ -486,7 +486,10 @@ export function normalizeSurfaceGradient(value: unknown): SurfaceGradient | null
 }
 
 /** Целое число в диапазоне (NaN/бесконечность → null). */
-function toIntInRange(value: unknown, range: { readonly min: number; readonly max: number }): number | null {
+function toIntInRange(
+  value: unknown,
+  range: { readonly min: number; readonly max: number },
+): number | null {
   if (typeof value !== 'number' || !Number.isFinite(value)) return null;
   return Math.min(range.max, Math.max(range.min, Math.round(value)));
 }

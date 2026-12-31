@@ -10,7 +10,9 @@
 // столбец из меню «⋮»), настройки (шестерёнка + смена темы; v1.20.0 —
 // сайдбар-вкладки, клон профиля в свою тему, сетка квадратных
 // карточек), полноэкранный режим (F11), прокрутка столбцов колесом
-// мыши, выход из профиля. Drag & drop проверяется вручную (см. readme,
+// мыши, выход из профиля; v1.31.1 — кнопка копирования описания
+// (реальный буфер обмена читается из главного процесса, включая
+// перелив за лимит 10000). Drag & drop проверяется вручную (см. readme,
 // раздел «Тесты»). Локально этот файл НЕ запускается — держим код
 // логически корректным под текущую структуру доски.
 // ============================================================
@@ -370,6 +372,49 @@ test('markdown-описание рендерится в деталях как р
   await app.close();
 });
 
+test('кнопка копирования под полем описания кладёт текст в буфер (v1.31.1)', async () => {
+  const app = await launchApp();
+  const window = await mainWindow(app);
+  await window.waitForLoadState('domcontentloaded');
+
+  await signInAndOnboard(window);
+
+  // Пустое описание — копировать нечего: кнопка под правым нижним
+  // углом поля отключена
+  await window.keyboard.press('Control+n');
+  const form = window.getByRole('dialog', { name: 'Новая задача' });
+  const copyButton = form.getByRole('button', { name: 'Скопировать описание' });
+  await expect(copyButton).toBeVisible();
+  await expect(copyButton).toBeDisabled();
+
+  // Описание с уникальным текстом — кнопка активируется
+  await window.getByPlaceholder('Что нужно сделать?').fill(`E2E-копия-${Date.now()}`);
+  const description = `План вылета ${Date.now()}`;
+  await window.getByPlaceholder('Детали, ссылки, критерии готовности…').fill(description);
+  await expect(copyButton).toBeEnabled();
+
+  // Клик — тост успеха; главный процесс видит текст в буфере
+  await copyButton.click();
+  await expect(
+    window.locator('.toast--success', { hasText: 'Описание скопировано в буфер обмена' }),
+  ).toBeVisible();
+  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe(description);
+
+  // Перелив за лимит (v1.31.0) копируется целиком: поле держит
+  // 10000 символов, излишек уехал в «Описание-продолжение.txt» —
+  // буфер обязан вернуть весь вставленный текст, а не обрезанное
+  // поле (проверка тоста повторно опущена: он уже показан выше)
+  const longText = `Л${'а'.repeat(11998)}!`;
+  await window.getByPlaceholder('Детали, ссылки, критерии готовности…').fill(longText);
+  await expect(
+    window.locator('.toast--info', { hasText: 'Описание-продолжение.txt' }),
+  ).toBeVisible();
+  await copyButton.click();
+  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe(longText);
+
+  await app.close();
+});
+
 test('цвет тега из палитры в деталях и цвет столбца из меню «⋮»', async () => {
   const app = await launchApp();
   const window = await mainWindow(app);
@@ -515,6 +560,29 @@ test('настройки v1.20.0: сайдбар-вкладки, клон про
   const editor = window.getByRole('dialog', { name: 'Новая тема' });
   await expect(editor).toBeVisible({ timeout: 5000 });
   await expect(editor.getByLabel('Название')).toHaveValue('Ледник (копия)');
+
+  // v1.32.0: окно редактора — 80% окна приложения и поделено
+  // пополам: слева панель редактора, справа сцена живого
+  // предпросмотра (мини-окно: шапка, сайдбар, доска, попап, тост).
+  // Замер — после входной анимации (modal-in 0.18s со scale(0.98)):
+  // в её первом кадре ширина на 2% меньше — 1024*0.02 = 20.5px
+  const viewport = await window.evaluate(() => ({
+    w: window.innerWidth,
+    h: window.innerHeight,
+  }));
+  await window.waitForTimeout(400);
+  const editorBox = await editor.boundingBox();
+  expect(editorBox).not.toBeNull();
+  expect(Math.abs((editorBox?.width ?? 0) - viewport.w * 0.8)).toBeLessThan(8);
+  expect(Math.abs((editorBox?.height ?? 0) - viewport.h * 0.8)).toBeLessThan(8);
+  await expect(editor.locator('.ct-editor-pane')).toBeVisible();
+  await expect(editor.locator('.ct-preview-pane')).toBeVisible();
+  await expect(editor.locator('.ctp')).toBeVisible();
+  await expect(editor.locator('.ctp__titlebar')).toBeVisible();
+  await expect(editor.locator('.ctp__sidebar')).toBeVisible();
+  await expect(editor.locator('.ctp .task-card')).toHaveCount(3);
+  await expect(editor.locator('.ctp__dialog')).toBeVisible();
+  await expect(editor.locator('.ctp__toast')).toBeVisible();
 
   // Сохраняем клон без правок: тема НЕ применяется автоматически
   // (v1.21.0 — оформление меняется только явным выбором карточки;

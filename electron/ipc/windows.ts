@@ -15,6 +15,7 @@ import {
   normalizeBackgroundBlur,
   reapplyNativeBackgroundBlur,
   setBackgroundBlurShape,
+  syncBackgroundBlurOnResize,
 } from './windowBlur';
 import type { BlurShape } from '../../src/types';
 import { DEFAULT_APP_PALETTE, type AppPalette } from '../../src/lib/appPalette';
@@ -511,6 +512,24 @@ export function createMainWindow(options: { waitForSplash?: boolean } = {}): Bro
   mainWindow.on('enter-full-screen', sendState);
   mainWindow.on('leave-full-screen', sendState);
 
+  // v1.30.3 (ERR-031, репорт с видео «прозрачная часть не успевает
+  // подстраиваться под окно при быстром растягивании»): область
+  // DWM-размытия compat-режима привязана к границам окна в момент
+  // применения — при live-resize она оставалась на СТАРЫХ границах,
+  // и новые края окна просвечивали неразмытым рабочим столом ещё
+  // несколько секунд ПОСЛЕ растягивания. Пере-применяем размытие по
+  // ходу ресайза (syncBackgroundBlurOnResize троттлит до кадра и
+  // добивает отложенным хвостом): 'resize' сыпется во время
+  // растягивания, 'resized' — финальное событие в конце. Состояние
+  // окна (rounded) от ресайза не зависит — broadcastWindowState
+  // здесь не нужен, renderer не заливается сообщениями.
+  mainWindow.on('resize', () => {
+    syncBackgroundBlurOnResize(mainWindow);
+  });
+  mainWindow.on('resized', () => {
+    syncBackgroundBlurOnResize(mainWindow);
+  });
+
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
@@ -662,10 +681,7 @@ function closeSplashWindow(): void {
 function windowRoundedNow(win: BrowserWindow | null): boolean {
   if (win === null || win.isDestroyed()) return false;
   return (
-    WINDOW_CSS_ROUNDED &&
-    !backgroundBlurRendersRect() &&
-    !win.isMaximized() &&
-    !win.isFullScreen()
+    WINDOW_CSS_ROUNDED && !backgroundBlurRendersRect() && !win.isMaximized() && !win.isFullScreen()
   );
 }
 

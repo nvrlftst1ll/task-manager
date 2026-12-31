@@ -21,6 +21,10 @@
 // v1.30.1: форма размытия — настройка blurShape ('compat' дефолт /
 // 'rounded', ERR-030): проверяется проводка настройки через IPC+
 // SQLite и тихое игнорирование window:set-blur-shape на не-Win10.
+// v1.30.3: синхронизация области размытия при live-resize (ERR-031)
+// — burst ресайзов setBounds из главного процесса не роняет окно/
+// проводку (слушатели 'resize'/'resized' → syncBackgroundBlurOnResize;
+// на Linux DWM-вызов неактивен, проверяется живучесть проводки).
 // Запуск: DISPLAY=:99 CI=true node tests/e2e/verify-bg-effects.mjs
 // ============================================================
 import { _electron as electron } from 'playwright';
@@ -220,6 +224,39 @@ try {
     .isVisible({ timeout: 1000 })
     .catch(() => false);
   report('селектор формы размытия скрыт на не-Windows', !shapeSectionVisible);
+
+  // 6. v1.30.3 (ERR-031): burst ресайзов из главного процесса —
+  // слушатели resize/resized дёргают syncBackgroundBlurOnResize;
+  // окно обязано остаться живым, тема и IPC — нетронутыми
+  const consoleErrors = [];
+  const onPageError = (error) => consoleErrors.push(String(error));
+  page.on('pageerror', onPageError);
+  const burst = await app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows().find((w) =>
+      w.webContents.getURL().includes('index.html'),
+    );
+    if (!win) return 0;
+    const [x, y] = win.getPosition();
+    const [w0, h0] = win.getSize();
+    let n = 0;
+    for (let i = 1; i <= 12; i += 1) {
+      win.setBounds({ x, y, width: w0 + i * 12, height: h0 + (i % 2) * 8 });
+      n += 1;
+    }
+    win.setBounds({ x, y, width: w0, height: h0 });
+    return n;
+  });
+  page.off('pageerror', onPageError);
+  const alive = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length > 0);
+  const varsAfter = await page.evaluate(() => {
+    const s = getComputedStyle(document.documentElement);
+    return { blur: s.getPropertyValue('--bg-blur').trim(), surface: s.getPropertyValue('--bg-surface').trim() };
+  });
+  report(
+    'burst ресайзов: окно живо, эффекты темы не сброшены',
+    burst === 12 && alive && varsAfter.blur === 'blur(12px)' && consoleErrors.length === 0,
+    `burst=${burst}, blur=${varsAfter.blur}, pageerrors=${consoleErrors.length}`,
+  );
 
   console.log(`\nИтог: ${results.filter((r) => r.ok).length}/${results.length} проверок пройдено`);
   if (results.some((r) => !r.ok)) process.exitCode = 1;

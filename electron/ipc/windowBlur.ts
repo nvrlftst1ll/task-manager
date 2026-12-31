@@ -1,5 +1,5 @@
 // ============================================================
-// [START: Нативное гауссово размытие за окном (v1.29.0–v1.30.1)]
+// [START: Нативное гауссово размытие за окном (v1.29.0–v1.30.3)]
 // Репорт пользователя: «не работает размытие прозрачного фона»,
 // повторный репорт: «фон вообще не размывается, хотя в настройках
 // я выставил параметр на максимум». Размытие фона приложения
@@ -48,6 +48,16 @@
 //    отрисовку с теми же прямыми углами.
 // Все переходы (и HRESULT ошибок attach) пишутся в userData/
 // bg-blur.log — следующий репорт читается по журналу.
+//
+// v1.30.3 (репорт с видео «прозрачная часть не успевает подстраи-
+// ваться под окно при быстром растягивании», ERR-031): DWM-область
+// размытия живёт на границах окна в МОМЕНТ применения политики —
+// при live-resize она оставалась на старых границах, и новые края
+// окна просвечивали неразмытым рабочим столом ещё несколько секунд
+// ПОСЛЕ растягивания. syncBackgroundBlurOnResize пере-применяет
+// размытие по ходу ресайза (троттлинг ~кадр + отложенный хвост);
+// haze следит за размером сам (SetWindowSubclass в DLL), для него
+// вызов — дешёвое обновление стиля.
 //
 // FFI через koffi (готовые бинарные пакеты @koromix/koffi-*,
 // без node-gyp — Linux-CI ставится без сборки). Всё обёрнуто в
@@ -227,11 +237,10 @@ function loadBlurFFI(): BlurFFI | null {
     // регистре (RCX) бит-в-бит — корректно и для объявленного в C
     // как void* аргумента. На x64 calling convention единый —
     // stdcall-пометка нужна только на x86, которого в поставке нет
-    const setWindowCompositionAttribute = user32.func(
-      'SetWindowCompositionAttribute',
-      'int',
-      ['uint64_t', koffi.pointer(wcaData)],
-    );
+    const setWindowCompositionAttribute = user32.func('SetWindowCompositionAttribute', 'int', [
+      'uint64_t',
+      koffi.pointer(wcaData),
+    ]);
     blurFFI = {
       set: (hwnd, data) => setWindowCompositionAttribute(hwnd, data) as number,
     };
@@ -350,11 +359,7 @@ function detachHaze(): void {
 /**
  * Один вызов SWCA с политикой; false — вызов не прошёл/кинул.
  */
-function applyPolicy(
-  ffi: BlurFFI,
-  win: BrowserWindow,
-  policy: AccentPolicy,
-): boolean {
+function applyPolicy(ffi: BlurFFI, win: BrowserWindow, policy: AccentPolicy): boolean {
   const data: WindowCompositionAttribData = {
     Attribute: WCA_ACCENT_POLICY,
     Data: policy,
@@ -520,13 +525,95 @@ export function backgroundBlurRendersRect(): boolean {
 export function reapplyNativeBackgroundBlur(win: BrowserWindow | null): void {
   if (lastBlurPx === null || lastBlurPx <= 0) return;
   if (win === null || win.isDestroyed()) return;
-  if (attachedHaze !== null && attachedHaze.windowId === win.id && attachedHaze.handle.isAttached()) {
+  if (
+    attachedHaze !== null &&
+    attachedHaze.windowId === win.id &&
+    attachedHaze.handle.isAttached()
+  ) {
     // haze уже на окне: точечно обновляем радиус под форму окна
     attachedHaze.handle.setStyle(hazeStyle(lastBlurPx, !win.isMaximized() && !win.isFullScreen()));
     return;
   }
   lastApplied = null; // форсируем реальный повторный вызов DWM
   applyNativeBackgroundBlur(win, lastBlurPx);
+}
+
+/**
+ * Минимальный интервал между пере-применениями размытия при
+ * live-resize (v1.30.3): кадр монитора. Каждое событие 'resize'
+ * во время растягивания дёргает SWCA-вызов — сам по себе дешёвый
+ * (один сет атрибута DWM), но чаще кадра гонять его бессмысленно.
+ */
+const RESIZE_SYNC_INTERVAL_MS = 16;
+
+/** Момент последней (ведущей) синхронизации ресайза, Date.now(). */
+let resizeSyncLastAt = 0;
+
+/** Отложенная хвостовая синхронизация (null — не запланирована). */
+let resizeSyncTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Число фактических синхронизаций за жизнь модуля (телеметрия тестов). */
+let resizeSyncCount = 0;
+
+/**
+ * Синхронизация области размытия с границами окна при live-resize
+ * (v1.30.3, ERR-031, репорт с видео «прозрачная часть не успевает
+ * подстраиваться под окно при быстром растягивании»). Область
+ * compat-размытия (DWM-политика) привязывается к границам окна в
+ * момент применения: при ресайзе она оставалась на СТАРЫХ границах —
+ * новые края окна просвечивали неразмытым рабочим столом ещё
+ * несколько секунд ПОСЛЕ растягивания, пока DWM сам не пересинхро-
+ * низировался. Пере-применяем размытие на каждый шаг ресайза с
+ * ограничением частоты: ведущий вызов (сразу, если с прошлой
+ * синхронизации прошло ≥ RESIZE_SYNC_INTERVAL_MS) + отложенный
+ * хвост (финальные границы после того, как события перестанут
+ * сыпаться). Haze-путь следит за размером окна сам (SetWindowSubclass
+ * в DLL ловит WM_SIZE) — для него это дешёвое обновление стиля,
+ * идемпотентное и безопасное.
+ *
+ * Вызывается из слушателей 'resize'/'resized' в windows.ts.
+ * broadcastWindowState НЕ дёргается: флаг rounded от размера окна
+ * не зависит, renderer не заливается сообщениями.
+ * @param win целевое окно (null/закрытое — игнор)
+ */
+export function syncBackgroundBlurOnResize(win: BrowserWindow | null): void {
+  if (win === null || win.isDestroyed()) return;
+  if (lastBlurPx === null || lastBlurPx <= 0) return; // размытие выключено — нечего вести
+  const now = Date.now();
+  if (now - resizeSyncLastAt >= RESIZE_SYNC_INTERVAL_MS) {
+    resizeSyncLastAt = now;
+    if (resizeSyncTimer !== null) {
+      clearTimeout(resizeSyncTimer);
+      resizeSyncTimer = null;
+    }
+    resizeSyncCount += 1;
+    reapplyNativeBackgroundBlur(win);
+    return;
+  }
+  // Слишком часто — планируем ОДИН хвост (перепланирование не нужно:
+  // события за интервалом снова дойдут до ведущей ветки)
+  if (resizeSyncTimer !== null) return;
+  resizeSyncTimer = setTimeout(() => {
+    resizeSyncTimer = null;
+    if (win.isDestroyed()) return;
+    if (lastBlurPx === null || lastBlurPx <= 0) return; // размытие успели выключить
+    resizeSyncLastAt = Date.now();
+    resizeSyncCount += 1;
+    reapplyNativeBackgroundBlur(win);
+  }, RESIZE_SYNC_INTERVAL_MS);
+}
+
+/**
+ * Число фактических синхронизаций области размытия при ресайзе
+ * (v1.30.3) — диагностика/тесты: слушатели windows.ts зовут
+ * syncBackgroundBlurOnResize, счётчик растёт только при включённом
+ * размытии и реальной пере-синхронизации (троттлинг и хвост
+ * учитываются). Живой проверке на не-Windows показывает проводку
+ * без DWM-эффекта.
+ * @returns накопленное число синхронизаций
+ */
+export function backgroundBlurResizeSyncCount(): number {
+  return resizeSyncCount;
 }
 
 /**
@@ -540,5 +627,5 @@ export function normalizeBackgroundBlur(value: unknown): number {
   return Math.min(Math.max(raw, COLUMN_BLUR_RANGE.min), COLUMN_BLUR_RANGE.max);
 }
 // ============================================================
-// [END: Нативное гауссово размытие за окном (v1.29.0–v1.30.1)]
+// [END: Нативное гауссово размытие за окном (v1.29.0–v1.30.3)]
 // ============================================================

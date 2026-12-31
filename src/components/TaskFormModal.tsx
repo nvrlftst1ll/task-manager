@@ -10,10 +10,17 @@
 // загрузка — после сохранения задачи (в режиме создания задачи
 // ещё нет). Удалённые existing-вложения вычитаются тем же
 // сохранением.
+// v1.31.0: лимит описания 10000 символов; текст сверх лимита при
+// вводе автоматически упаковывается в .txt-вложение и переносится
+// в поле вложений (файл-продолжение накапливает излишек).
+// v1.31.1: кнопка копирования под правым нижним углом поля описания
+// — в буфер уходит весь текст: содержимое поля плюс излишек за
+// лимитом из файла-продолжения.
 // ============================================================
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { PRIORITIES, type Priority, type Task, type TaskAttachment } from '../types';
 import {
+  MAX_DESCRIPTION_LENGTH,
   MAX_TAGS_COUNT,
   toTaskInput,
   validateTaskForm,
@@ -27,6 +34,8 @@ import { resolveTagColor } from '../lib/tags';
 import {
   attachmentMarkdown,
   readAttachmentFile,
+  textToPendingAttachment,
+  uniqueAttachmentName,
   type PendingAttachment,
 } from '../lib/attachments';
 import { getTaskApi } from '../lib/api';
@@ -40,7 +49,7 @@ import { MarkdownView } from './Markdown';
 import { Modal } from './Modal';
 import { Select, ColumnDot, type SelectOption } from './Select';
 import { TagChip } from './TagChip';
-import { IconPlus } from './icons';
+import { IconCopy, IconPlus } from './icons';
 
 /** Режим поля описания: редактирование Markdown-текста или предпросмотр. */
 type DescriptionMode = 'editor' | 'preview';
@@ -107,6 +116,98 @@ function TaskForm({ mode, task }: TaskFormProps) {
   const [pending, setPending] = useState<PendingAttachment[]>([]);
   const [removedExisting, setRemovedExisting] = useState<Set<string>>(new Set());
   const descriptionRef = useRef<HTMLTextAreaElement | null>(null);
+  // Файл-продолжение описания (v1.31.0): id уже созданного файла и
+  // накопленный текст излишка — refs, чтобы допечатывания за
+  // лимитом дописывались в тот же файл, а не плодили новые
+  const spillIdRef = useRef<string | null>(null);
+  const spillTextRef = useRef('');
+
+  const setField = (patch: Partial<TaskFormValues>) => setValues((prev) => ({ ...prev, ...patch }));
+
+  /**
+   * Записывает описание с переливом излишка (v1.31.0): поле хранит
+   * первые MAX_DESCRIPTION_LENGTH символов; текст сверх лимита
+   * автоматически упаковывается в .txt и переносится в поле
+   * вложений. Файл-продолжение один на форму — допечатывания за
+   * лимитом дописываются в его содержимое (id стабилен), потерять
+   * текст невозможно; тост при создании файла объясняет перенос.
+   */
+  const setDescription = useCallback(
+    (raw: string) => {
+      if (raw.length <= MAX_DESCRIPTION_LENGTH) {
+        setValues((prev) => ({ ...prev, description: raw }));
+        return;
+      }
+      const kept = raw.slice(0, MAX_DESCRIPTION_LENGTH);
+      spillTextRef.current += raw.slice(MAX_DESCRIPTION_LENGTH);
+      setValues((prev) => ({ ...prev, description: kept }));
+
+      const spillId = spillIdRef.current;
+      const known = spillId === null ? undefined : pending.find((a) => a.id === spillId);
+      if (spillId !== null && known !== undefined) {
+        // файл-продолжение уже создан — дописываем в него излишек
+        setPending(
+          pending.map((a) =>
+            a.id === spillId
+              ? textToPendingAttachment(spillTextRef.current, known.name, spillId)
+              : a,
+          ),
+        );
+        return;
+      }
+      const name = uniqueAttachmentName(t('taskForm.descriptionOverflowName'), [
+        ...existingAttachments.map((a) => a.name),
+        ...pending.map((a) => a.name),
+      ]);
+      const file = textToPendingAttachment(spillTextRef.current, name);
+      spillIdRef.current = file.id;
+      setPending([...pending, file]);
+      showToast(
+        t('taskForm.descriptionOverflowToast', { max: MAX_DESCRIPTION_LENGTH, name }),
+        'info',
+      );
+    },
+    [pending, existingAttachments, t, showToast],
+  );
+
+  /**
+   * Копирует описание в буфер обмена (v1.31.1): кнопка под правым
+   * нижним углом поля. Копируется весь текст описания — содержимое
+   * поля плюс излишек за лимитом, накопленный в файле-продолжении
+   * (v1.31.0), поэтому вставка 12000 символов копируется обратно
+   * целиком, без тихого обрезания по MAX_DESCRIPTION_LENGTH.
+   * Буфер — Async Clipboard API с execCommand-фолбэком (как
+   * копирование диагностики в настройках). Пустое описание не
+   * копируется — кнопка под ним отключена.
+   */
+  const copyDescription = useCallback(async () => {
+    const text = values.description + spillTextRef.current;
+    if (text === '') return;
+    try {
+      // Основной путь — Async Clipboard API; при отказе (нет прав/
+      // нет user-activation) — скрытая textarea + execCommand
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(text);
+          showToast(t('toast.descriptionCopied'));
+          return;
+        }
+      } catch {
+        // падаем в execCommand-фолбэк ниже
+      }
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      const copied = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      if (copied) showToast(t('toast.descriptionCopied'));
+    } catch (error) {
+      console.error('[taskForm] не удалось скопировать описание:', error);
+    }
+  }, [values.description, t, showToast]);
 
   // Загрузка сохранённых вложений редактируемой задачи (создание —
   // пусто: у задачи ещё нет id)
@@ -116,13 +217,37 @@ function TaskForm({ mode, task }: TaskFormProps) {
     getTaskApi()
       .attachments.list(task.id)
       .then((list) => {
-        if (!cancelled) setExistingAttachments(list);
+        if (cancelled) return;
+        setExistingAttachments(list);
+        // Легаси-описание длиннее лимита (v1.31.0): излишек сразу
+        // уезжает в файл-продолжение — как при живом вводе;
+        // spillIdRef !== null — уже перенесено, повтор не нужен
+        if (task.description.length <= MAX_DESCRIPTION_LENGTH || spillIdRef.current !== null) {
+          return;
+        }
+        const name = uniqueAttachmentName(
+          t('taskForm.descriptionOverflowName'),
+          list.map((a) => a.name),
+        );
+        const overflow = task.description.slice(MAX_DESCRIPTION_LENGTH);
+        spillTextRef.current = overflow;
+        const file = textToPendingAttachment(overflow, name);
+        spillIdRef.current = file.id;
+        setValues((prev) => ({
+          ...prev,
+          description: task.description.slice(0, MAX_DESCRIPTION_LENGTH),
+        }));
+        setPending((prev) => [...prev, file]);
+        showToast(
+          t('taskForm.descriptionOverflowToast', { max: MAX_DESCRIPTION_LENGTH, name }),
+          'info',
+        );
       })
       .catch((error) => console.error('[attachments] не удалось прочитать вложения:', error));
     return () => {
       cancelled = true;
     };
-  }, [task]);
+  }, [task, t, showToast]);
 
   // Вставка из буфера обмена (v1.25.0): картинки в поле описания —
   // markdown-ссылкой attachment:<id> (вставка в позицию курсора),
@@ -135,8 +260,7 @@ function TaskForm({ mode, task }: TaskFormProps) {
       event.preventDefault();
       const list = Array.from(files);
       const target = event.target;
-      const inDescription =
-        target instanceof HTMLElement && target.id === 'task-form-description';
+      const inDescription = target instanceof HTMLElement && target.id === 'task-form-description';
       // Позицию курсора фиксируем ДО await: чтение файла асинхронно,
       // а выделение textarea за это время может измениться
       const cursor = descriptionRef.current?.selectionStart ?? values.description.length;
@@ -165,17 +289,17 @@ function TaskForm({ mode, task }: TaskFormProps) {
           .map((a) => `\n${attachmentMarkdown(a.name, a.id)}\n`)
           .join('');
         if (insertion === '') return;
-        setValues((prev) => ({
-          ...prev,
-          description:
-            prev.description.slice(0, cursor) + insertion + prev.description.slice(cursor),
-        }));
+        // Текущий текст берём из DOM (за время чтения файла пользователь
+        // мог печатать); вставка идёт через setDescription — при полном
+        // поле излишек автоматически уедет в .txt-продолжение (v1.31.0)
+        const current = descriptionRef.current?.value ?? values.description;
+        setDescription(current.slice(0, cursor) + insertion + current.slice(cursor));
       });
     };
     document.addEventListener('paste', handlePaste);
     return () => document.removeEventListener('paste', handlePaste);
     // values.description — только для фолбэка позиции курсора
-  }, [values.description, showToast, t]);
+  }, [values.description, showToast, t, setDescription]);
 
   // Опции списка столбцов: точка цвета столбца + название
   const columnOptions = useMemo<ReadonlyArray<SelectOption<string>>>(
@@ -187,8 +311,6 @@ function TaskForm({ mode, task }: TaskFormProps) {
       })),
     [columns],
   );
-
-  const setField = (patch: Partial<TaskFormValues>) => setValues((prev) => ({ ...prev, ...patch }));
 
   /** Добавляет тег из поля ввода (Enter, запятая или кнопка). */
   const addTag = () => {
@@ -224,6 +346,12 @@ function TaskForm({ mode, task }: TaskFormProps) {
   /** Убирает ещё не загруженное вложение. */
   const removePendingAttachment = (id: string) => {
     setPending((prev) => prev.filter((a) => a.id !== id));
+    // Файл-продолжение удалён пользователем: новая переполненность
+    // начнёт новый файл — без воскрешения удалённого текста (v1.31.0)
+    if (spillIdRef.current === id) {
+      spillIdRef.current = null;
+      spillTextRef.current = '';
+    }
   };
 
   /**
@@ -253,6 +381,15 @@ function TaskForm({ mode, task }: TaskFormProps) {
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+
+    // Страховка (v1.31.0): описание длиннее лимита без нормализации
+    // (легаси-данные) — излишек уезжает в .txt, повторный клик
+    // сохраняет задачу с уже обрезанным полем
+    if (values.description.length > MAX_DESCRIPTION_LENGTH) {
+      setDescription(values.description);
+      setErrors({});
+      return;
+    }
 
     const fieldErrors = validateTaskForm(values);
     setErrors(fieldErrors);
@@ -346,7 +483,7 @@ function TaskForm({ mode, task }: TaskFormProps) {
               id="task-form-description"
               ref={descriptionRef}
               value={values.description}
-              onChange={(e) => setField({ description: e.target.value })}
+              onChange={(e) => setDescription(e.target.value)}
               placeholder={t('taskForm.descriptionPlaceholder')}
               rows={8}
             />
@@ -361,6 +498,31 @@ function TaskForm({ mode, task }: TaskFormProps) {
           )}
         </div>
 
+        {/*
+        Копирование описания (v1.31.1): кнопка под правым нижним
+        углом поля — сработает и в редакторе, и в предпросмотре.
+        Пустое описание копировать нечего — кнопка отключена
+        */}
+        <div className="field__desc-foot">
+          <button
+            type="button"
+            className="btn field__desc-copy"
+            onClick={() => void copyDescription()}
+            disabled={values.description.trim() === ''}
+          >
+            <IconCopy size={15} />
+            {t('taskForm.copyDescription')}
+          </button>
+        </div>
+
+        {descMode === 'editor' && values.description.length > 0 && (
+          <p className="field__hint">
+            {t('taskForm.descriptionCounter', {
+              count: values.description.length,
+              max: MAX_DESCRIPTION_LENGTH,
+            })}
+          </p>
+        )}
         <p className="field__hint">{t('taskForm.markdownHint')}</p>
         <p className="field__hint">{t('taskForm.pasteHint')}</p>
       </div>

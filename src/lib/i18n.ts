@@ -226,6 +226,11 @@ const ru = {
   'taskForm.preview': 'Предпросмотр',
   'taskForm.descriptionPlaceholder': 'Детали, ссылки, критерии готовности…',
   'taskForm.previewEmpty': 'Пусто — начните печатать в редакторе',
+  'taskForm.descriptionCounter': 'Символов: {count} / {max}',
+  'taskForm.descriptionOverflowName': 'Описание-продолжение.txt',
+  'taskForm.descriptionOverflowToast':
+    'Описание длиннее {max} символов — излишек перенесён во вложение «{name}»',
+  'taskForm.copyDescription': 'Скопировать описание',
   'taskForm.markdownHint':
     'Markdown: **жирный**, *курсив*, списки, `код`, [ссылка](url), чек-лист - [ ]',
   'taskForm.deadline': 'Дедлайн',
@@ -393,7 +398,9 @@ const ru = {
   'themeEditor.color.modals': 'Модальные окна',
   'themeEditor.color.lists': 'Списки',
   'themeEditor.previewHint':
-    'Изменения сразу видны на доске — «Сохранить» оставляет тему, «Отмена» возвращает прежние цвета.',
+    'Изменения сразу видны в предпросмотре справа и на доске за окном — «Сохранить» оставляет тему, «Отмена» возвращает прежние цвета.',
+  // v1.32.0: правая половина окна редактора — живой предпросмотр
+  'themeEditor.preview': 'Предпросмотр',
   'themeEditor.duplicate': 'Тема «{name}» уже существует',
   'themeEditor.saveFailed': 'Не удалось сохранить тему',
   // v1.24.0: вкладки редактора — настройки разложены по
@@ -469,6 +476,7 @@ const ru = {
   'toast.customThemeDeleted': 'Тема удалена',
   'toast.settingsReset': 'Настройки восстановлены по умолчанию',
   'toast.diagnosticsCopied': 'Информация для баг-репорта скопирована',
+  'toast.descriptionCopied': 'Описание скопировано в буфер обмена',
   'toast.customThemeDeleteFailed': 'Не удалось удалить тему',
   'toast.customThemesLoadFailed': 'Не удалось загрузить свои темы',
   'toast.deleteAllDone': 'Удалено задач: {count}',
@@ -828,6 +836,11 @@ const en: Record<TranslationKey, string> = {
   'taskForm.preview': 'Preview',
   'taskForm.descriptionPlaceholder': 'Details, links, acceptance criteria…',
   'taskForm.previewEmpty': 'Empty — start typing in the editor',
+  'taskForm.descriptionCounter': 'Characters: {count} / {max}',
+  'taskForm.descriptionOverflowName': 'Description continued.txt',
+  'taskForm.descriptionOverflowToast':
+    'Description is longer than {max} characters — the excess was moved to the "{name}" attachment',
+  'taskForm.copyDescription': 'Copy description',
   'taskForm.markdownHint':
     'Markdown: **bold**, *italic*, lists, `code`, [link](url), checklist - [ ]',
   'taskForm.deadline': 'Deadline',
@@ -996,7 +1009,8 @@ const en: Record<TranslationKey, string> = {
   'themeEditor.color.modals': 'Modal windows',
   'themeEditor.color.lists': 'Lists',
   'themeEditor.previewHint':
-    'Changes show on the board instantly — Save keeps the theme, Cancel restores the previous colors.',
+    'Changes show in the preview on the right and on the board behind this window instantly — Save keeps the theme, Cancel restores the previous colors.',
+  'themeEditor.preview': 'Preview',
   'themeEditor.duplicate': 'Theme “{name}” already exists',
   'themeEditor.saveFailed': 'Failed to save theme',
   // v1.24.0: editor tabs — settings grouped per surface
@@ -1072,6 +1086,7 @@ const en: Record<TranslationKey, string> = {
   'toast.customThemeDeleted': 'Theme deleted',
   'toast.settingsReset': 'Settings restored to defaults',
   'toast.diagnosticsCopied': 'Bug report info copied',
+  'toast.descriptionCopied': 'Description copied to clipboard',
   'toast.customThemeDeleteFailed': 'Failed to delete theme',
   'toast.customThemesLoadFailed': 'Failed to load custom themes',
   'toast.deleteAllDone': 'Tasks deleted: {count}',
