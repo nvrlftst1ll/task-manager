@@ -18,8 +18,10 @@ import type {
   ExportFormat,
   MenuAction,
   Settings,
+  TrashEntry,
   TagColorValue,
   Task,
+  TaskApi,
   TaskAttachment,
   TaskAttachmentInput,
   TaskInput,
@@ -41,7 +43,7 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
 }
 
 /** API, экспортируемый в renderer как window.taskApi. */
-const api = {
+const api: TaskApi = {
   platform: process.platform,
 
   /**
@@ -128,6 +130,17 @@ const api = {
       ipcRenderer.invoke('boards:delete', { id, ownerId }),
   },
 
+  // Корзина (v1.37.0): список/восстановление/безвозвратное удаление
+  // элементов профиля — задачи, доски, папки (с поддеревом)
+  trash: {
+    list: (ownerId: string): Promise<TrashEntry[]> => ipcRenderer.invoke('trash:list', ownerId),
+    restore: (kind: TrashEntry['kind'], id: string, ownerId: string): Promise<void> =>
+      ipcRenderer.invoke('trash:restore', kind, id, ownerId),
+    purge: (kind: TrashEntry['kind'], id: string, ownerId: string): Promise<void> =>
+      ipcRenderer.invoke('trash:purge', kind, id, ownerId),
+    empty: (ownerId: string): Promise<number> => ipcRenderer.invoke('trash:empty', ownerId),
+  },
+
   // Вложения задач (v1.25.0): файлы, картинки, скриншоты из буфера
   attachments: {
     list: (taskId: string): Promise<TaskAttachment[]> =>
@@ -212,8 +225,7 @@ const api = {
     // v1.30.1: форма размытия фона окна (ERR-030) — настройки шлют
     // blurShape при смене селектора в «Настройках → Внешний вид»;
     // стартовое значение main читает из БД при создании окна
-    setBackgroundBlurShape: (shape: BlurShape) =>
-      ipcRenderer.send('window:set-blur-shape', shape),
+    setBackgroundBlurShape: (shape: BlurShape) => ipcRenderer.send('window:set-blur-shape', shape),
     onStateChange: (cb: (state: WindowState) => void) => subscribe('window:state', cb),
   },
 
@@ -225,8 +237,7 @@ const api = {
   // дублирует событие в renderer — приложение показывает тост в
   // текущей цветовой теме рядом с системным уведомлением ОС
   notifications: {
-    onDeadline: (cb: (info: DeadlineNotification) => void) =>
-      subscribe('deadline:notify', cb),
+    onDeadline: (cb: (info: DeadlineNotification) => void) => subscribe('deadline:notify', cb),
   },
 };
 

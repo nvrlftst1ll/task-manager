@@ -16,6 +16,7 @@ import { getTaskApi } from '../lib/api';
 import { pluralizeTasks } from '../lib/archive';
 import { getCurrentLanguage, t } from '../lib/i18n';
 import { useBoardsStore } from './boardsStore';
+import { useTrashStore } from './trashStore';
 import { useUiStore } from './uiStore';
 
 /**
@@ -145,6 +146,9 @@ export const useTasksStore = create<TasksState>()((set, get) => ({
         tasks: s.tasks.filter((t) => t.id !== id),
         archived: s.archived.filter((t) => t.id !== id),
       }));
+      // v1.37.0: при включённой корзине задача уехала туда — бейдж
+      // сайдбара перечитывает счётчик (тихо, без загрузочного флага)
+      useTrashStore.getState().refresh();
     }
   },
 
@@ -233,6 +237,8 @@ export const useTasksStore = create<TasksState>()((set, get) => ({
     const removed = await getTaskApi().tasks.deleteAll(get().ownerId);
     // Полный сброс: перечитываем оба списка (они станут пустыми)
     await get().load();
+    // v1.37.0: удалённые из корзины задачи ушли вместе с остальными
+    useTrashStore.getState().refresh();
     return removed;
   },
 }));

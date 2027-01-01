@@ -3,6 +3,7 @@
 // ============================================================
 import { useState } from 'react';
 import { useTranslation } from '../lib/i18n';
+import { useSettingsStore } from '../store/settingsStore';
 import { useTasksStore } from '../store/tasksStore';
 import { useUiStore } from '../store/uiStore';
 import { Modal } from './Modal';
@@ -15,13 +16,16 @@ export function ConfirmDialog() {
   const task = useTasksStore((s) => s.tasks.find((t) => t.id === confirmDeleteId) ?? null);
   const [deleting, setDeleting] = useState(false);
   const { t } = useTranslation();
+  // v1.37.0: при включённой корзине удаление — мягкое, диалог честно
+  // предупреждает, что задача переезжает в корзину (не «безвозвратно»)
+  const toTrash = useSettingsStore((s) => s.settings.trashRetention) !== 'off';
 
   const confirm = async () => {
     if (!task) return;
     setDeleting(true);
     try {
       await deleteTask(task.id);
-      showToast(t('toast.taskDeleted'));
+      showToast(t(toTrash ? 'toast.taskTrashed' : 'toast.taskDeleted'));
     } catch (error) {
       console.error('[delete] ошибка удаления:', error);
       showToast(t('toast.taskDeleteFailed'), 'error');
@@ -40,7 +44,11 @@ export function ConfirmDialog() {
     >
       {task && (
         <div>
-          <p className="confirm__text">{t('confirm.deleteTaskText', { title: task.title })}</p>
+          <p className="confirm__text">
+            {t(toTrash ? 'confirm.deleteTaskTrashText' : 'confirm.deleteTaskText', {
+              title: task.title,
+            })}
+          </p>
           <footer className="modal__foot">
             <button type="button" className="btn" onClick={cancelDelete}>
               {t('common.cancel')}

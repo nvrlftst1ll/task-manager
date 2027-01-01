@@ -7,6 +7,7 @@ import { ipcMain, type IpcMainInvokeEvent } from 'electron';
 import type Database from 'better-sqlite3';
 import type { Settings } from '../../src/types';
 import { createSettingsRepository } from './repositories';
+import { purgeTrashAtStartup } from './database';
 
 /**
  * Создаёт функцию чтения актуальных настроек.
@@ -31,6 +32,16 @@ export function registerSettingsIpc(options: { getDb: () => Database.Database })
       try {
         const repo = createSettingsRepository(options.getDb());
         repo.write(patch);
+        // v1.37.0: переключение срока на «удалять безвозвратно»
+        // вычищает существующие корзины всех профилей сразу —
+        // настройка применяется немедленно, а не со временем
+        if (
+          typeof patch === 'object' &&
+          patch !== null &&
+          (patch as { trashRetention?: unknown }).trashRetention === 'off'
+        ) {
+          purgeTrashAtStartup();
+        }
         return repo.read();
       } catch (error) {
         console.error('[ipc] ошибка сохранения настроек:', error);

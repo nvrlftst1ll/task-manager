@@ -4291,6 +4291,79 @@ button.tag-chip:hover {
   line-height: 1.5;
 }
 
+/* ============================================================
+   [START: Код-блок Markdown — шапка с языком и копированием (v1.36.0)]
+   Контур и фон переезжают на обёртку .markdown__codeblock: шапка
+   (метка языка фенса + кнопка копирования) и область кода живут
+   в общем скруглённом контуре с разделителем. Кнопка — компактная
+   иконка: muted, hover — акцент (как .icon-btn, без рамки).
+   ============================================================ */
+.markdown__codeblock {
+  margin: var(--space-4) 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--panel-alt);
+  overflow: hidden;
+}
+
+.markdown__codeblock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: 30px;
+  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-5);
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+
+/* Метка языка — как написал пользователь в фенсе (jsx, text…) */
+.markdown__codeblock-lang {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.markdown__codeblock-copy {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-1);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    background 0.12s,
+    color 0.12s;
+}
+
+.markdown__codeblock-copy:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  color: var(--accent);
+}
+
+.markdown__codeblock-copy:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Внутри обёртки область кода теряет собственный контур:
+   общий контур и фон рисует .markdown__codeblock */
+.markdown__codeblock .markdown__pre {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+/* ============================================================
+   [END: Код-блок Markdown — шапка с языком и копированием]
+   ============================================================ */
+
 /* Инлайн-стили кода не нужны внутри блока кода */
 .markdown__pre .markdown__code {
   display: inline;
@@ -4518,6 +4591,29 @@ button.tag-chip:hover {
   text-align: center;
   border: 1.5px dashed var(--border-strong);
   border-radius: var(--radius-lg);
+}
+
+/* ---------- Корзина (v1.37.0) ----------
+   Строки, шапка и пустое состояние переиспользуют классы архива
+   (.archive__row и соседи) — общий «список карточек» окон; здесь
+   только видовой чип и акцент остатка дней. */
+.trash__kind {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--panel-alt);
+  color: var(--text-muted);
+}
+
+/* Остаток дней до автоматической чистки — акцентный, чтобы срок
+   бросался в глаза (главная подпись строки корзины) */
+.trash__days {
+  color: var(--accent);
 }
 
 /* ---------- Онбординг ---------- */

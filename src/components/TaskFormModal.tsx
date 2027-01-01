@@ -637,6 +637,40 @@ function TaskForm({ mode, task, registerDiscard }: TaskFormProps) {
               ref={descriptionRef}
               value={values.description}
               onChange={(e) => setDescription(e.target.value)}
+              onKeyDown={(event) => {
+                // Табуляция в поле описания (v1.36.0): привычные
+                // отступы кода/списков прямо в редакторе. Модификаторы
+                // (Ctrl/Cmd/Alt — combos) и Shift+Tab (назад по фокусу)
+                // проходят нативно; stopPropagation глушит фокус-трап
+                // модала — Tab «принадлежит» полю, пока в нём печатают
+                if (
+                  event.key !== 'Tab' ||
+                  event.shiftKey ||
+                  event.ctrlKey ||
+                  event.metaKey ||
+                  event.altKey
+                ) {
+                  return;
+                }
+                event.preventDefault();
+                event.stopPropagation();
+                // execCommand сохраняет нативный undo-стек поля и
+                // fired'ит input → onChange → setDescription (перелив
+                // за лимит учтётся сам); фолбэк для окружений без
+                // execCommand — ручная вставка через состояние
+                const inserted = document.execCommand('insertText', false, '\t');
+                if (!inserted) {
+                  const area = event.currentTarget;
+                  const start = area.selectionStart;
+                  const end = area.selectionEnd;
+                  setDescription(area.value.slice(0, start) + '\t' + area.value.slice(end));
+                  // Курсор за вставленным символом: после controlled-
+                  // обновления value React пересинхронизирует поле
+                  requestAnimationFrame(() => {
+                    area.selectionStart = area.selectionEnd = start + 1;
+                  });
+                }
+              }}
               placeholder={t('taskForm.descriptionPlaceholder')}
               rows={8}
             />

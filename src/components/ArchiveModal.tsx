@@ -12,6 +12,7 @@ import { groupArchivedByTags, pluralizeTasks } from '../lib/archive';
 import { formatDeadlineShort } from '../lib/format';
 import { useTranslation } from '../lib/i18n';
 import { resolveTagColor } from '../lib/tags';
+import { useSettingsStore } from '../store/settingsStore';
 import { useTagsStore } from '../store/tagsStore';
 import { useTasksStore } from '../store/tasksStore';
 import { useUiStore } from '../store/uiStore';
@@ -26,16 +27,19 @@ import { IconRotateCcw, IconSearch, IconTrash } from './icons';
 function ArchiveDeleteConfirm({ task, onCancel }: { task: Task | null; onCancel: () => void }) {
   const deleteTask = useTasksStore((s) => s.deleteTask);
   const showToast = useUiStore((s) => s.showToast);
+  // v1.37.0: при включённой корзине удаление из архива — мягкое,
+  // диалог обещает ровно то, что произойдёт
+  const toTrash = useSettingsStore((s) => s.settings.trashRetention) !== 'off';
   const { t } = useTranslation();
   const [deleting, setDeleting] = useState(false);
 
-  /** Подтверждение: полное удаление задачи из хранилища. */
+  /** Подтверждение: удаление задачи из архива (в корзину или навсегда). */
   const confirm = async () => {
     if (!task) return;
     setDeleting(true);
     try {
       await deleteTask(task.id);
-      showToast(t('toast.taskDeleted'));
+      showToast(t(toTrash ? 'toast.taskTrashed' : 'toast.taskDeleted'));
     } catch (error) {
       console.error('[archive] ошибка удаления задачи:', error);
       showToast(t('toast.taskDeleteFailed'), 'error');
@@ -46,10 +50,19 @@ function ArchiveDeleteConfirm({ task, onCancel }: { task: Task | null; onCancel:
   };
 
   return (
-    <Modal open={Boolean(task)} title={t('archive.deleteTitle')} onClose={onCancel} width={440}>
+    <Modal
+      open={Boolean(task)}
+      title={t(toTrash ? 'archive.deleteToTrashTitle' : 'archive.deleteTitle')}
+      onClose={onCancel}
+      width={440}
+    >
       {task && (
         <div>
-          <p className="confirm__text">{t('archive.deleteText', { title: task.title })}</p>
+          <p className="confirm__text">
+            {t(toTrash ? 'archive.deleteToTrashText' : 'archive.deleteText', {
+              title: task.title,
+            })}
+          </p>
           <footer className="modal__foot">
             <button type="button" className="btn" onClick={onCancel}>
               {t('common.cancel')}
@@ -60,7 +73,9 @@ function ArchiveDeleteConfirm({ task, onCancel }: { task: Task | null; onCancel:
               onClick={() => void confirm()}
               disabled={deleting}
             >
-              {deleting ? t('common.deleting') : t('archive.deleteForever')}
+              {deleting
+                ? t('common.deleting')
+                : t(toTrash ? 'archive.deleteToTrash' : 'archive.deleteForever')}
             </button>
           </footer>
         </div>
@@ -79,6 +94,8 @@ export function ArchiveModal() {
   const { t, language } = useTranslation();
   const [query, setQuery] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<Task | null>(null);
+  // v1.37.0: подпись кнопки удаления зависит от срока хранения
+  const toTrash = useSettingsStore((s) => s.settings.trashRetention) !== 'off';
 
   // При каждом открытии окна поиск сбрасывается — архив показывается целиком
   useEffect(() => {
@@ -165,8 +182,11 @@ export function ArchiveModal() {
                       type="button"
                       className="icon-btn archive__row-delete"
                       onClick={() => setDeleteTarget(task)}
-                      aria-label={t('archive.deleteForeverAria', { title: task.title })}
-                      title={t('archive.deleteForever')}
+                      aria-label={t(
+                        toTrash ? 'archive.deleteToTrashAria' : 'archive.deleteForeverAria',
+                        { title: task.title },
+                      )}
+                      title={t(toTrash ? 'archive.deleteToTrash' : 'archive.deleteForever')}
                     >
                       <IconTrash size={14} />
                     </button>

@@ -72,6 +72,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       blurShape: DEFAULT_SETTINGS.blurShape,
       notificationsEnabled: DEFAULT_SETTINGS.notificationsEnabled,
       deadlineThresholdHours: DEFAULT_SETTINGS.deadlineThresholdHours,
+      trashRetention: DEFAULT_SETTINGS.trashRetention,
     });
     useUiStore.getState().showToast(t(getCurrentLanguage(), 'toast.settingsReset'));
   },

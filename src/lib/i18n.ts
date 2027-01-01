@@ -278,6 +278,8 @@ const ru = {
   // Диалог подтверждения удаления задачи
   'confirm.deleteTaskTitle': 'Удалить задачу?',
   'confirm.deleteTaskText': 'Задача «{title}» будет удалена безвозвратно вместе со всеми данными.',
+  'confirm.deleteTaskTrashText':
+    'Задача «{title}» будет перемещена в корзину — оттуда её можно восстановить.',
 
   // Окно архива
   'archive.title': 'Архив выполненных задач',
@@ -293,6 +295,34 @@ const ru = {
   'archive.notFound': 'Ничего не найдено',
   'archive.deleteTitle': 'Удалить навсегда?',
   'archive.deleteText': 'Задача «{title}» будет удалена из архива безвозвратно.',
+  // v1.37.0: удаление из архива при включённой корзине — мягкое
+  'archive.deleteToTrash': 'Удалить в корзину',
+  'archive.deleteToTrashTitle': 'Удалить в корзину?',
+  'archive.deleteToTrashText':
+    'Задача «{title}» уйдёт из архива в корзину — оттуда её можно восстановить.',
+  'archive.deleteToTrashAria': 'Удалить задачу «{title}» в корзину',
+
+  // Окно корзины (v1.37.0)
+  'trash.title': 'Корзина',
+  'trash.open': 'Открыть корзину',
+  'trash.openCount': 'Открыть корзину, элементов: {count}',
+  'trash.summary': 'элементов: {count}',
+  'trash.empty': 'Корзина пуста — удалённые задачи, доски и папки попадают сюда',
+  'trash.kindTask': 'Задача',
+  'trash.kindBoard': 'Доска',
+  'trash.kindFolder': 'Папка',
+  'trash.deletedAt': 'удалено: {date}',
+  'trash.daysLeft': 'осталось: {count} {days}',
+  'trash.restore': 'Восстановить',
+  'trash.restoreAria': 'Восстановить «{name}»',
+  'trash.purge': 'Удалить навсегда',
+  'trash.purgeAria': 'Удалить «{name}» навсегда',
+  'trash.purgeTitle': 'Удалить навсегда?',
+  'trash.purgeText':
+    'Элемент «{name}» будет удалён из корзины безвозвратно — вместе со всем содержимым, если оно есть.',
+  'trash.emptyButton': 'Очистить корзину',
+  'trash.emptyTitle': 'Очистить корзину?',
+  'trash.emptyText': 'Все элементы корзины ({count}) будут удалены безвозвратно.',
 
   // Плавающая кнопка (FAB)
   'fab.create': 'Создать задачу',
@@ -377,6 +407,23 @@ const ru = {
   'settings.tabNotifications': 'Уведомления',
   'settings.tabProfile': 'Профиль',
   'settings.tabBackup': 'Резервное копирование',
+  // Вкладка «Данные» (v1.37.0): корзина профиля и срок хранения
+  'settings.tabData': 'Данные',
+  'settings.trashSection': 'Корзина профиля',
+  'settings.trashRetention': 'Срок хранения корзины',
+  'settings.trashRetentionAria': 'Срок хранения удалённых элементов',
+  'settings.trashRetentionOff': 'Удалять безвозвратно',
+  'settings.trashRetention7d': '7 дней',
+  'settings.trashRetention14d': '14 дней',
+  'settings.trashRetention30d': '30 дней',
+  'settings.trashRetention6m': '6 месяцев',
+  'settings.trashRetention12m': '12 месяцев',
+  'settings.trashHint':
+    'Удалённые задачи, доски и папки хранятся в корзине вашего профиля. По истечении срока они удаляются безвозвратно.',
+  'settings.trashHintOff':
+    'При «Удалять безвозвратно» элементы не попадают в корзину — они стираются сразу.',
+  'settings.trashOpenHint': 'Вернуть удалённое или вычистить корзину можно в окне корзины.',
+  'settings.openTrash': 'Открыть корзину',
   'settings.previewTitle': 'Предпросмотр компонентов',
   'settings.previewHint':
     'Так элементы интерфейса выглядят в текущей теме — предпросмотр меняется вместе с темой, выбранной ниже.',
@@ -464,6 +511,11 @@ const ru = {
   'editGuard.text': 'Правки задачи «{title}» не сохранены. Сохранить их перед закрытием?',
   'editGuard.discard': 'Выйти без сохранения',
   'editGuard.continue': 'Продолжить редактирование',
+
+  // Код-блоки Markdown: копирование и метка языка (v1.36.0)
+  'markdown.copyCodeAria': 'Скопировать код блока',
+  'toast.codeCopied': 'Код блока скопирован в буфер обмена',
+  'toast.codeCopyFailed': 'Не удалось скопировать код блока',
   'toast.taskUpdated': 'Изменения сохранены',
   'toast.taskDeleted': 'Задача удалена',
   'toast.taskDeleteFailed': 'Не удалось удалить задачу',
@@ -586,6 +638,11 @@ const ru = {
   'boards.deleteFolderTitle': 'Удалить папку',
   'boards.deleteFolderText':
     'Удалить папку «{name}»? Её содержимое (доски и вложенные папки) переедет на уровень выше и останется с задачами.',
+  // v1.37.0: подтверждения при включённой корзине
+  'boards.deleteBoardTrashText':
+    'Удалить доску «{name}»? Вместе с задачами она переместится в корзину — оттуда её можно восстановить.',
+  'boards.deleteFolderTrashText':
+    'Удалить папку «{name}»? Папка, вложенные папки, доски и их задачи переместятся в корзину целиком — оттуда всё можно восстановить.',
   'boards.deleteFailed': 'Не удалось удалить',
   'boards.moveFailed': 'Не удалось переместить доску',
   'boards.moveFolderFailed': 'Не удалось переместить папку',
@@ -634,6 +691,19 @@ const ru = {
   'toast.folderCreated': 'Папка создана',
   'toast.folderRenamed': 'Папка переименована',
   'toast.folderDeleted': 'Папка удалена — доски переехали в корень',
+  // v1.37.0 — корзина
+  'toast.taskTrashed': 'Задача перемещена в корзину',
+  'toast.boardTrashed': 'Доска перемещена в корзину',
+  'toast.boardTrashedRecreated':
+    'Последняя доска перемещена в корзину — создана новая «Мои задачи»',
+  'toast.folderTrashed': 'Папка перемещена в корзину',
+  'toast.trashLoadFailed': 'Не удалось загрузить корзину',
+  'toast.trashRestored': 'Восстановлено из корзины',
+  'toast.trashRestoreFailed': 'Не удалось восстановить из корзины',
+  'toast.trashPurged': 'Удалено навсегда',
+  'toast.trashPurgeFailed': 'Не удалось удалить навсегда',
+  'toast.trashEmptied': 'Корзина очищена — удалено: {count}',
+  'toast.trashEmptyFailed': 'Не удалось очистить корзину',
   'toast.attachmentReadFailed': 'Не удалось прочитать файл',
   'toast.attachmentSaveFailed': 'Не удалось сохранить вложение',
   'toast.attachmentDeleteFailed': 'Не удалось удалить вложение',
@@ -905,6 +975,8 @@ const en: Record<TranslationKey, string> = {
   // Task deletion confirmation dialog
   'confirm.deleteTaskTitle': 'Delete task?',
   'confirm.deleteTaskText': 'Task "{title}" will be permanently deleted along with all its data.',
+  'confirm.deleteTaskTrashText':
+    'The task “{title}” will be moved to the trash — you can restore it from there.',
 
   // Archive window
   'archive.title': 'Archive of completed tasks',
@@ -920,6 +992,34 @@ const en: Record<TranslationKey, string> = {
   'archive.notFound': 'Nothing found',
   'archive.deleteTitle': 'Delete forever?',
   'archive.deleteText': 'Task "{title}" will be permanently deleted from the archive.',
+  // v1.37.0: deleting from the archive with trash enabled is soft
+  'archive.deleteToTrash': 'Move to trash',
+  'archive.deleteToTrashTitle': 'Move to trash?',
+  'archive.deleteToTrashText':
+    'The task “{title}” will move from the archive to the trash — you can restore it from there.',
+  'archive.deleteToTrashAria': 'Move the task "{title}" to the trash',
+
+  // Trash window (v1.37.0)
+  'trash.title': 'Trash',
+  'trash.open': 'Open the trash',
+  'trash.openCount': 'Open the trash, items: {count}',
+  'trash.summary': 'items: {count}',
+  'trash.empty': 'The trash is empty — deleted tasks, boards and folders land here',
+  'trash.kindTask': 'Task',
+  'trash.kindBoard': 'Board',
+  'trash.kindFolder': 'Folder',
+  'trash.deletedAt': 'deleted: {date}',
+  'trash.daysLeft': '{count} {days} left',
+  'trash.restore': 'Restore',
+  'trash.restoreAria': 'Restore “{name}”',
+  'trash.purge': 'Delete permanently',
+  'trash.purgeAria': 'Delete “{name}” permanently',
+  'trash.purgeTitle': 'Delete permanently?',
+  'trash.purgeText':
+    'The item “{name}” will be deleted from the trash permanently — with all its contents, if any.',
+  'trash.emptyButton': 'Empty the trash',
+  'trash.emptyTitle': 'Empty the trash?',
+  'trash.emptyText': 'All items in the trash ({count}) will be deleted permanently.',
 
   // Floating action button (FAB)
   'fab.create': 'Create task',
@@ -1005,6 +1105,23 @@ const en: Record<TranslationKey, string> = {
   'settings.tabNotifications': 'Notifications',
   'settings.tabProfile': 'Profile',
   'settings.tabBackup': 'Backup',
+  // “Data” tab (v1.37.0): profile trash and retention
+  'settings.tabData': 'Data',
+  'settings.trashSection': 'Profile trash',
+  'settings.trashRetention': 'Trash retention',
+  'settings.trashRetentionAria': 'Retention period for deleted items',
+  'settings.trashRetentionOff': 'Delete permanently',
+  'settings.trashRetention7d': '7 days',
+  'settings.trashRetention14d': '14 days',
+  'settings.trashRetention30d': '30 days',
+  'settings.trashRetention6m': '6 months',
+  'settings.trashRetention12m': '12 months',
+  'settings.trashHint':
+    'Deleted tasks, boards and folders are kept in your profile trash. When the retention period ends, they are removed permanently.',
+  'settings.trashHintOff':
+    'With “Delete permanently”, items skip the trash — they are erased immediately.',
+  'settings.trashOpenHint': 'Restore deleted items or clean out the trash in the trash window.',
+  'settings.openTrash': 'Open the trash',
   'settings.previewTitle': 'Component preview',
   'settings.previewHint':
     'This is how interface elements look in the current theme — the preview changes with the theme chosen below.',
@@ -1091,6 +1208,11 @@ const en: Record<TranslationKey, string> = {
   'editGuard.text': 'Your edits to "{title}" are not saved. Save them before closing?',
   'editGuard.discard': 'Close without saving',
   'editGuard.continue': 'Keep editing',
+
+  // Markdown code blocks: copy button and language label (v1.36.0)
+  'markdown.copyCodeAria': 'Copy block code',
+  'toast.codeCopied': 'Block code copied to clipboard',
+  'toast.codeCopyFailed': 'Failed to copy block code',
   'toast.taskUpdated': 'Changes saved',
   'toast.taskDeleted': 'Task deleted',
   'toast.taskDeleteFailed': 'Failed to delete the task',
@@ -1213,6 +1335,11 @@ const en: Record<TranslationKey, string> = {
   'boards.deleteFolderTitle': 'Delete folder',
   'boards.deleteFolderText':
     'Delete folder “{name}”? Its contents (boards and nested folders) will move one level up and keep their tasks.',
+  // v1.37.0: confirmations with trash enabled
+  'boards.deleteBoardTrashText':
+    'Delete board “{name}”? It will move to the trash with its tasks — you can restore it from there.',
+  'boards.deleteFolderTrashText':
+    'Delete folder “{name}”? The folder, its nested folders, boards and their tasks will move to the trash as a whole — everything can be restored from there.',
   'boards.deleteFailed': 'Failed to delete',
   'boards.moveFailed': 'Failed to move the board',
   'boards.moveFolderFailed': 'Failed to move the folder',
@@ -1262,6 +1389,18 @@ const en: Record<TranslationKey, string> = {
   'toast.folderCreated': 'Folder created',
   'toast.folderRenamed': 'Folder renamed',
   'toast.folderDeleted': 'Folder deleted — boards moved to the root',
+  // v1.37.0 — trash
+  'toast.taskTrashed': 'Task moved to the trash',
+  'toast.boardTrashed': 'Board moved to the trash',
+  'toast.boardTrashedRecreated': 'Last board moved to the trash — a new “My tasks” was created',
+  'toast.folderTrashed': 'Folder moved to the trash',
+  'toast.trashLoadFailed': 'Failed to load the trash',
+  'toast.trashRestored': 'Restored from the trash',
+  'toast.trashRestoreFailed': 'Failed to restore from the trash',
+  'toast.trashPurged': 'Deleted permanently',
+  'toast.trashPurgeFailed': 'Failed to delete permanently',
+  'toast.trashEmptied': 'Trash emptied — removed: {count}',
+  'toast.trashEmptyFailed': 'Failed to empty the trash',
   'toast.attachmentReadFailed': 'Failed to read the file',
   'toast.attachmentSaveFailed': 'Failed to save the attachment',
   'toast.attachmentDeleteFailed': 'Failed to delete the attachment',

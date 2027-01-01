@@ -41,6 +41,7 @@ import { useClosing } from '../hooks/useClosing';
 import { useBoardsStore } from '../store/boardsStore';
 import { useSessionStore } from '../store/sessionStore';
 import { useTasksStore } from '../store/tasksStore';
+import { useTrashStore } from '../store/trashStore';
 import { useUiStore } from '../store/uiStore';
 import { useContextMenuStore } from '../store/contextMenuStore';
 import { ContextMenuItems } from './ContextMenu';
@@ -531,6 +532,7 @@ export function AppSidebar() {
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);
   const expandSidebar = useUiStore((s) => s.expandSidebar);
   const openArchive = useUiStore((s) => s.openArchive);
+  const openTrash = useUiStore((s) => s.openTrash);
   const openSettings = useUiStore((s) => s.openSettings);
   const openProfile = useUiStore((s) => s.openProfile);
   const openBoardNameDialog = useUiStore((s) => s.openBoardNameDialog);
@@ -544,6 +546,8 @@ export function AppSidebar() {
   const showToast = useUiStore((s) => s.showToast);
   // Бейдж архива: счётчик архивных задач профиля
   const archivedCount = useTasksStore((s) => s.archived.length);
+  // Бейдж корзины (v1.37.0): счётчик удалённых элементов профиля
+  const trashCount = useTrashStore((s) => s.entries.length);
   const { t, language } = useTranslation();
 
   // Состояние DnD дерева: перетаскиваемый элемент (источник драга
@@ -587,6 +591,7 @@ export function AppSidebar() {
     archivedCount > 0
       ? t('search.openArchiveCount', { count: archivedCount })
       : t('search.openArchive');
+  const trashAria = trashCount > 0 ? t('trash.openCount', { count: trashCount }) : t('trash.open');
 
   // Дерево: корневые доски + папки верхнего уровня (каждая со
   // своими досками и вложенными папками — рекурсивно в FolderRow)
@@ -814,6 +819,21 @@ export function AppSidebar() {
             {archivedCount > 0 && (
               <span className="sidebar-item__badge" aria-hidden="true">
                 {archivedCount > 99 ? '99+' : archivedCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            className="sidebar-item"
+            onClick={openTrash}
+            aria-label={trashAria}
+            title={trashAria}
+          >
+            <IconTrash size={16} />
+            <span className="sidebar-item__label">{t('trash.title')}</span>
+            {trashCount > 0 && (
+              <span className="sidebar-item__badge" aria-hidden="true">
+                {trashCount > 99 ? '99+' : trashCount}
               </span>
             )}
           </button>

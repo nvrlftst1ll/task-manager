@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { useTranslation } from '../lib/i18n';
 import { useBoardsStore } from '../store/boardsStore';
 import { useSessionStore } from '../store/sessionStore';
+import { useSettingsStore } from '../store/settingsStore';
 import { useUiStore } from '../store/uiStore';
 import { Modal } from './Modal';
 
@@ -20,6 +21,9 @@ export function BoardDeleteConfirm() {
   const activeBoardId = useBoardsStore((s) => s.activeBoardId);
   const boards = useBoardsStore((s) => s.boards);
   const profile = useSessionStore((s) => s.profile);
+  // v1.37.0: при включённой корзине доска/папка уезжает туда (папка —
+  // с поддеревом), «безвозвратно» — прежнее поведение
+  const toTrash = useSettingsStore((s) => s.settings.trashRetention) !== 'off';
   const { t } = useTranslation();
   const [deleting, setDeleting] = useState(false);
 
@@ -29,17 +33,21 @@ export function BoardDeleteConfirm() {
     try {
       if (confirm.kind === 'folder') {
         await removeFolder(confirm.id);
-        showToast(t('toast.folderDeleted'));
+        showToast(t(toTrash ? 'toast.folderTrashed' : 'toast.folderDeleted'));
       } else {
         const wasActive = activeBoardId === confirm.id;
         const hadSingleBoard = boards.length <= 1;
         await removeBoard(confirm.id);
+        // v1.37.0: в корзине главная новость — «можно восстановить»;
+        // пересоздание последней доски видно в сайдбаре сразу
         showToast(
-          hadSingleBoard
-            ? t('toast.boardDeletedRecreated')
-            : wasActive
-              ? t('toast.boardDeletedSwitched')
-              : t('toast.boardDeleted'),
+          toTrash
+            ? t(hadSingleBoard ? 'toast.boardTrashedRecreated' : 'toast.boardTrashed')
+            : hadSingleBoard
+              ? t('toast.boardDeletedRecreated')
+              : wasActive
+                ? t('toast.boardDeletedSwitched')
+                : t('toast.boardDeleted'),
         );
       }
       cancel();
@@ -54,8 +62,12 @@ export function BoardDeleteConfirm() {
   const isBoard = confirm?.kind === 'board';
   const title = isBoard ? t('boards.deleteBoardTitle') : t('boards.deleteFolderTitle');
   const text = isBoard
-    ? t('boards.deleteBoardText', { name: confirm?.name ?? '' })
-    : t('boards.deleteFolderText', { name: confirm?.name ?? '' });
+    ? t(toTrash ? 'boards.deleteBoardTrashText' : 'boards.deleteBoardText', {
+        name: confirm?.name ?? '',
+      })
+    : t(toTrash ? 'boards.deleteFolderTrashText' : 'boards.deleteFolderText', {
+        name: confirm?.name ?? '',
+      });
 
   return (
     <Modal open={confirm !== null} title={title} onClose={cancel} width={440}>

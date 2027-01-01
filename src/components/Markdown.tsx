@@ -14,12 +14,21 @@
 // в форме задачи), но модал деталей передаёт onToggleCheckbox —
 // тогда клик по чек-боксу переключает маркер [ ]/[x] в описании
 // (чистая логика переключения — src/lib/markdown.ts, toggleCheckboxAt).
+// v1.36.0: блочный код получает шапку — метка языка фенса
+// (```jsx → «jsx») и кнопка копирования содержимого (буфер —
+// lib/clipboard, успех — тост + краткая смена иконки). Табуляция
+// в поле описания (TaskFormModal) даёт код-блокам привычные
+// отступы прямо в редакторе.
 // ============================================================
-import { memo, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, isValidElement, type ReactNode } from 'react';
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { ATTACHMENT_URL_PREFIX } from '../lib/attachments';
+import { copyTextToClipboard } from '../lib/clipboard';
+import { useUiStore } from '../store/uiStore';
+import { useTranslation } from '../lib/i18n';
 import { AttachmentImage } from './AttachmentImage';
+import { IconCheck, IconCopy } from './icons';
 
 interface MarkdownViewProps {
   /** Markdown-текст (пустая строка или одни пробелы — null). */
@@ -43,6 +52,122 @@ function markdownUrlTransform(url: string): string {
   return defaultUrlTransform(url);
 }
 
+/*
+============================================================
+[START: Код-блоки Markdown — шапка с языком и копированием (v1.36.0)]
+============================================================
+*/
+/**
+ * Собирает текст из дерева React-узлов (содержимое <code> внутри
+ * <pre>): строки и числа — как есть, массивы и элементы —
+ * рекурсивно по children. Экспортируется для unit-тестов.
+ * @param node React-узел (children <pre>)
+ * @returns исходный текст блока без изменений
+ */
+export function reactNodeAsText(node: ReactNode): string {
+  if (node === null || node === undefined || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) {
+    return node.map((child) => reactNodeAsText(child as ReactNode)).join('');
+  }
+  if (isValidElement(node)) {
+    const props = node.props as { children?: ReactNode };
+    return reactNodeAsText(props.children);
+  }
+  return '';
+}
+
+/**
+ * Метка языка фенса из children <pre>: react-markdown кладёт
+ * инфостроку фенса (```jsx) в className элемента <code> как
+ * «language-jsx». Возвращает инфостроку как написал пользователь
+ * (jsx, JavaScript, text — без перекодирования). Экспортируется
+ * для unit-тестов.
+ * @param node children <pre> (обычно единственный элемент <code>)
+ * @returns язык фенса либо '' для блока без метки
+ */
+export function extractCodeLanguage(node: ReactNode): string {
+  const first = Array.isArray(node) ? node[0] : node;
+  if (!isValidElement(first)) return '';
+  const className = (first.props as { className?: string }).className ?? '';
+  const match = /language-(\S+)/.exec(className);
+  return match !== null ? match[1] : '';
+}
+
+/** Возврат иконки копирования к исходному виду после успеха, мс. */
+const CODE_COPY_RESET_MS = 1400;
+
+/**
+ * Блочный код Markdown: шапка блока — метка языка (```jsx → jsx)
+ * и кнопка копирования содержимого; под ней — прежняя область
+ * кода .markdown__pre (скролл, моно-шрифт — без изменений).
+ * Копируется ИСХОДНЫЙ текст блока (reactNodeAsText), не рендер;
+ * пустой блок — кнопка отключена (копировать нечего). Успех —
+ * тост + краткая смена иконки на галку; неудача обоих путей
+ * буфера — тост об ошибке. type="button" обязателен: предпросмотр
+ * живёт внутри <form>, кнопка без типа отправляла бы форму.
+ */
+function CodeBlock({ children }: { children?: ReactNode }) {
+  const language = extractCodeLanguage(children);
+  // Копируется содержимое блока БЕЗ хвостового перевода строки:
+  // react-markdown добавляет "\n" в конец текста <pre> (артефакт
+  // HTML-рендера — <pre> требует его до закрывающего тега), буфер
+  // не должен получать пустую строку «в подарок» (поведение
+  // GitHub-стиля копирования код-блоков)
+  const codeText = useMemo(() => {
+    const raw = reactNodeAsText(children);
+    return raw.endsWith('\n') ? raw.slice(0, -1) : raw;
+  }, [children]);
+  const showToast = useUiStore((s) => s.showToast);
+  const { t } = useTranslation();
+  const [copied, setCopied] = useState(false);
+  const resetTimerRef = useRef<number | null>(null);
+
+  // Снятие таймера возврата иконки при размонтировании блока
+  useEffect(() => {
+    return () => {
+      if (resetTimerRef.current !== null) window.clearTimeout(resetTimerRef.current);
+    };
+  }, []);
+
+  const copyCode = async () => {
+    const copiedToClipboard = await copyTextToClipboard(codeText);
+    if (copiedToClipboard) {
+      showToast(t('toast.codeCopied'));
+      setCopied(true);
+      if (resetTimerRef.current !== null) window.clearTimeout(resetTimerRef.current);
+      resetTimerRef.current = window.setTimeout(() => setCopied(false), CODE_COPY_RESET_MS);
+    } else {
+      console.error('[markdown] не удалось скопировать код блока');
+      showToast(t('toast.codeCopyFailed'), 'error');
+    }
+  };
+
+  return (
+    <div className="markdown__codeblock">
+      <div className="markdown__codeblock-head">
+        {language !== '' && <span className="markdown__codeblock-lang">{language}</span>}
+        <button
+          type="button"
+          className="markdown__codeblock-copy"
+          onClick={() => void copyCode()}
+          disabled={codeText === ''}
+          aria-label={t('markdown.copyCodeAria')}
+          title={t('markdown.copyCodeAria')}
+        >
+          {copied ? <IconCheck size={13} /> : <IconCopy size={13} />}
+        </button>
+      </div>
+      <div className="markdown__pre">{children}</div>
+    </div>
+  );
+}
+/*
+============================================================
+[END: Код-блоки Markdown]
+============================================================
+*/
+
 /**
  * Кастомные рендереры react-markdown. Инлайн-код всегда рендерится
  * span'ом .markdown__code; блочный код различается обёрткой
@@ -55,7 +180,13 @@ const markdownComponents: Components = {
   // обычным <img> (CSP их ограничивает локальными/data: адресами)
   img({ src, alt }) {
     if (typeof src === 'string' && src.startsWith(ATTACHMENT_URL_PREFIX)) {
-      return <AttachmentImage id={src.slice(ATTACHMENT_URL_PREFIX.length)} alt={alt ?? ''} className="markdown__img" />;
+      return (
+        <AttachmentImage
+          id={src.slice(ATTACHMENT_URL_PREFIX.length)}
+          alt={alt ?? ''}
+          className="markdown__img"
+        />
+      );
     }
     return <img src={src} alt={alt ?? ''} className="markdown__img" loading="lazy" />;
   },
@@ -76,9 +207,10 @@ const markdownComponents: Components = {
   code({ children }) {
     return <span className="markdown__code">{children}</span>;
   },
-  // Блочный код: обёртка с горизонтальным скроллом
+  // Блочный код: CodeBlock — шапка (язык + копирование) над
+  // прежней областью кода (v1.36.0)
   pre({ children }) {
-    return <div className="markdown__pre">{children}</div>;
+    return <CodeBlock>{children}</CodeBlock>;
   },
   // Заголовки ограничены размерами модалок — никаких «голых» больших h1/h2
   h1({ children }) {

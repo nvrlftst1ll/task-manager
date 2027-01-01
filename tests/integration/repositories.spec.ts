@@ -7,17 +7,23 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
 import {
+  createBoardRepository,
   createColumnRepository,
   createCustomThemeRepository,
   createSettingsRepository,
   createTagRepository,
   createTaskRepository,
+  createTrashRepository,
   prepareDatabase,
+  purgeTrashForAllOwners,
+  type BoardRepository,
   type ColumnRepository,
   type CustomThemeRepository,
   type TagRepository,
   type TaskRepository,
+  type TrashRepository,
 } from '../../electron/ipc/repositories';
+import { DAY_MS } from '../../src/lib/trash';
 import type { CustomThemeColors, TaskInput } from '../../src/types';
 
 let db: InstanceType<typeof Database>;
@@ -75,7 +81,9 @@ describe('TaskRepository', () => {
   });
 
   it('update несуществующей задачи выбрасывает ошибку', () => {
-    expect(() => repo.update('нет-такого-id', { title: 'x' }, 'local')).toThrow('Задача не найдена');
+    expect(() => repo.update('нет-такого-id', { title: 'x' }, 'local')).toThrow(
+      'Задача не найдена',
+    );
   });
 
   it('update чужой задачи (другой владелец) — «не найдена» (SEC-004)', () => {
@@ -90,7 +98,9 @@ describe('TaskRepository', () => {
       'Столбец не найден',
     );
     const created = repo.create(validInput, 'local');
-    expect(() => repo.update(created.id, { columnId: 'ghost' }, 'local')).toThrow('Столбец не найден');
+    expect(() => repo.update(created.id, { columnId: 'ghost' }, 'local')).toThrow(
+      'Столбец не найден',
+    );
   });
 
   it('create задачи с кастомным columnId', () => {
@@ -974,6 +984,7 @@ describe('SettingsRepository', () => {
       blurShape: 'compat', // v1.30.1: не меняли — осталось дефолтным
       notificationsEnabled: true, // не меняли — осталось дефолтным
       deadlineThresholdHours: 6,
+      trashRetention: '30d', // v1.37.0: не меняли — дефолт корзины
       onboarded: true,
     });
   });
@@ -988,6 +999,7 @@ describe('SettingsRepository', () => {
       blurShape: 'compat',
       notificationsEnabled: true,
       deadlineThresholdHours: 24,
+      trashRetention: '30d',
       onboarded: false,
     });
   });
@@ -1113,9 +1125,9 @@ describe('CustomThemeRepository', () => {
     expect(saved.name).toBe('Тема');
     expect(saved.colors.font).toBe('#0f172a');
     // в БД цвета лежат JSON-строкой канонического вида
-    const row = db
-      .prepare('SELECT colors FROM custom_themes WHERE id = ?')
-      .get(saved.id) as { colors: string };
+    const row = db.prepare('SELECT colors FROM custom_themes WHERE id = ?').get(saved.id) as {
+      colors: string;
+    };
     expect(JSON.parse(row.colors).font).toBe('#0f172a');
   });
 
@@ -1178,10 +1190,15 @@ describe('CustomThemeRepository', () => {
   });
 
   it('save отклоняет битый слот; повреждённый слот в БД читается как «Авто»', () => {
-    expect(() => customThemes.save({ name: 'T', colors: { ...colors, buttons: 'nope' } })).toThrow();
+    expect(() =>
+      customThemes.save({ name: 'T', colors: { ...colors, buttons: 'nope' } }),
+    ).toThrow();
 
     // «Руками» записываем битый слот — list тихо пропускает его
-    const ok = customThemes.save({ name: 'Битый слот', colors: { ...colors, cardOutline: '#123456' } });
+    const ok = customThemes.save({
+      name: 'Битый слот',
+      colors: { ...colors, cardOutline: '#123456' },
+    });
     db.prepare('UPDATE custom_themes SET colors = ? WHERE id = ?').run(
       JSON.stringify({ ...colors, cardOutline: 'broken' }),
       ok.id,
@@ -1212,9 +1229,9 @@ describe('CustomThemeRepository', () => {
     });
     expect(updated.appBgEffects).toBeUndefined();
     // и в БД ключа нет
-    const row = db
-      .prepare('SELECT colors FROM custom_themes WHERE id = ?')
-      .get(updated.id) as { colors: string };
+    const row = db.prepare('SELECT colors FROM custom_themes WHERE id = ?').get(updated.id) as {
+      colors: string;
+    };
     expect(JSON.parse(row.colors).appBgEffects).toBeUndefined();
   });
 
@@ -1265,9 +1282,7 @@ describe('CustomThemeRepository', () => {
     expect(() => settings.write({ activeCustomThemeId: 'ghost' })).toThrow('Тема не найдена');
 
     const theme = customThemes.save({ name: 'Тема', colors });
-    expect(settings.write({ activeCustomThemeId: theme.id }).activeCustomThemeId).toBe(
-      theme.id,
-    );
+    expect(settings.write({ activeCustomThemeId: theme.id }).activeCustomThemeId).toBe(theme.id);
     // id хранится строкой в key/value-таблице
     const stored = db
       .prepare("SELECT value FROM settings WHERE key = 'activeCustomThemeId'")
@@ -1301,7 +1316,9 @@ describe('CustomThemeRepository', () => {
   it('повреждённая строка custom_themes тихо пропускается list()', () => {
     customThemes.save({ name: 'Ок', colors });
     // порча напрямую в БД: битый JSON и невалидный цвет
-    db.exec("INSERT INTO custom_themes (id, name, colors, created_at) VALUES ('b', 'Битый', '{мусор', '2026-01-01')");
+    db.exec(
+      "INSERT INTO custom_themes (id, name, colors, created_at) VALUES ('b', 'Битый', '{мусор', '2026-01-01')",
+    );
     db.exec(
       "INSERT INTO custom_themes (id, name, colors, created_at) VALUES ('c', 'Цвет', '{\"appBg\":\"не-hex\"}', '2026-01-01')",
     );
@@ -1317,6 +1334,302 @@ describe('CustomThemeRepository', () => {
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'custom_themes'")
       .all();
     expect(names).toHaveLength(1);
+  });
+});
+describe('TrashRepository — корзина (v1.37.0)', () => {
+  let boards: BoardRepository;
+  let trash: TrashRepository;
+
+  beforeEach(() => {
+    boards = createBoardRepository(db);
+    trash = createTrashRepository(db);
+  });
+
+  it('мягкое удаление задачи скрывает её из списков и показывает в корзине', () => {
+    const created = repo.create(validInput, 'local');
+    expect(repo.remove(created.id, 'local', '30d')).toBe(true);
+
+    expect(repo.list('local')).toHaveLength(0);
+    expect(repo.listArchived('local')).toHaveLength(0);
+    const entries = trash.list('local');
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      kind: 'task',
+      id: created.id,
+      ownerId: 'local',
+      name: 'Интеграционная задача',
+    });
+    expect(typeof entries[0].deletedAt === 'string').toBe(true);
+  });
+
+  it('повторное удаление не сбрасывает таймер; «безвозвратно» удаляет сразу', () => {
+    const soft = repo.create(validInput, 'local');
+    repo.remove(soft.id, 'local', '30d');
+    const firstDeletedAt = trash.list('local')[0].deletedAt;
+
+    // уже в корзине — повторный delete ничего не меняет
+    expect(repo.remove(soft.id, 'local', '30d')).toBe(false);
+    expect(trash.list('local')[0].deletedAt).toBe(firstDeletedAt);
+
+    // 'off' — безвозвратно: строки и корзины чисты
+    const hard = repo.create(validInput, 'local');
+    expect(repo.remove(hard.id, 'local', 'off')).toBe(true);
+    expect(trash.list('local')).toHaveLength(1); // только мягко удалённая
+    const rows = db.prepare('SELECT COUNT(*) AS c FROM tasks').get() as { c: number };
+    expect(rows.c).toBe(1); // hard-задачи в базе больше нет
+  });
+
+  it('доска мягко удаляется вместе с задачами; список досок её не видит', () => {
+    const boardId = boards.list('local').boards[0].id; // дефолтная доска
+    repo.create({ ...validInput, boardId }, 'local');
+    boards.removeBoard(boardId, 'local', '30d');
+
+    expect(repo.list('local')).toHaveLength(0);
+    const entries = trash.list('local');
+    expect(entries.map((e) => e.kind).sort()).toEqual(['board', 'task']);
+
+    // живой список досок не содержит удалённую; ensureDefaultBoard
+    // заново сеет дефолтную (getFirstBoard видит только живые)
+    const after = boards.list('local');
+    expect(after.boards.map((b) => b.id)).not.toContain(boardId);
+    expect(after.boards).toHaveLength(1);
+  });
+
+  it('папка уезжает в корзину с поддеревом одним моментом удаления', () => {
+    const folder = boards.createFolder('local', { name: 'Работа' });
+    const child = boards.createFolder('local', { name: 'Проекты', parentId: folder.id });
+    const board = boards.createBoard('local', { name: 'Релиз', folderId: child.id });
+    repo.create({ ...validInput, boardId: board.id }, 'local');
+
+    boards.removeFolder(folder.id, '30d');
+
+    const entries = trash.list('local');
+    expect(entries.map((e) => `${e.kind}:${e.name}`).sort()).toEqual([
+      'board:Релиз',
+      'folder:Проекты',
+      'folder:Работа',
+      'task:Интеграционная задача',
+    ]);
+    // общий отсчёт хранения: один момент удаления на всё поддерево
+    expect(new Set(entries.map((e) => e.deletedAt)).size).toBe(1);
+    // живое дерево чисто (осталась только заново посеянная дефолтная доска)
+    expect(boards.list('local').folders).toHaveLength(0);
+    expect(boards.list('local').boards).toHaveLength(1);
+  });
+
+  it('«безвозвратно» у папки: содержимое переезжает на уровень выше', () => {
+    const folder = boards.createFolder('local', { name: 'Работа' });
+    const board = boards.createBoard('local', { name: 'Релиз', folderId: folder.id });
+    repo.create({ ...validInput, boardId: board.id }, 'local');
+
+    boards.removeFolder(folder.id, 'off');
+
+    expect(trash.list('local')).toHaveLength(0);
+    const after = boards.list('local');
+    expect(after.folders).toHaveLength(0);
+    const moved = after.boards.find((b) => b.name === 'Релиз');
+    expect(moved?.folderId).toBeNull(); // в корень сайдбара
+    expect(repo.list('local')).toHaveLength(1); // задача жива
+    const rows = db.prepare('SELECT COUNT(*) AS c FROM board_folders').get() as { c: number };
+    expect(rows.c).toBe(0);
+  });
+
+  it('восстановление задачи возвращает её доску и цепочку папок-предков', () => {
+    const folder = boards.createFolder('local', { name: 'Работа' });
+    const board = boards.createBoard('local', { name: 'Релиз', folderId: folder.id });
+    const task = repo.create({ ...validInput, boardId: board.id }, 'local');
+    boards.removeFolder(folder.id, '30d');
+    expect(trash.list('local')).toHaveLength(3);
+
+    trash.restore('task', task.id, 'local');
+
+    expect(repo.list('local').map((t) => t.id)).toContain(task.id);
+    const tree = boards.list('local');
+    expect(tree.boards.map((b) => b.id)).toContain(board.id);
+    expect(tree.folders.map((f) => f.id)).toContain(folder.id);
+    expect(trash.list('local')).toHaveLength(0);
+  });
+
+  it('восстановление доски при конфликте имени даёт суффикс « (2)»', () => {
+    const first = boards.createBoard('local', { name: 'Релиз' });
+    boards.removeBoard(first.id, 'local', '30d');
+    boards.createBoard('local', { name: 'Релиз' }); // имя занято живой доской
+
+    trash.restore('board', first.id, 'local');
+
+    // createBoard не сеет дефолтную доску (её сеет list/create задачи) —
+    // живые доски: новая «Релиз» + восстановленная с суффиксом
+    const names = boards
+      .list('local')
+      .boards.map((b) => b.name)
+      .sort();
+    expect(names).toEqual(['Релиз', 'Релиз (2)']);
+  });
+
+  it('восстановление папки возвращает поддерево; корень при конфликте renamed', () => {
+    const folder = boards.createFolder('local', { name: 'Работа' });
+    const child = boards.createFolder('local', { name: 'Проекты', parentId: folder.id });
+    const board = boards.createBoard('local', { name: 'Релиз', folderId: child.id });
+    const task = repo.create({ ...validInput, boardId: board.id }, 'local');
+    boards.removeFolder(folder.id, '30d');
+    // корень уровня занят новой живой папкой с тем же именем
+    boards.createFolder('local', { name: 'Работа' });
+
+    trash.restore('folder', folder.id, 'local');
+
+    const tree = boards.list('local');
+    expect(tree.folders.map((f) => f.name).sort()).toEqual(['Проекты', 'Работа', 'Работа (2)']);
+    expect(tree.boards.map((b) => b.name)).toContain('Релиз');
+    expect(repo.list('local').map((t) => t.id)).toContain(task.id);
+  });
+
+  it('purge удаляет навсегда: задача — с вложениями, папка — с поддеревом', () => {
+    const folder = boards.createFolder('local', { name: 'Работа' });
+    const board = boards.createBoard('local', { name: 'Релиз', folderId: folder.id });
+    repo.create({ ...validInput, boardId: board.id }, 'local');
+    boards.removeFolder(folder.id, '30d');
+
+    trash.purge('folder', folder.id, 'local');
+
+    expect(trash.list('local')).toHaveLength(0);
+    expect((db.prepare('SELECT COUNT(*) AS c FROM tasks').get() as { c: number }).c).toBe(0);
+    // дефолтную доску тест не создавал (createBoard её не сеет) —
+    // доска из поддерева была единственной
+    expect((db.prepare('SELECT COUNT(*) AS c FROM boards').get() as { c: number }).c).toBe(0);
+    expect((db.prepare('SELECT COUNT(*) AS c FROM board_folders').get() as { c: number }).c).toBe(
+      0,
+    );
+
+    // задача вне поддерева: purge по ней
+    const solo = repo.create(validInput, 'local');
+    repo.remove(solo.id, 'local', '30d');
+    trash.purge('task', solo.id, 'local');
+    expect(trash.list('local')).toHaveLength(0);
+    expect((db.prepare('SELECT COUNT(*) AS c FROM tasks').get() as { c: number }).c).toBe(0);
+  });
+
+  it('empty очищает корзину владельца и не трогает чужую', () => {
+    const mine = repo.create(validInput, 'local');
+    repo.remove(mine.id, 'local', '30d');
+    const theirs = repo.create(validInput, 'other');
+    repo.remove(theirs.id, 'other', '30d');
+
+    expect(trash.empty('local')).toBe(1);
+    expect(trash.list('local')).toHaveLength(0);
+    expect(trash.list('other')).toHaveLength(1);
+    const rows = db.prepare("SELECT COUNT(*) AS c FROM tasks WHERE owner_id = 'other'").get() as {
+      c: number;
+    };
+    expect(rows.c).toBe(1);
+  });
+
+  it('purgeExpired вычищает истёкшие поддеревья, свежие остаются', () => {
+    // истёкшая задача: удалена 31 день назад (окно 30 дней)
+    const stale = repo.create({ ...validInput, title: 'Старая' }, 'local');
+    repo.remove(stale.id, 'local', '30d');
+    db.prepare('UPDATE tasks SET deleted_at = ? WHERE id = ?').run(
+      new Date(Date.now() - 31 * DAY_MS).toISOString(),
+      stale.id,
+    );
+    // свежая задача остаётся
+    const fresh = repo.create(validInput, 'local');
+    repo.remove(fresh.id, 'local', '30d');
+    // истёкшая папка с поддеревом (доска и задача каскадом)
+    const folder = boards.createFolder('local', { name: 'Работа' });
+    const board = boards.createBoard('local', { name: 'Релиз', folderId: folder.id });
+    repo.create({ ...validInput, boardId: board.id }, 'local');
+    boards.removeFolder(folder.id, '30d');
+    const longAgo = new Date(Date.now() - 40 * DAY_MS).toISOString();
+    db.prepare('UPDATE board_folders SET deleted_at = ? WHERE id = ?').run(longAgo, folder.id);
+    db.prepare('UPDATE boards SET deleted_at = ? WHERE id = ?').run(longAgo, board.id);
+    db.prepare('UPDATE tasks SET deleted_at = ? WHERE board_id = ?').run(longAgo, board.id);
+
+    const removed = trash.purgeExpired('local', '30d');
+    expect(removed).toBe(2); // истёкшая папка (поддеревом) + истёкшая задача
+
+    const entries = trash.list('local');
+    expect(entries).toHaveLength(1);
+    expect(entries[0].id).toBe(fresh.id);
+    // поддерево истёкшей папки ушло каскадом
+    const boardGone = db.prepare('SELECT COUNT(*) AS c FROM boards WHERE id = ?').get(board.id) as {
+      c: number;
+    };
+    expect(boardGone.c).toBe(0);
+  });
+
+  it('purgeExpired при «безвозвратно» вычищает корзину целиком', () => {
+    const task = repo.create(validInput, 'local');
+    repo.remove(task.id, 'local', '30d');
+    const folder = boards.createFolder('local', { name: 'Работа' });
+    boards.removeFolder(folder.id, '30d');
+
+    expect(trash.purgeExpired('local', 'off')).toBe(2);
+    expect(trash.list('local')).toHaveLength(0);
+  });
+
+  it('purgeTrashForAllOwners чистит корзины всех владельцев', () => {
+    const a = repo.create(validInput, 'local');
+    repo.remove(a.id, 'local', '30d');
+    const b = repo.create(validInput, 'other');
+    repo.remove(b.id, 'other', '30d');
+
+    expect(purgeTrashForAllOwners(db, 'off')).toBe(2);
+    expect(trash.list('local')).toHaveLength(0);
+    expect(trash.list('other')).toHaveLength(0);
+  });
+
+  it('чужая корзина невидима, восстановление/чистка чужого невозможны', () => {
+    const mine = repo.create(validInput, 'local');
+    repo.remove(mine.id, 'local', '30d');
+
+    expect(trash.list('other')).toHaveLength(0);
+    expect(() => trash.restore('task', mine.id, 'other')).toThrow('Элемент корзины не найден');
+    expect(() => trash.purge('task', mine.id, 'other')).toThrow('Элемент корзины не найден');
+    // элемент владельца не пострадал
+    expect(trash.list('local')).toHaveLength(1);
+  });
+
+  it('миграция добавляет deleted_at к старой базе (без колонок корзины)', () => {
+    const legacy = new Database(':memory:');
+    legacy.exec(`
+      CREATE TABLE tasks (
+        id          TEXT PRIMARY KEY,
+        title       TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        deadline    TEXT,
+        priority    TEXT NOT NULL DEFAULT 'medium',
+        tags        TEXT NOT NULL DEFAULT '[]',
+        status      TEXT NOT NULL DEFAULT 'todo',
+        created_at  TEXT NOT NULL,
+        updated_at  TEXT NOT NULL
+      );
+    `);
+    legacy
+      .prepare(
+        `INSERT INTO tasks (id, title, description, deadline, priority, tags, status, created_at, updated_at)
+         VALUES ('t1', 'Старая', '', NULL, 'medium', '[]', 'todo', '2026-01-01', '2026-01-01')`,
+      )
+      .run();
+
+    prepareDatabase(legacy); // идемпотентная миграция
+
+    const taskColumns = legacy.prepare('PRAGMA table_info(tasks)').all() as { name: string }[];
+    expect(taskColumns.some((c) => c.name === 'deleted_at')).toBe(true);
+    const migratedTasks = createTaskRepository(legacy).list('local');
+    expect(migratedTasks).toHaveLength(1);
+    expect(migratedTasks[0].deletedAt).toBeNull();
+    // миграция повторно не падает и создаёт таблицы досок/папок
+    expect(() => prepareDatabase(legacy)).not.toThrow();
+    legacy.close();
+  });
+
+  it('срок хранения настроек: дефолт 30 дней, запись валидируется', () => {
+    const settings = createSettingsRepository(db);
+    expect(settings.read().trashRetention).toBe('30d');
+    expect(settings.write({ trashRetention: '7d' }).trashRetention).toBe('7d');
+    expect(settings.read().trashRetention).toBe('7d');
+    expect(() => settings.write({ trashRetention: 'мусор' })).toThrow();
+    expect(settings.read().trashRetention).toBe('7d'); // не изменилось
   });
 });
 // ============================================================

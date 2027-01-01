@@ -18,6 +18,7 @@ import {
   FONT_FAMILIES,
   LANGUAGES,
   TAG_COLORS,
+  TRASH_RETENTIONS,
   type Board,
   type BlurShape,
   type BoardColumn,
@@ -29,10 +30,13 @@ import {
   type Settings,
   type TagColorValue,
   type Task,
+  type TrashEntry,
+  type TrashRetention,
   type TaskAttachment,
   type TaskInput,
   type ThemeMode,
 } from '../../src/types';
+import { trashRetentionMs, uniqueRestoredName } from '../../src/lib/trash';
 import {
   assertAttachmentInput,
   assertCustomThemeInput,
@@ -82,6 +86,8 @@ interface TaskRow {
   archived: number;
   /** Момент архивации в ISO 8601 (NULL для неархивных). */
   archived_at: string | null;
+  /** Момент мягкого удаления в корзину (v1.37.0; NULL — живая). */
+  deleted_at: string | null;
 }
 
 /** Сырая строка таблицы columns. */
@@ -102,6 +108,8 @@ interface BoardFolderRow {
   name: string;
   position: number;
   created_at: string;
+  /** Момент мягкого удаления в корзину (v1.37.0; NULL — живая). */
+  deleted_at: string | null;
 }
 
 /** Сырая строка таблицы boards (v1.25.0). */
@@ -112,6 +120,8 @@ interface BoardRow {
   name: string;
   position: number;
   created_at: string;
+  /** Момент мягкого удаления в корзину (v1.37.0; NULL — живая). */
+  deleted_at: string | null;
 }
 
 /** Сырая строка таблицы task_attachments без BLOB-данных (v1.25.0). */
@@ -168,7 +178,9 @@ export function prepareDatabase(db: Database.Database): void {
       created_at  TEXT NOT NULL,
       updated_at  TEXT NOT NULL,
       archived    INTEGER NOT NULL DEFAULT 0,
-      archived_at TEXT
+      archived_at TEXT,
+      /* v1.37.0: мягкое удаление в корзину (NULL — живая задача) */
+      deleted_at  TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_tasks_status     ON tasks(status);
     CREATE INDEX IF NOT EXISTS idx_tasks_deadline   ON tasks(deadline);
@@ -206,7 +218,9 @@ export function prepareDatabase(db: Database.Database): void {
       parent_id  TEXT,
       name       TEXT NOT NULL,
       position   INTEGER NOT NULL,
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      /* v1.37.0: мягкое удаление в корзину (NULL — живая папка) */
+      deleted_at TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_board_folders_owner ON board_folders(owner_id);
     CREATE TABLE IF NOT EXISTS boards (
@@ -215,7 +229,9 @@ export function prepareDatabase(db: Database.Database): void {
       folder_id  TEXT,
       name       TEXT NOT NULL,
       position   INTEGER NOT NULL,
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      /* v1.37.0: мягкое удаление в корзину (NULL — живая доска) */
+      deleted_at TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_boards_owner ON boards(owner_id);
     CREATE TABLE IF NOT EXISTS task_attachments (
@@ -236,6 +252,19 @@ export function prepareDatabase(db: Database.Database): void {
   if (!folderColumns.some((column) => column.name === 'parent_id')) {
     db.exec('ALTER TABLE board_folders ADD COLUMN parent_id TEXT');
   }
+
+  // v1.37.0: корзина. Защищённые ALTER — мягкое удаление задач,
+  // досок и папок (NULL — живая строка). Читаем PRAGMA заново для
+  // каждой таблицы: списки колонок выше могли уже измениться
+  for (const table of ['tasks', 'boards', 'board_folders']) {
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (!columns.some((column) => column.name === 'deleted_at')) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN deleted_at TEXT`);
+    }
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_deleted ON tasks(deleted_at)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_boards_deleted ON boards(deleted_at)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_folders_deleted ON board_folders(deleted_at)');
 
   // Защищённый ALTER: добавляем column_id только если его ещё нет
   // (базы старой схемы таблицу tasks уже имеют — без этой колонки).
@@ -280,10 +309,12 @@ export function prepareDatabase(db: Database.Database): void {
     db.exec('ALTER TABLE tasks ADD COLUMN board_id TEXT');
   }
   db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_board_id ON tasks(board_id)');
-  const ownersWithoutBoards = db.prepare(
-    `SELECT DISTINCT owner_id AS owner FROM tasks
+  const ownersWithoutBoards = db
+    .prepare(
+      `SELECT DISTINCT owner_id AS owner FROM tasks
      WHERE owner_id NOT IN (SELECT owner_id FROM boards)`,
-  ).all() as { owner: string }[];
+    )
+    .all() as { owner: string }[];
   if (ownersWithoutBoards.length > 0) {
     const insertDefaultBoard = db.prepare(
       `INSERT INTO boards (id, owner_id, folder_id, name, position, created_at)
@@ -373,6 +404,7 @@ export function rowToTask(row: TaskRow): Task {
     updatedAt: row.updated_at,
     archived: row.archived === 1,
     archivedAt: row.archived_at ?? null,
+    deletedAt: row.deleted_at ?? null,
   };
 }
 
@@ -403,6 +435,7 @@ function rowToBoardFolder(row: BoardFolderRow): BoardFolder {
     name: row.name,
     position: row.position,
     createdAt: row.created_at,
+    deletedAt: row.deleted_at ?? null,
   };
 }
 
@@ -418,6 +451,7 @@ function rowToBoard(row: BoardRow): Board {
     name: row.name,
     position: row.position,
     createdAt: row.created_at,
+    deletedAt: row.deleted_at ?? null,
   };
 }
 
@@ -437,14 +471,16 @@ function rowToAttachment(row: AttachmentRow): TaskAttachment {
 }
 
 /**
- * Первая доска владельца по порядку сайдбара либо null.
+ * Первая ЖИВАЯ (не в корзине) доска владельца по порядку сайдбара либо
+ * null — v1.37.0: если все доски удалены в корзину, ensureDefaultBoard
+ * заново сеет дефолтную, а не возвращает удалённую.
  * @param db открытое соединение (схема уже создана)
  * @param ownerId идентификатор владельца
  */
 function getFirstBoard(db: Database.Database, ownerId: string): Board | null {
   const row = db
     .prepare(
-      `SELECT * FROM boards WHERE owner_id = ?
+      `SELECT * FROM boards WHERE owner_id = ? AND deleted_at IS NULL
        ORDER BY position ASC, datetime(created_at) ASC LIMIT 1`,
     )
     .get(ownerId) as BoardRow | undefined;
@@ -510,7 +546,12 @@ export interface TaskRepository {
   /** Обновляет задачу ВЛАДЕЛЬЦА (чужая — «не найдена», security-check SEC-004). */
   update(id: string, patch: unknown, ownerId: string): Task;
   /** Удаляет задачу владельца (чужая — «не найдена»). */
-  remove(id: string, ownerId: string): boolean;
+  /**
+   * Удаляет задачу владельца (v1.37.0): retention 'off' — сразу
+   * навсегда (с вложениями), иначе — мягко в корзину (deleted_at).
+   * Возвращает true, если задача существовала у владельца.
+   */
+  remove(id: string, ownerId: string, retention?: TrashRetention): boolean;
   /** Убирает задачу владельца с доски в архив (любую — осознанное действие). */
   archive(id: string, ownerId: string): Task;
   /**
@@ -552,25 +593,25 @@ export function createTaskRepository(db: Database.Database): TaskRepository {
   // Только НЕархивированные задачи владельца: доска не видит архив
   const selectAllSorted = db.prepare(
     `SELECT * FROM tasks
-     WHERE archived = 0 AND owner_id = ?
+     WHERE archived = 0 AND deleted_at IS NULL AND owner_id = ?
      ORDER BY (deadline IS NULL) ASC, datetime(deadline) ASC, datetime(created_at) DESC`,
   );
   // Тот же список в пределах одной доски (v1.25.0)
   const selectAllSortedByBoard = db.prepare(
     `SELECT * FROM tasks
-     WHERE archived = 0 AND owner_id = ? AND board_id = ?
+     WHERE archived = 0 AND deleted_at IS NULL AND owner_id = ? AND board_id = ?
      ORDER BY (deadline IS NULL) ASC, datetime(deadline) ASC, datetime(created_at) DESC`,
   );
   // ВСЕ задачи доски (включая архив) — экспорт доски (v1.25.0)
   const selectAllByBoard = db.prepare(
     `SELECT * FROM tasks
-     WHERE owner_id = ? AND board_id = ?
+     WHERE deleted_at IS NULL AND owner_id = ? AND board_id = ?
      ORDER BY datetime(created_at) ASC`,
   );
   // Архив: новые сверху (по моменту архивации)
   const selectArchived = db.prepare(
     `SELECT * FROM tasks
-     WHERE archived = 1 AND owner_id = ?
+     WHERE archived = 1 AND deleted_at IS NULL AND owner_id = ?
      ORDER BY datetime(archived_at) DESC, datetime(created_at) DESC`,
   );
   // «Не выполнено» = задача НЕ в столбце с is_done = 1. LEFT JOIN +
@@ -580,6 +621,7 @@ export function createTaskRepository(db: Database.Database): TaskRepository {
     `SELECT tasks.* FROM tasks
      LEFT JOIN columns ON columns.id = tasks.column_id
      WHERE COALESCE(columns.is_done, 0) = 0 AND tasks.archived = 0
+       AND tasks.deleted_at IS NULL
        AND tasks.owner_id = ? AND tasks.deadline IS NOT NULL`,
   );
   // Выполненные (в isDone-столбце) и ещё не в архиве — кандидаты
@@ -587,13 +629,14 @@ export function createTaskRepository(db: Database.Database): TaskRepository {
   const selectDoneNotArchived = db.prepare(
     `SELECT tasks.* FROM tasks
      LEFT JOIN columns ON columns.id = tasks.column_id
-     WHERE COALESCE(columns.is_done, 0) = 1 AND tasks.archived = 0 AND tasks.owner_id = ?`,
+     WHERE COALESCE(columns.is_done, 0) = 1 AND tasks.archived = 0
+       AND tasks.deleted_at IS NULL AND tasks.owner_id = ?`,
   );
   // Неархивированные задачи КОНКРЕТНОГО столбца владельца — кандидаты
   // массовой архивации из меню этого столбца (фильтр по тегу — на JS)
   const selectByColumnNotArchived = db.prepare(
     `SELECT * FROM tasks
-     WHERE column_id = ? AND archived = 0 AND owner_id = ?`,
+     WHERE column_id = ? AND archived = 0 AND deleted_at IS NULL AND owner_id = ?`,
   );
   const selectColumnExists = db.prepare('SELECT id FROM columns WHERE id = ?');
   // status не пишем (остаётся дефолтным): домен работает только с column_id.
@@ -610,10 +653,13 @@ export function createTaskRepository(db: Database.Database): TaskRepository {
      WHERE id = @id AND owner_id = @owner_id`,
   );
   const deleteTask = db.prepare('DELETE FROM tasks WHERE id = ? AND owner_id = ?');
-  // Вложения удаляются вместе с задачей (v1.25.0): транзакция ниже
-  const deleteAttachmentsByTask = db.prepare(
-    'DELETE FROM task_attachments WHERE task_id = ?',
+  // v1.37.0: мягкое удаление в корзину — только живая задача
+  // (повторный delete уже удалённой не сбрасывает её таймер)
+  const markTaskDeleted = db.prepare(
+    'UPDATE tasks SET deleted_at = ? WHERE id = ? AND owner_id = ? AND deleted_at IS NULL',
   );
+  // Вложения удаляются вместе с задачей (v1.25.0): транзакция ниже
+  const deleteAttachmentsByTask = db.prepare('DELETE FROM task_attachments WHERE task_id = ?');
   const deleteAttachmentsByOwner = db.prepare(
     `DELETE FROM task_attachments
      WHERE task_id IN (SELECT id FROM tasks WHERE owner_id = ?)`,
@@ -767,9 +813,16 @@ export function createTaskRepository(db: Database.Database): TaskRepository {
       return updated;
     },
 
-    remove(id: string, ownerId: string): boolean {
+    remove(id: string, ownerId: string, retention: TrashRetention = 'off'): boolean {
       const owner = assertOwnerId(ownerId);
-      // Задача и её вложения удаляются атомарно (removeTaskTx)
+      // Корзина включена (v1.37.0) — задача мягко удаляется:
+      // списки живых задач фильтруют deleted_at, вложения
+      // остаются при задаче и уезжают/возвращаются вместе с ней
+      if (retention !== 'off') {
+        const info = markTaskDeleted.run(new Date().toISOString(), id, owner);
+        return info.changes > 0;
+      }
+      // Иначе — навсегда: задача и вложения атомарно (removeTaskTx)
       return removeTaskTx(id, owner);
     },
 
@@ -1031,9 +1084,14 @@ export interface BoardRepository {
   list(ownerId: string): { folders: BoardFolder[]; boards: Board[] };
   createFolder(ownerId: string, input: unknown): BoardFolder;
   renameFolder(id: string, title: string): BoardFolder;
-  /** Удаляет папку: её содержимое (доски и вложенные папки)
-   *  переезжает на уровень выше (в корень — для папки верхнего уровня). */
-  removeFolder(id: string): void;
+  /**
+   * Удаляет папку (v1.37.0): при включённой корзине папка, её
+   * вложенные папки, доски и их задачи мягко удаляются в корзину
+   * ЦЕЛИКОМ (восстановление вернёт поддерево); при «удалять
+   * безвозвратно» — прежнее поведение: содержимое переезжает на
+   * уровень выше, папка удаляется навсегда.
+   */
+  removeFolder(id: string, retention?: TrashRetention): void;
   createBoard(ownerId: string, input: unknown): Board;
   renameBoard(id: string, title: string): Board;
   /** Переносит доску в папку (null — в корень), позиция — в конец папки. */
@@ -1041,8 +1099,12 @@ export interface BoardRepository {
   /** Переносит папку в другую папку (null — в корень), позиция — в
    *  конец уровня; перенос внутрь собственного потомка запрещён. */
   moveFolder(id: string, parentId: string | null): BoardFolder;
-  /** Удаляет доску вместе с её задачами и вложениями (транзакционно). */
-  removeBoard(id: string, ownerId: string): void;
+  /**
+   * Удаляет доску (v1.37.0): при включённой корзине доска и её
+   * задачи мягко удаляются в корзину (вложения уезжают вместе),
+   * иначе — навсегда (транзакционно, прежнее поведение).
+   */
+  removeBoard(id: string, ownerId: string, retention?: TrashRetention): void;
 }
 
 /**
@@ -1056,11 +1118,11 @@ export function createBoardRepository(db: Database.Database): BoardRepository {
   const selectBoardById = db.prepare('SELECT * FROM boards WHERE id = ?');
   const selectFolderById = db.prepare('SELECT * FROM board_folders WHERE id = ?');
   const selectFoldersByOwner = db.prepare(
-    `SELECT * FROM board_folders WHERE owner_id = ?
+    `SELECT * FROM board_folders WHERE owner_id = ? AND deleted_at IS NULL
      ORDER BY position ASC, datetime(created_at) ASC`,
   );
   const selectBoardsByOwner = db.prepare(
-    `SELECT * FROM boards WHERE owner_id = ?
+    `SELECT * FROM boards WHERE owner_id = ? AND deleted_at IS NULL
      ORDER BY position ASC, datetime(created_at) ASC`,
   );
   const selectMaxFolderPosition = db.prepare(
@@ -1068,7 +1130,7 @@ export function createBoardRepository(db: Database.Database): BoardRepository {
      WHERE owner_id = ? AND COALESCE(parent_id, '') = COALESCE(?, '')`,
   );
   const selectMaxBoardPosition = db.prepare(
-    'SELECT MAX(position) AS p FROM boards WHERE owner_id = ? AND COALESCE(folder_id, \'\') = COALESCE(?, \'\')',
+    "SELECT MAX(position) AS p FROM boards WHERE owner_id = ? AND COALESCE(folder_id, '') = COALESCE(?, '')",
   );
   const insertFolder = db.prepare(
     `INSERT INTO board_folders (id, owner_id, parent_id, name, position, created_at)
@@ -1088,6 +1150,23 @@ export function createBoardRepository(db: Database.Database): BoardRepository {
   );
   const deleteFolder = db.prepare('DELETE FROM board_folders WHERE id = ?');
   const deleteBoardById = db.prepare('DELETE FROM boards WHERE id = ?');
+  // v1.37.0: мягкое удаление в корзину — только ЖИВЫЕ строки
+  // (дети, уже удалённые отдельно, держат собственный таймер)
+  const markFolderDeleted = db.prepare(
+    'UPDATE board_folders SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL',
+  );
+  const markBoardDeleted = db.prepare(
+    'UPDATE boards SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL',
+  );
+  const markTasksOfBoardDeleted = db.prepare(
+    'UPDATE tasks SET deleted_at = ? WHERE board_id = ? AND deleted_at IS NULL',
+  );
+  const selectBoardsInFolder = db.prepare(
+    'SELECT id FROM boards WHERE folder_id = ? AND deleted_at IS NULL',
+  );
+  const selectChildFolders = db.prepare(
+    'SELECT id FROM board_folders WHERE parent_id = ? AND deleted_at IS NULL',
+  );
   const deleteTasksOfBoard = db.prepare('DELETE FROM tasks WHERE board_id = ?');
   const deleteAttachmentsOfBoardTasks = db.prepare(
     `DELETE FROM task_attachments
@@ -1118,9 +1197,7 @@ export function createBoardRepository(db: Database.Database): BoardRepository {
     const titleError = validateBoardTitle(rawTitle);
     if (titleError) throw new Error(titleError);
     const title = rawTitle.trim();
-    const siblings = folders(ownerId).filter(
-      (folder) => (folder.parentId ?? null) === parentScope,
-    );
+    const siblings = folders(ownerId).filter((folder) => (folder.parentId ?? null) === parentScope);
     if (!isBoardTitleUnique(title, siblings, excludeId)) {
       throw new Error(`Папка «${title}» уже существует`);
     }
@@ -1232,10 +1309,43 @@ export function createBoardRepository(db: Database.Database): BoardRepository {
       return rowToBoardFolder(selectFolderById.get(id) as BoardFolderRow);
     },
 
-    removeFolder(id: string): void {
+    removeFolder(id: string, retention: TrashRetention = 'off'): void {
       const row = selectFolderById.get(id) as BoardFolderRow | undefined;
       if (!row) throw new Error('Папка не найдена');
       const parent = row.parent_id ?? null;
+
+      // Корзина включена (v1.37.0): поддерево уходит в неё целиком —
+      // папка, вложенные папки, доски и их задачи получают один
+      // момент удаления (общий отсчёт хранения). Атомарно: сбой
+      // посередине не оставил бы «полуудалённое» поддерево
+      if (retention !== 'off') {
+        const deletedAt = new Date().toISOString();
+        const softTx = db.transaction(() => {
+          const folderQueue = [id];
+          const visited = new Set<string>();
+          const boardIds: string[] = [];
+          // BFS по живым вложенным папкам: помечаем и собираем доски
+          // (visited — страховка от циклов в «руками» правленых данных)
+          while (folderQueue.length > 0) {
+            const folderId = folderQueue.shift() as string;
+            if (visited.has(folderId)) continue;
+            visited.add(folderId);
+            markFolderDeleted.run(deletedAt, folderId);
+            for (const board of selectBoardsInFolder.all(folderId) as { id: string }[]) {
+              boardIds.push(board.id);
+            }
+            for (const child of selectChildFolders.all(folderId) as { id: string }[]) {
+              folderQueue.push(child.id);
+            }
+          }
+          for (const boardId of boardIds) {
+            markBoardDeleted.run(deletedAt, boardId);
+            markTasksOfBoardDeleted.run(deletedAt, boardId);
+          }
+        });
+        softTx();
+        return;
+      }
       // Атомарно: содержимое папки (доски и вложенные папки)
       // переезжает на уровень выше — в родителя либо в корень сайдбара
       // для папки верхнего уровня (позиции — в конец списков), затем
@@ -1343,11 +1453,22 @@ export function createBoardRepository(db: Database.Database): BoardRepository {
       return rowToBoardFolder(selectFolderById.get(id) as BoardFolderRow);
     },
 
-    removeBoard(id: string, ownerId: string): void {
+    removeBoard(id: string, ownerId: string, retention: TrashRetention = 'off'): void {
       const owner = assertOwnerId(ownerId);
       // Скоуп владельца: чужая доска «не найдена» (security-check)
       assertBoardOwnedBy(db, id, owner);
-      // Атомарно: вложения задач доски → задачи → сама доска
+      // Корзина включена (v1.37.0): доска и её живые задачи мягко
+      // удаляются одним моментом; вложения остаются при задачах
+      if (retention !== 'off') {
+        const deletedAt = new Date().toISOString();
+        const softTx = db.transaction(() => {
+          markBoardDeleted.run(deletedAt, id);
+          markTasksOfBoardDeleted.run(deletedAt, id);
+        });
+        softTx();
+        return;
+      }
+      // Иначе — навсегда: вложения задач доски → задачи → сама доска
       const removeTx = db.transaction(() => {
         deleteAttachmentsOfBoardTasks.run(id);
         deleteTasksOfBoard.run(id);
@@ -1423,7 +1544,11 @@ export function createAttachmentRepository(db: Database.Database): AttachmentRep
         mime: meta.mime,
         size: meta.size,
         // better-sqlite3 принимает Buffer/Uint8Array в BLOB-параметрах
-        data: Buffer.from(attachment.data.buffer, attachment.data.byteOffset, attachment.data.byteLength),
+        data: Buffer.from(
+          attachment.data.buffer,
+          attachment.data.byteOffset,
+          attachment.data.byteLength,
+        ),
         created_at: meta.createdAt,
       });
       return meta;
@@ -1435,14 +1560,16 @@ export function createAttachmentRepository(db: Database.Database): AttachmentRep
     },
 
     dataUrl(id: string): string {
-      const row = selectByIdFull.get(id) as { id: string; mime: string; data: Uint8Array } | undefined;
+      const row = selectByIdFull.get(id) as
+        { id: string; mime: string; data: Uint8Array } | undefined;
       if (!row) throw new Error('Вложение не найдено');
       const buffer = Buffer.from(row.data.buffer, row.data.byteOffset, row.data.byteLength);
       return `data:${row.mime};base64,${buffer.toString('base64')}`;
     },
 
     getData(id: string): { mime: string; data: Uint8Array } {
-      const row = selectByIdFull.get(id) as { id: string; mime: string; data: Uint8Array } | undefined;
+      const row = selectByIdFull.get(id) as
+        { id: string; mime: string; data: Uint8Array } | undefined;
       if (!row) throw new Error('Вложение не найдено');
       return {
         mime: row.mime,
@@ -1599,6 +1726,13 @@ export function createSettingsRepository(db: Database.Database): SettingsReposit
       blurShape: (BLUR_SHAPES as readonly string[]).includes(map.get('blurShape') ?? '')
         ? (map.get('blurShape') as BlurShape)
         : DEFAULT_SETTINGS.blurShape,
+      // v1.37.0: срок хранения корзины; базы до корзины — дефолт
+      // '30d' (запрос пользователя: «30 дней по умолчанию»)
+      trashRetention: (TRASH_RETENTIONS as readonly string[]).includes(
+        map.get('trashRetention') ?? '',
+      )
+        ? (map.get('trashRetention') as Settings['trashRetention'])
+        : DEFAULT_SETTINGS.trashRetention,
       notificationsEnabled: map.has('notificationsEnabled')
         ? map.get('notificationsEnabled') === 'true'
         : DEFAULT_SETTINGS.notificationsEnabled,
@@ -1646,6 +1780,12 @@ export function createSettingsRepository(db: Database.Database): SettingsReposit
       }
       entries.push(['blurShape', String(p.blurShape)]);
     }
+    if (p.trashRetention !== undefined) {
+      if (!(TRASH_RETENTIONS as readonly string[]).includes(p.trashRetention as string)) {
+        throw new Error('Некорректный срок хранения корзины');
+      }
+      entries.push(['trashRetention', String(p.trashRetention)]);
+    }
     if (p.notificationsEnabled !== undefined) {
       if (typeof p.notificationsEnabled !== 'boolean') {
         throw new Error('Некорректное значение уведомлений');
@@ -1672,11 +1812,7 @@ export function createSettingsRepository(db: Database.Database): SettingsReposit
         activeCustomThemeDelete = true;
       } else {
         const id = p.activeCustomThemeId;
-        if (
-          typeof id !== 'string' ||
-          id.length === 0 ||
-          id.length > MAX_CUSTOM_THEME_ID_LENGTH
-        ) {
+        if (typeof id !== 'string' || id.length === 0 || id.length > MAX_CUSTOM_THEME_ID_LENGTH) {
           throw new Error('Некорректный id активной темы');
         }
         if (selectThemeExists.get(id) === undefined) {
@@ -1766,9 +1902,7 @@ function rowToCustomTheme(row: CustomThemeRow): CustomTheme | null {
  * @param theme тема с базовыми полями
  * @param normalized нормализованный вход assertCustomThemeInput
  */
-function applyExtras<
-  T extends CustomTheme,
->(
+function applyExtras<T extends CustomTheme>(
   theme: T,
   normalized: {
     columnEffects?: CustomTheme['columnEffects'];
@@ -1802,7 +1936,9 @@ export function createCustomThemeRepository(db: Database.Database): CustomThemeR
   const selectAll = db.prepare(
     'SELECT id, name, colors, created_at FROM custom_themes ORDER BY rowid DESC',
   );
-  const selectById = db.prepare('SELECT id, name, colors, created_at FROM custom_themes WHERE id = ?');
+  const selectById = db.prepare(
+    'SELECT id, name, colors, created_at FROM custom_themes WHERE id = ?',
+  );
   const insert = db.prepare(
     'INSERT INTO custom_themes (id, name, colors, created_at) VALUES (?, ?, ?, ?)',
   );
@@ -1832,7 +1968,9 @@ export function createCustomThemeRepository(db: Database.Database): CustomThemeR
         ...(normalized.columnEffects !== undefined && { columnEffects: normalized.columnEffects }),
         ...(normalized.appBgGradient !== undefined && { appBgGradient: normalized.appBgGradient }),
         ...(normalized.appBgEffects !== undefined && { appBgEffects: normalized.appBgEffects }),
-        ...(normalized.columnGradient !== undefined && { columnGradient: normalized.columnGradient }),
+        ...(normalized.columnGradient !== undefined && {
+          columnGradient: normalized.columnGradient,
+        }),
         ...(normalized.sidebarEffects !== undefined && {
           sidebarEffects: normalized.sidebarEffects,
         }),
@@ -1845,20 +1983,26 @@ export function createCustomThemeRepository(db: Database.Database): CustomThemeR
         const existing = selectById.get(normalized.id) as CustomThemeRow | undefined;
         if (existing === undefined) throw new Error('Тема не найдена');
         update.run(normalized.name, colorsJson, normalized.id);
-        return applyExtras({
-          id: normalized.id,
-          name: normalized.name,
-          colors: normalized.colors,
-          createdAt: existing.created_at,
-        }, normalized);
+        return applyExtras(
+          {
+            id: normalized.id,
+            name: normalized.name,
+            colors: normalized.colors,
+            createdAt: existing.created_at,
+          },
+          normalized,
+        );
       }
 
-      const theme: CustomTheme = applyExtras({
-        id: randomUUID(),
-        name: normalized.name,
-        colors: normalized.colors,
-        createdAt: new Date().toISOString(),
-      }, normalized);
+      const theme: CustomTheme = applyExtras(
+        {
+          id: randomUUID(),
+          name: normalized.name,
+          colors: normalized.colors,
+          createdAt: new Date().toISOString(),
+        },
+        normalized,
+      );
       insert.run(theme.id, theme.name, colorsJson, theme.createdAt);
       return theme;
     },
@@ -1878,6 +2022,359 @@ export function createCustomThemeRepository(db: Database.Database): CustomThemeR
       return list();
     },
   };
+}
+
+// ------------------------------------------------------------
+// Корзина удалённых задач/досок/папок (v1.37.0)
+// ------------------------------------------------------------
+
+/** Контракт репозитория корзины (используется и в тестах). */
+export interface TrashRepository {
+  /** Элементы корзины владельца, новые сверху (задачи/доски/папки). */
+  list(ownerId: string): TrashEntry[];
+  /**
+   * Восстанавливает элемент: задача — на свою доску (если доска в
+   * корзине — возвращается и она с папками-предками), доска — со
+   * своими задачами, папка — со всем поддеревом. Конфликт имени с
+   * живым элементом решается суффиксом « (2)».
+   */
+  restore(kind: TrashEntry['kind'], id: string, ownerId: string): void;
+  /** Удаляет элемент из корзины навсегда (задача — с вложениями). */
+  purge(kind: TrashEntry['kind'], id: string, ownerId: string): void;
+  /** Очищает корзину владельца; возвращает число удалённых элементов. */
+  empty(ownerId: string): number;
+  /**
+   * Вычищает просроченные элементы корзины владельца (окно —
+   * retention; 'off' вычищает всё — таких элементов быть не должно,
+   * страховка). Возвращает число удалённых элементов.
+   */
+  purgeExpired(ownerId: string, retention: TrashRetention): number;
+}
+
+/**
+ * Создаёт репозиторий корзины поверх готового соединения. Сроки
+ * хранения считает по deleted_at строк; окна — trashRetentionMs
+ * (src/lib/trash.ts). Все операции атомарны (транзакции): сбой
+ * посередине не оставляет «полувосстановленное» поддерево.
+ * @param db открытое соединение better-sqlite3 (схема создана)
+ */
+export function createTrashRepository(db: Database.Database): TrashRepository {
+  // ORDER BY составного SELECT обязан ссылаться на имя колонки
+  // результата (выражение datetime() здесь запрещено правилами
+  // SQLite) — ISO-строки toISOString() сравниваются лексикографически
+  // хронологически, поэтому сортировки по deleted_at достаточно
+  const selectTrash = db.prepare(
+    `SELECT 'task' AS kind, id, owner_id, title AS name, deleted_at FROM tasks
+      WHERE owner_id = ? AND deleted_at IS NOT NULL
+     UNION ALL
+     SELECT 'board', id, owner_id, name, deleted_at FROM boards
+      WHERE owner_id = ? AND deleted_at IS NOT NULL
+     UNION ALL
+     SELECT 'folder', id, owner_id, name, deleted_at FROM board_folders
+      WHERE owner_id = ? AND deleted_at IS NOT NULL
+     ORDER BY deleted_at DESC`,
+  );
+  const selectTrashedTask = db.prepare(
+    'SELECT * FROM tasks WHERE id = ? AND owner_id = ? AND deleted_at IS NOT NULL',
+  );
+  const selectTrashedBoard = db.prepare(
+    'SELECT * FROM boards WHERE id = ? AND owner_id = ? AND deleted_at IS NOT NULL',
+  );
+  const selectTrashedFolder = db.prepare(
+    'SELECT * FROM board_folders WHERE id = ? AND owner_id = ? AND deleted_at IS NOT NULL',
+  );
+  const selectTaskById = db.prepare('SELECT * FROM tasks WHERE id = ?');
+  const selectBoardById = db.prepare('SELECT * FROM boards WHERE id = ?');
+  const selectFolderById = db.prepare('SELECT * FROM board_folders WHERE id = ?');
+  const selectExpiredFolders = db.prepare(
+    `SELECT id FROM board_folders WHERE owner_id = ? AND deleted_at IS NOT NULL
+       AND datetime(deleted_at) <= datetime(?)`,
+  );
+  const selectExpiredBoards = db.prepare(
+    `SELECT id FROM boards WHERE owner_id = ? AND deleted_at IS NOT NULL
+       AND datetime(deleted_at) <= datetime(?)`,
+  );
+  const selectExpiredTasks = db.prepare(
+    `SELECT id FROM tasks WHERE owner_id = ? AND deleted_at IS NOT NULL
+       AND datetime(deleted_at) <= datetime(?)`,
+  );
+  const selectAllTrashedTaskIds = db.prepare(
+    'SELECT id FROM tasks WHERE owner_id = ? AND deleted_at IS NOT NULL',
+  );
+  const selectAllTrashedBoardIds = db.prepare(
+    'SELECT id FROM boards WHERE owner_id = ? AND deleted_at IS NOT NULL',
+  );
+  const selectAllTrashedFolderIds = db.prepare(
+    'SELECT id FROM board_folders WHERE owner_id = ? AND deleted_at IS NOT NULL',
+  );
+  const selectLiveBoards = db.prepare(
+    'SELECT name FROM boards WHERE owner_id = ? AND deleted_at IS NULL',
+  );
+  const selectLiveFoldersAt = db.prepare(
+    `SELECT name FROM board_folders
+     WHERE owner_id = ? AND COALESCE(parent_id, '') = COALESCE(?, '')
+       AND deleted_at IS NULL AND id != ?`,
+  );
+  const clearTaskDeleted = db.prepare('UPDATE tasks SET deleted_at = NULL WHERE id = ?');
+  const clearTasksOfBoard = db.prepare(
+    'UPDATE tasks SET deleted_at = NULL WHERE board_id = ? AND deleted_at IS NOT NULL',
+  );
+  const clearBoardDeleted = db.prepare('UPDATE boards SET deleted_at = NULL WHERE id = ?');
+  const clearFolderDeleted = db.prepare('UPDATE board_folders SET deleted_at = NULL WHERE id = ?');
+  const renameBoard = db.prepare('UPDATE boards SET name = ? WHERE id = ?');
+  const renameFolder = db.prepare('UPDATE board_folders SET name = ? WHERE id = ?');
+  const deleteTaskHard = db.prepare('DELETE FROM tasks WHERE id = ?');
+  const deleteAttachmentsOfTask = db.prepare('DELETE FROM task_attachments WHERE task_id = ?');
+  const deleteBoardHard = db.prepare('DELETE FROM boards WHERE id = ?');
+  const deleteTasksOfBoardHard = db.prepare('DELETE FROM tasks WHERE board_id = ?');
+  const deleteAttachmentsOfBoardTasks = db.prepare(
+    'DELETE FROM task_attachments WHERE task_id IN (SELECT id FROM tasks WHERE board_id = ?)',
+  );
+  const deleteFolderHard = db.prepare('DELETE FROM board_folders WHERE id = ?');
+  const selectBoardsOfFolder = db.prepare('SELECT id FROM boards WHERE folder_id = ?');
+  const selectChildFoldersAll = db.prepare('SELECT id FROM board_folders WHERE parent_id = ?');
+
+  /**
+   * Собирает поддерево папки: сама папка + потомки (любого
+   * состояния удаления — восстановление возвращает всё).
+   */
+  function collectFolderTree(folderId: string): string[] {
+    const result: string[] = [];
+    const queue = [folderId];
+    for (let guard = 0; queue.length > 0 && guard < 1000; guard += 1) {
+      const current = queue.shift() as string;
+      result.push(current);
+      for (const child of selectChildFoldersAll.all(current) as { id: string }[]) {
+        queue.push(child.id);
+      }
+    }
+    return result;
+  }
+
+  /** Доски поддерева папок. */
+  function boardsOfFolders(folderIds: ReadonlyArray<string>): string[] {
+    const boardIds: string[] = [];
+    for (const folderId of folderIds) {
+      for (const board of selectBoardsOfFolder.all(folderId) as { id: string }[]) {
+        boardIds.push(board.id);
+      }
+    }
+    return boardIds;
+  }
+
+  /** Живые имена (конфликт восстановления решает суффикс). */
+  function liveBoardNames(owner: string): string[] {
+    return (selectLiveBoards.all(owner) as { name: string }[]).map((row) => row.name);
+  }
+
+  function liveFolderNames(owner: string, parentId: string | null, selfId: string): string[] {
+    return (selectLiveFoldersAt.all(owner, parentId, selfId) as { name: string }[]).map(
+      (row) => row.name,
+    );
+  }
+
+  /** Очищает цепочку папок-предков доски/папки (достижимость). */
+  function clearAncestorFolders(folderId: string | null): void {
+    let current = folderId;
+    for (let guard = 0; current !== null && guard < 1000; guard += 1) {
+      const row = selectFolderById.get(current) as BoardFolderRow | undefined;
+      if (!row || row.deleted_at === null) return;
+      clearFolderDeleted.run(current);
+      current = row.parent_id ?? null;
+    }
+  }
+
+  /** Навсегда удаляет доску (вложения → задачи → доска). */
+  function purgeBoardTree(boardId: string): number {
+    deleteAttachmentsOfBoardTasks.run(boardId);
+    const tasksInfo = deleteTasksOfBoardHard.run(boardId);
+    deleteBoardHard.run(boardId);
+    return 1 + tasksInfo.changes;
+  }
+
+  return {
+    list(ownerId: string): TrashEntry[] {
+      const owner = assertOwnerId(ownerId);
+      const rows = selectTrash.all(owner, owner, owner) as Array<{
+        kind: 'task' | 'board' | 'folder';
+        id: string;
+        owner_id: string;
+        name: string;
+        deleted_at: string;
+      }>;
+      return rows.map((row) => ({
+        kind: row.kind,
+        id: row.id,
+        ownerId: row.owner_id,
+        name: row.name,
+        deletedAt: row.deleted_at,
+      }));
+    },
+
+    restore(kind: TrashEntry['kind'], id: string, ownerId: string): void {
+      const owner = assertOwnerId(ownerId);
+      const restoreTx = db.transaction(() => {
+        if (kind === 'task') {
+          const task = selectTrashedTask.get(id, owner) as TaskRow | undefined;
+          if (!task) throw new Error('Элемент корзины не найден');
+          clearTaskDeleted.run(id);
+          // Достижимость: доска задачи могла уехать в корзину
+          // вместе с ней — возвращаем и её (плюс папок-предков)
+          if (task.board_id) {
+            const board = selectBoardById.get(task.board_id) as BoardRow | undefined;
+            if (board && board.deleted_at !== null) {
+              clearBoardDeleted.run(board.id);
+              clearAncestorFolders(board.folder_id);
+            }
+          }
+          return;
+        }
+        if (kind === 'board') {
+          const board = selectTrashedBoard.get(id, owner) as BoardRow | undefined;
+          if (!board) throw new Error('Элемент корзины не найден');
+          // Конфликт имени с живой доской — суффикс (как у файлов)
+          const name = uniqueRestoredName(board.name, liveBoardNames(owner));
+          clearBoardDeleted.run(id);
+          if (name !== board.name) renameBoard.run(name, id);
+          clearTasksOfBoard.run(id);
+          clearAncestorFolders(board.folder_id);
+          return;
+        }
+        const folder = selectTrashedFolder.get(id, owner) as BoardFolderRow | undefined;
+        if (!folder) throw new Error('Элемент корзины не найден');
+        // Поддерево возвращается целиком; имя корня — против живых
+        // соседей того же уровня (дети конфликтовать не могут: их
+        // соседи по уровню — тоже участники восстановления)
+        const name = uniqueRestoredName(
+          folder.name,
+          liveFolderNames(owner, folder.parent_id ?? null, id),
+        );
+        const folderIds = collectFolderTree(id);
+        const boardIds = boardsOfFolders(folderIds);
+        clearFolderDeleted.run(id);
+        if (name !== folder.name) renameFolder.run(name, id);
+        for (const folderId of folderIds) clearFolderDeleted.run(folderId);
+        for (const boardId of boardIds) {
+          clearBoardDeleted.run(boardId);
+          clearTasksOfBoard.run(boardId);
+        }
+        clearAncestorFolders(folder.parent_id ?? null);
+      });
+      restoreTx();
+    },
+
+    purge(kind: TrashEntry['kind'], id: string, ownerId: string): void {
+      const owner = assertOwnerId(ownerId);
+      const purgeTx = db.transaction(() => {
+        if (kind === 'task') {
+          const task = selectTrashedTask.get(id, owner) as TaskRow | undefined;
+          if (!task) throw new Error('Элемент корзины не найден');
+          deleteAttachmentsOfTask.run(id);
+          deleteTaskHard.run(id);
+          return;
+        }
+        if (kind === 'board') {
+          const board = selectTrashedBoard.get(id, owner) as BoardRow | undefined;
+          if (!board) throw new Error('Элемент корзины не найден');
+          purgeBoardTree(id);
+          return;
+        }
+        const folder = selectTrashedFolder.get(id, owner) as BoardFolderRow | undefined;
+        if (!folder) throw new Error('Элемент корзины не найден');
+        // Поддерево навсегда: вложения и задачи досок, доски,
+        // потомки, сама папка
+        const folderIds = collectFolderTree(id);
+        const boardIds = boardsOfFolders(folderIds);
+        for (const boardId of boardIds) purgeBoardTree(boardId);
+        // Порядок: от глубоких потомков к корню (внешние ключи
+        // не declared, но логика чище)
+        for (const folderId of [...folderIds].reverse()) deleteFolderHard.run(folderId);
+      });
+      purgeTx();
+    },
+
+    empty(ownerId: string): number {
+      const owner = assertOwnerId(ownerId);
+      let removed = 0;
+      const emptyTx = db.transaction(() => {
+        for (const task of selectAllTrashedTaskIds.all(owner) as { id: string }[]) {
+          deleteAttachmentsOfTask.run(task.id);
+          deleteTaskHard.run(task.id);
+          removed += 1;
+        }
+        for (const board of selectAllTrashedBoardIds.all(owner) as { id: string }[]) {
+          deleteBoardHard.run(board.id);
+          removed += 1;
+        }
+        for (const folder of selectAllTrashedFolderIds.all(owner) as { id: string }[]) {
+          deleteFolderHard.run(folder.id);
+          removed += 1;
+        }
+      });
+      emptyTx();
+      return removed;
+    },
+
+    purgeExpired(ownerId: string, retention: TrashRetention): number {
+      const owner = assertOwnerId(ownerId);
+      // 'off': элементы в корзине появиться не должны — вычищаем
+      // всё как страховку (например, срок уменьшили до «безвозвратно»)
+      const windowMs = trashRetentionMs(retention);
+      const cutoff = new Date(windowMs === null ? Date.now() : Date.now() - windowMs).toISOString();
+      let removed = 0;
+      const purgeTx = db.transaction(() => {
+        // Папки первыми: их поддеревья уходят целиком; затем доски
+        // и задачи — уже удалённые строки каскадом игнорируются
+        for (const folder of selectExpiredFolders.all(owner, cutoff) as { id: string }[]) {
+          const folderIds = collectFolderTree(folder.id);
+          const boardIds = boardsOfFolders(folderIds);
+          for (const boardId of boardIds) purgeBoardTree(boardId);
+          for (const folderId of [...folderIds].reverse()) deleteFolderHard.run(folderId);
+          removed += 1;
+        }
+        for (const board of selectExpiredBoards.all(owner, cutoff) as { id: string }[]) {
+          const exists = selectBoardById.get(board.id) !== undefined;
+          if (exists) {
+            purgeBoardTree(board.id);
+            removed += 1;
+          }
+        }
+        for (const task of selectExpiredTasks.all(owner, cutoff) as { id: string }[]) {
+          const exists = selectTaskById.get(task.id) !== undefined;
+          if (exists) {
+            deleteAttachmentsOfTask.run(task.id);
+            deleteTaskHard.run(task.id);
+            removed += 1;
+          }
+        }
+      });
+      purgeTx();
+      return removed;
+    },
+  };
+}
+
+/**
+ * Разовая чистка корзин ВСЕХ владельцев по текущему сроку
+ * хранения (запуск приложения; смена срока на «безвозвратно»).
+ * Возвращает суммарное число удалённых элементов.
+ * @param db открытое соединение (схема создана)
+ * @param retention текущий срок хранения настроек
+ */
+export function purgeTrashForAllOwners(db: Database.Database, retention: TrashRetention): number {
+  const owners = new Set<string>();
+  for (const table of ['tasks', 'boards', 'board_folders']) {
+    const rows = db
+      .prepare(`SELECT DISTINCT owner_id AS owner FROM ${table} WHERE deleted_at IS NOT NULL`)
+      .all() as { owner: string }[];
+    for (const row of rows) owners.add(row.owner);
+  }
+  const repo = createTrashRepository(db);
+  let removed = 0;
+  for (const owner of owners) {
+    removed += repo.purgeExpired(owner, retention);
+  }
+  return removed;
 }
 
 // ============================================================

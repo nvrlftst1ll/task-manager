@@ -363,6 +363,13 @@ export interface Task {
   archived: boolean;
   /** Момент архивации в ISO 8601 либо null, если задача не в архиве. */
   archivedAt: string | null;
+  /**
+   * Момент мягкого удаления в корзину (ISO) либо null/undefined —
+   * задача на доске/в архиве (v1.37.0). В списках живых задач
+   * отфильтрована на стороне хранилища; поле читается только
+   * корзиной, поэтому у конструкций вне хранилища опционально.
+   */
+  deletedAt?: string | null;
 }
 
 /**
@@ -415,6 +422,8 @@ export interface BoardFolder {
   /** Порядок среди соседей того же уровня (сортировка по возрастанию). */
   position: number;
   createdAt: string;
+  /** Мягкое удаление в корзину (v1.37.0): null/undefined — живая папка. */
+  deletedAt?: string | null;
 }
 
 /** Доска задач (v1.25.0): канбан-доска внутри папки или в корне сайдбара. */
@@ -428,6 +437,8 @@ export interface Board {
   /** Порядок внутри папки/корня (сортировка по возрастанию). */
   position: number;
   createdAt: string;
+  /** Мягкое удаление в корзину (v1.37.0): null/undefined — живая доска. */
+  deletedAt?: string | null;
 }
 
 /** Данные для создания папки досек (parentId — создать внутри папки). */
@@ -505,6 +516,13 @@ export interface Settings {
   notificationsEnabled: boolean;
   /** Порог, за который начинают приходить уведомления о дедлайне. */
   deadlineThresholdHours: 1 | 6 | 12 | 24;
+  /**
+   * Срок хранения корзины (v1.37.0): 'off' — удалять безвозвратно,
+   * '7d'/'14d'/'30d'/'6m'/'12m' — дни/месяцы до автоматической
+   * чистки. Настройка общая для приложения, содержимое корзины —
+   * у каждого профиля своё.
+   */
+  trashRetention: TrashRetention;
   /** Пройден ли онбординг (показывается только при первом запуске). */
   onboarded: boolean;
 }
@@ -530,6 +548,25 @@ export type MenuAction =
 // ------------------------------------------------------------
 // Справочники значений
 // ------------------------------------------------------------
+
+/**
+ * Срок хранения корзины (v1.37.0): 'off' — удалять безвозвратно,
+ * остальные — окно хранения до автоматической чистки.
+ */
+export type TrashRetention = 'off' | '7d' | '14d' | '30d' | '6m' | '12m';
+
+/** Разрешённые значения срока хранения (порядок — как в настройках). */
+export const TRASH_RETENTIONS: readonly TrashRetention[] = [
+  'off',
+  '7d',
+  '14d',
+  '30d',
+  '6m',
+  '12m',
+];
+
+/** Дефолтный срок хранения — 30 дней (запрос пользователя). */
+export const DEFAULT_TRASH_RETENTION: TrashRetention = '30d';
 
 export const COLUMN_COLORS: readonly ColumnColor[] = [
   'emerald',
@@ -642,6 +679,7 @@ export const DEFAULT_SETTINGS: Settings = {
   blurShape: 'compat',
   notificationsEnabled: true,
   deadlineThresholdHours: 24,
+  trashRetention: DEFAULT_TRASH_RETENTION,
   onboarded: false,
 };
 
@@ -655,6 +693,21 @@ export const DEFAULT_SETTINGS: Settings = {
  * в обычном браузере — localStorage-адаптером (см. src/lib/localStorageApi.ts).
  * window и menu опциональны: в браузерном фолбэке их нет.
  */
+/**
+ * Элемент корзины (v1.37.0): удалённая задача/доска/папка.
+ * Имя — title задачи или name доски/папки на момент удаления.
+ */
+export interface TrashEntry {
+  kind: 'task' | 'board' | 'folder';
+  id: string;
+  /** Владелец (id профиля) — корзина у каждого профиля своя. */
+  ownerId: string;
+  /** Отображаемое имя (заголовок задачи / название доски или папки). */
+  name: string;
+  /** Момент удаления (ISO). */
+  deletedAt: string;
+}
+
 export interface TaskApi {
   platform: string;
   /**
@@ -726,8 +779,12 @@ export interface TaskApi {
     list(ownerId: string): Promise<{ folders: BoardFolder[]; boards: Board[] }>;
     createFolder(ownerId: string, input: BoardFolderInput): Promise<BoardFolder>;
     renameFolder(id: string, name: string): Promise<BoardFolder>;
-    /** Удаляет папку: её содержимое (доски и вложенные папки)
-     *  переезжает на уровень выше (в корень — для папки верхнего уровня). */
+    /**
+     * Удаляет папку СО ВСЕМ СОДЕРЖИМЫМ (v1.37.0): при включённой
+     * корзине папка, её вложенные папки, доски и задачи мягко
+     * удаляются в корзину (восстановление возвращает поддерево);
+     * при «удалять безвозвратно» — удаляются навсегда.
+     */
     removeFolder(id: string): Promise<void>;
     createBoard(ownerId: string, input: BoardInput): Promise<Board>;
     renameBoard(id: string, name: string): Promise<Board>;
@@ -735,8 +792,35 @@ export interface TaskApi {
     moveBoard(id: string, folderId: string | null): Promise<Board>;
     /** Переносит папку в другую папку (parentId = null — в корень). */
     moveFolder(id: string, parentId: string | null): Promise<BoardFolder>;
-    /** Удаляет доску вместе с её задачами и вложениями. */
+    /**
+     * Удаляет доску вместе с её задачами и вложениями (v1.37.0):
+     * при включённой корзине — мягко (доска и задачи в корзине,
+     * восстановление возвращает всё), иначе — навсегда.
+     */
     removeBoard(id: string, ownerId: string): Promise<void>;
+  };
+  /**
+   * Корзина удалённых задач/досок/папок (v1.37.0). Содержимое у
+   * каждого профиля своё (ownerId); срок хранения — настройка
+   * settings.trashRetention (меняется во вкладке «Данные»).
+   */
+  trash: {
+    /**
+     * Элементы корзины владельца (новые сверху). Перед выдачей
+     * хранилище вычищает просроченные (по settings.trashRetention).
+     */
+    list(ownerId: string): Promise<TrashEntry[]>;
+    /**
+     * Восстанавливает элемент: задача — на свою доску (если доска
+     * сама в корзине — восстанавливается и она с папками-предками),
+     * доска — со своими задачами, папка — со всем поддеревом.
+     * Конфликт имени с живым элементом решается суффиксом « (2)».
+     */
+    restore(kind: TrashEntry['kind'], id: string, ownerId: string): Promise<void>;
+    /** Удаляет элемент из корзины НАВСЕГДА (задача — с вложениями). */
+    purge(kind: TrashEntry['kind'], id: string, ownerId: string): Promise<void>;
+    /** Очищает корзину владельца; возвращает число удалённых элементов. */
+    empty(ownerId: string): Promise<number>;
   };
   /** Вложения задач (v1.25.0): файлы, картинки, скриншоты из буфера. */
   attachments: {

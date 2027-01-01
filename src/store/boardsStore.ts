@@ -14,6 +14,7 @@ import type { Board, BoardFolder } from '../types';
 import { getTaskApi } from '../lib/api';
 import { getCurrentLanguage, t } from '../lib/i18n';
 import { readActiveBoardId, writeActiveBoardId, useUiStore } from './uiStore';
+import { useTrashStore } from './trashStore';
 
 /** Ключ localStorage с раскрытыми папками (id через запятую). */
 const EXPANDED_FOLDERS_KEY = 'tm:expanded-folders';
@@ -104,9 +105,7 @@ export const useBoardsStore = create<BoardsState>()((set, get) => ({
       console.error('[boards] ошибка загрузки дерева досок:', error);
       if (get().ownerId !== ownerId) return;
       set({ folders: [], boards: [], activeBoardId: null, loading: false });
-      useUiStore
-        .getState()
-        .showToast(t(getCurrentLanguage(), 'toast.boardsLoadFailed'), 'error');
+      useUiStore.getState().showToast(t(getCurrentLanguage(), 'toast.boardsLoadFailed'), 'error');
     }
   },
 
@@ -164,6 +163,8 @@ export const useBoardsStore = create<BoardsState>()((set, get) => ({
   removeFolder: async (id) => {
     await getTaskApi().boards.removeFolder(id);
     await get().load(get().ownerId);
+    // v1.37.0: папка (с поддеревом) уехала в корзину — обновляем бейдж
+    useTrashStore.getState().refresh();
   },
 
   createBoard: async (name, folderId) => {
@@ -204,11 +205,17 @@ export const useBoardsStore = create<BoardsState>()((set, get) => ({
     await get().load(get().ownerId);
     // Удалённая активная доска уже заменена первой доступной;
     // если досок не осталось вовсе — создаём дефолтную (список без
-    // досок не имеет смысла, как доска без столбцов)
+    // досок не имеет смысла, как доска без столбцов). v1.37.0: при
+    // включённой корзине дефолтную доску уже заново посеял
+    // ensureDefaultBoard на стороне хранилища
     if (get().boards.length === 0) {
-      await getTaskApi().boards.createBoard(get().ownerId, { name: t(getCurrentLanguage(), 'boards.defaultName') });
+      await getTaskApi().boards.createBoard(get().ownerId, {
+        name: t(getCurrentLanguage(), 'boards.defaultName'),
+      });
       await get().load(get().ownerId);
     }
+    // Бейдж корзины: доска (и её задачи) уехали в корзину
+    useTrashStore.getState().refresh();
   },
 
   reset: () => {

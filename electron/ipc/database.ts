@@ -13,21 +13,27 @@ import {
   createAttachmentRepository,
   createBoardRepository,
   createColumnRepository,
+  createSettingsRepository,
   createTagRepository,
   createTaskRepository,
+  createTrashRepository,
   prepareDatabase,
+  purgeTrashForAllOwners,
   type AttachmentRepository,
   type BoardRepository,
   type ColumnRepository,
   type TagRepository,
   type TaskRepository,
+  type TrashRepository,
 } from './repositories';
+import type { TrashEntry, TrashRetention } from '../../src/types';
 
 let db: Database.Database | null = null;
 let repository: TaskRepository | null = null;
 let columnRepository: ColumnRepository | null = null;
 let tagRepository: TagRepository | null = null;
 let boardRepository: BoardRepository | null = null;
+let trashRepository: TrashRepository | null = null;
 let attachmentRepository: AttachmentRepository | null = null;
 
 /**
@@ -69,6 +75,34 @@ export function getBoardRepository(): BoardRepository {
   return boardRepository;
 }
 
+/** Возвращает singleton-репозиторий корзины (v1.37.0). */
+export function getTrashRepository(): TrashRepository {
+  if (!trashRepository) trashRepository = createTrashRepository(getDb());
+  return trashRepository;
+}
+
+/**
+ * Разовая чистка корзин всех владельцев по текущему сроку
+ * хранения (v1.37.0): вызывается при запуске приложения и при
+ * смене срока на «удалять безвозвратно». Ошибки не роняют
+ * приложение — чистка повторится при следующем запуске.
+ */
+export function purgeTrashAtStartup(): void {
+  try {
+    const removed = purgeTrashForAllOwners(getDb(), readTrashRetention());
+    if (removed > 0) {
+      console.log(`[trash] чистка по сроку хранения: удалено элементов — ${removed}`);
+    }
+  } catch (error) {
+    console.error('[trash] не удалось выполнить чистку корзины:', error);
+  }
+}
+
+/** Текущий срок хранения из настроек (глобальная настройка). */
+function readTrashRetention(): TrashRetention {
+  return createSettingsRepository(getDb()).read().trashRetention;
+}
+
 /** Возвращает singleton-репозиторий вложений задач (v1.25.0). */
 export function getAttachmentRepository(): AttachmentRepository {
   if (!attachmentRepository) attachmentRepository = createAttachmentRepository(getDb());
@@ -88,6 +122,7 @@ export function closeDb(): void {
     tagRepository = null;
     boardRepository = null;
     attachmentRepository = null;
+    trashRepository = null;
   }
 }
 
@@ -348,7 +383,12 @@ export function registerDatabaseIpc(
     'tasks:delete',
     logErrors((_event: IpcMainInvokeEvent, id: unknown, ownerId: unknown) => {
       if (typeof id !== 'string') throw new Error('Некорректный идентификатор задачи');
-      const removed = getTaskRepository().remove(id, assertOwnerId(ownerId));
+      // v1.37.0: срок хранения настроек решает — корзина или навсегда
+      const removed = getTaskRepository().remove(
+        id,
+        assertOwnerId(ownerId),
+        readTrashRetention(),
+      );
       if (removed) options.onTaskMutated?.(id);
       return removed;
     }),
@@ -535,7 +575,8 @@ export function registerDatabaseIpc(
       if (typeof id !== 'string' || id === '') {
         throw new Error('Некорректный идентификатор папки');
       }
-      getBoardRepository().removeFolder(id);
+      // v1.37.0: поддерево в корзину либо содержимое вверх + навсегда
+      getBoardRepository().removeFolder(id, readTrashRetention());
     }),
   );
 
@@ -601,9 +642,66 @@ export function registerDatabaseIpc(
       if (typeof id !== 'string' || id === '') {
         throw new Error('Некорректный идентификатор доски');
       }
-      getBoardRepository().removeBoard(id, assertOwnerId(ownerId));
+      getBoardRepository().removeBoard(id, assertOwnerId(ownerId), readTrashRetention());
     }),
   );
+
+  // ==========================================
+  // [START: Корзина удалённых задач/досок/папок (v1.37.0)]
+  // ==========================================
+  /** Разбирает kind трэш-запроса: 'task' | 'board' | 'folder'. */
+  const parseTrashKind = (kind: unknown): TrashEntry['kind'] => {
+    if (kind !== 'task' && kind !== 'board' && kind !== 'folder') {
+      throw new Error('Некорректный тип элемента корзины');
+    }
+    return kind;
+  };
+
+  ipcMain.handle(
+    'trash:list',
+    logErrors((_event: IpcMainInvokeEvent, ownerId: unknown) => {
+      const owner = assertOwnerId(ownerId);
+      // Перед выдачей вычищаем просроченные: срок мог истечь, пока
+      // приложение было закрыто (стартовая чистка уже прошла, но
+      // окно могло закончиться и в живой сессии)
+      getTrashRepository().purgeExpired(owner, readTrashRetention());
+      return getTrashRepository().list(owner);
+    }),
+  );
+
+  ipcMain.handle(
+    'trash:restore',
+    logErrors(
+      (_event: IpcMainInvokeEvent, kind: unknown, id: unknown, ownerId: unknown) => {
+        if (typeof id !== 'string' || id === '') {
+          throw new Error('Некорректный идентификатор элемента');
+        }
+        getTrashRepository().restore(parseTrashKind(kind), id, assertOwnerId(ownerId));
+      },
+    ),
+  );
+
+  ipcMain.handle(
+    'trash:purge',
+    logErrors(
+      (_event: IpcMainInvokeEvent, kind: unknown, id: unknown, ownerId: unknown) => {
+        if (typeof id !== 'string' || id === '') {
+          throw new Error('Некорректный идентификатор элемента');
+        }
+        getTrashRepository().purge(parseTrashKind(kind), id, assertOwnerId(ownerId));
+      },
+    ),
+  );
+
+  ipcMain.handle(
+    'trash:empty',
+    logErrors((_event: IpcMainInvokeEvent, ownerId: unknown) =>
+      getTrashRepository().empty(assertOwnerId(ownerId)),
+    ),
+  );
+  // ==========================================
+  // [END: Корзина удалённых задач/досок/папок]
+  // ==========================================
   // ==========================================
   // [END: Доски и папки досек]
   // ==========================================

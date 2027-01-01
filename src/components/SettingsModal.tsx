@@ -35,10 +35,12 @@ import {
   type CustomTheme,
   type CustomThemeColors,
   type FontFamily,
+  TRASH_RETENTIONS,
   type Language,
   type SurfaceEffects,
   type SurfaceGradient,
   type ThemeMode,
+  type TrashRetention,
 } from '../types';
 import {
   APP_AUTHOR,
@@ -61,6 +63,7 @@ import { Modal } from './Modal';
 import { Select, type SelectOption } from './Select';
 import { TagChip } from './TagChip';
 import {
+  IconArchive,
   IconBell,
   IconCalendar,
   IconCheck,
@@ -100,6 +103,16 @@ const FONT_LABELS: Record<FontFamily, TranslationKey> = {
   'youtube-marquee': 'settings.fontYoutubeMarquee',
 };
 
+/** Ключ перевода значения срока хранения корзины (v1.37.0). */
+const TRASH_RETENTION_LABELS: Record<TrashRetention, TranslationKey> = {
+  off: 'settings.trashRetentionOff',
+  '7d': 'settings.trashRetention7d',
+  '14d': 'settings.trashRetention14d',
+  '30d': 'settings.trashRetention30d',
+  '6m': 'settings.trashRetention6m',
+  '12m': 'settings.trashRetention12m',
+};
+
 /** Ключ перевода названия каждого профиля (словарь ru/en). */
 const PROFILE_LABELS: Record<ColorProfile, TranslationKey> = {
   default: 'profile.default',
@@ -111,8 +124,9 @@ const PROFILE_LABELS: Record<ColorProfile, TranslationKey> = {
   rosegold: 'profile.rosegold',
 };
 
-/** Вкладка сайдбара настроек (v1.20.0; v1.22.0 — + горячие клавиши). */
-type SettingsTab = 'appearance' | 'notifications' | 'hotkeys' | 'profile' | 'backup' | 'about';
+/** Вкладка сайдбара настроек (v1.20.0; v1.22.0 — + хоткеи; v1.37.0 — + данные). */
+type SettingsTab =
+  'appearance' | 'notifications' | 'hotkeys' | 'profile' | 'data' | 'backup' | 'about';
 
 /** Описание одного хоткея для вкладки (v1.22.0). */
 interface HotkeyRow {
@@ -482,6 +496,7 @@ function AppearancePreview() {
 export function SettingsModal() {
   const settingsOpen = useUiStore((s) => s.settingsOpen);
   const closeSettings = useUiStore((s) => s.closeSettings);
+  const openTrash = useUiStore((s) => s.openTrash);
   const showToast = useUiStore((s) => s.showToast);
   // Узкие селекторы вместо всего стора (perfomance-review F5):
   // модал смонтирован всегда и не должен ре-рендериться на каждую
@@ -536,6 +551,16 @@ export function SettingsModal() {
         value: String(hours),
         label: t('settings.thresholdHours', { hours }),
         icon: <IconClock size={15} />,
+      })),
+    [t],
+  );
+
+  // Опции срока хранения корзины (v1.37.0): шесть значений настройки
+  const retentionOptions = useMemo<ReadonlyArray<SelectOption<TrashRetention>>>(
+    () =>
+      TRASH_RETENTIONS.map((retention) => ({
+        value: retention,
+        label: t(TRASH_RETENTION_LABELS[retention]),
       })),
     [t],
   );
@@ -637,6 +662,7 @@ export function SettingsModal() {
     { key: 'notifications', label: t('settings.tabNotifications'), icon: <IconBell size={16} /> },
     { key: 'hotkeys', label: t('settings.tabHotkeys'), icon: <IconKeyboard size={16} /> },
     { key: 'profile', label: t('settings.tabProfile'), icon: <IconLock size={16} /> },
+    { key: 'data', label: t('settings.tabData'), icon: <IconTrash size={16} /> },
     { key: 'backup', label: t('settings.tabBackup'), icon: <IconDatabase size={16} /> },
     { key: 'about', label: t('settings.about'), icon: <IconInfo size={16} /> },
   ];
@@ -1204,6 +1230,53 @@ export function SettingsModal() {
                 открыт только внутри приложения — блок теоретически
                 недостижим, как у сброса данных) */}
             {activeTab === 'profile' && <PasswordChangeSection disabled={profile === null} />}
+
+            {/* ---------- Данные (v1.37.0): корзина профиля ---------- */}
+            {activeTab === 'data' && (
+              <>
+                <section className="settings__section">
+                  <h3 className="settings__section-title">
+                    <IconTrash size={15} />
+                    {t('settings.trashSection')}
+                  </h3>
+                  <label className="settings__row">
+                    <span>{t('settings.trashRetention')}</span>
+                    <Select
+                      value={settings.trashRetention}
+                      onChange={(value) => void update({ trashRetention: value })}
+                      options={retentionOptions}
+                      ariaLabel={t('settings.trashRetentionAria')}
+                    />
+                  </label>
+                  <p className="settings__hint">{t('settings.trashHint')}</p>
+                  {settings.trashRetention === 'off' && (
+                    <p className="settings__hint">{t('settings.trashHintOff')}</p>
+                  )}
+                </section>
+
+                <section className="settings__section">
+                  <h3 className="settings__section-title">
+                    <IconArchive size={15} />
+                    {t('trash.title')}
+                  </h3>
+                  <p className="settings__hint">{t('settings.trashOpenHint')}</p>
+                  {/* Окно корзины открывается вместо настроек: два
+                      стека модалей не наслаиваются, вернуться к
+                      настройкам — шестерёнка в сайдбаре */}
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      closeSettings();
+                      openTrash();
+                    }}
+                  >
+                    <IconTrash size={15} />
+                    {t('settings.openTrash')}
+                  </button>
+                </section>
+              </>
+            )}
 
             {/* ---------- Резервное копирование: экспорт + опасная зона ---------- */}
             {activeTab === 'backup' && (

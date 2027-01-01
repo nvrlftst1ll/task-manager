@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CustomThemeColors } from '../../src/types';
 import { LocalStorageApi, type StorageLike } from '../../src/lib/localStorageApi';
-import type { BoardColumn, Task, TaskInput } from '../../src/types';
+import type { BoardColumn, Settings, Task, TaskInput } from '../../src/types';
 
 class MemoryStorage implements StorageLike {
   private map = new Map<string, string>();
@@ -55,7 +55,11 @@ describe('LocalStorageApi — задачи', () => {
     const api = new LocalStorageApi(new MemoryStorage());
     const created = await api.tasks.create(validInput, 'local');
 
-    const updated = await api.tasks.update(created.id, { columnId: 'done', priority: 'low' }, 'local');
+    const updated = await api.tasks.update(
+      created.id,
+      { columnId: 'done', priority: 'low' },
+      'local',
+    );
     expect(updated.columnId).toBe('done');
     expect(updated.priority).toBe('low');
     expect(updated.title).toBe('Подготовить демо'); // не затронуто патчем
@@ -686,10 +690,7 @@ describe('LocalStorageApi — настройки', () => {
 
   it('санитизирует невалидный профиль в сохранённых настройках (зеркало репозитория)', async () => {
     const storage = new MemoryStorage();
-    storage.setItem(
-      'tm:settings',
-      JSON.stringify({ colorProfile: 'неон', theme: 'dark' }),
-    );
+    storage.setItem('tm:settings', JSON.stringify({ colorProfile: 'неон', theme: 'dark' }));
 
     const api = new LocalStorageApi(storage);
     const settings = await api.settings.getAll();
@@ -1158,6 +1159,190 @@ describe('LocalStorageApi — пользовательские темы', () => 
     const api = new LocalStorageApi(storage);
     const list = await api.customThemes.list();
     expect(list.map((theme) => theme.id)).toEqual(['ок']);
+  });
+});
+describe('LocalStorageApi — корзина (v1.37.0)', () => {
+  it('задача мягко удаляется в корзину и восстанавливается', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    const created = await api.tasks.create(validInput, 'local');
+
+    // дефолт настроек — 30 дней: удаление мягкое
+    expect(await api.tasks.remove(created.id, 'local')).toBe(true);
+    expect(await api.tasks.list('local')).toHaveLength(0);
+    expect(await api.tasks.listArchived('local')).toHaveLength(0);
+    const entries = await api.trash.list('local');
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      kind: 'task',
+      id: created.id,
+      name: 'Подготовить демо',
+    });
+
+    // повторный remove уже удалённой — таймер не сбрасывается
+    expect(await api.tasks.remove(created.id, 'local')).toBe(false);
+
+    await api.trash.restore('task', created.id, 'local');
+    expect((await api.tasks.list('local')).map((t) => t.id)).toEqual([created.id]);
+    expect(await api.trash.list('local')).toHaveLength(0);
+  });
+
+  it('«безвозвратно»: задача удаляется сразу, корзина пуста', async () => {
+    const storage = new MemoryStorage();
+    const api = new LocalStorageApi(storage);
+    await api.settings.set({ trashRetention: 'off' });
+    const created = await api.tasks.create(validInput, 'local');
+
+    expect(await api.tasks.remove(created.id, 'local')).toBe(true);
+    expect(await api.trash.list('local')).toHaveLength(0);
+    // задача действительно ушла из хранилища (не «скрыта»)
+    const stored = JSON.parse(storage.getItem('tm:tasks') ?? '[]') as unknown[];
+    expect(stored).toHaveLength(0);
+  });
+
+  it('смена срока на «безвозвратно» вычищает корзину сразу', async () => {
+    const storage = new MemoryStorage();
+    const api = new LocalStorageApi(storage);
+    const created = await api.tasks.create(validInput, 'local');
+    await api.tasks.remove(created.id, 'local');
+    expect(await api.trash.list('local')).toHaveLength(1);
+
+    await api.settings.set({ trashRetention: 'off' });
+    expect(await api.trash.list('local')).toHaveLength(0);
+    // задача действительно удалена из хранилища (не «скрыта»)
+    const stored = JSON.parse(storage.getItem('tm:tasks') ?? '[]') as Array<{
+      id: string;
+    }>;
+    expect(stored.map((t) => t.id)).toEqual([]);
+  });
+
+  it('истёкшие элементы вычищаются при чтении списка корзины', async () => {
+    const storage = new MemoryStorage();
+    const api = new LocalStorageApi(storage);
+    const stale = await api.tasks.create(validInput, 'local');
+    const fresh = await api.tasks.create({ ...validInput, title: 'Свежая' }, 'local');
+    await api.tasks.remove(stale.id, 'local');
+    await api.tasks.remove(fresh.id, 'local');
+
+    // «сдвигаем часы»: первая задача удалена 31 день назад (окно 30)
+    const stored = JSON.parse(storage.getItem('tm:tasks') ?? '[]') as Array<{
+      id: string;
+      deletedAt?: string | null;
+    }>;
+    for (const task of stored) {
+      if (task.id === stale.id) {
+        task.deletedAt = new Date(Date.now() - 31 * 24 * 3_600_000).toISOString();
+      }
+    }
+    storage.setItem('tm:tasks', JSON.stringify(stored));
+
+    const entries = await api.trash.list('local');
+    expect(entries.map((e) => e.id)).toEqual([fresh.id]);
+    // истёкшая задача ушла из хранилища навсегда
+    const after = JSON.parse(storage.getItem('tm:tasks') ?? '[]') as Array<{ id: string }>;
+    expect(after.map((t) => t.id)).toEqual([fresh.id]);
+  });
+
+  it('доска мягко удаляется с задачами; конфликт имени — суффикс', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    const { boards } = await api.boards.list('local');
+    const boardId = boards[0].id;
+    const task = await api.tasks.create({ ...validInput, boardId }, 'local');
+
+    await api.boards.removeBoard(boardId, 'local');
+    expect(await api.tasks.list('local')).toHaveLength(0);
+    expect((await api.trash.list('local')).map((e) => e.kind).sort()).toEqual(['board', 'task']);
+
+    // заново посеянная дефолтная доска носит то же имя — конфликт
+    // при восстановлении решается суффиксом « (2)»
+    const { boards: liveBoards } = await api.boards.list('local');
+    const originalName = liveBoards[0].name;
+    expect(liveBoards).toHaveLength(1);
+
+    await api.trash.restore('board', boardId, 'local');
+    const names = (await api.boards.list('local')).boards.map((b) => b.name);
+    expect(names).toContain(`${originalName} (2)`);
+    expect(names.filter((name) => name === originalName)).toHaveLength(1);
+    // задачи доски вернулись вместе с ней
+    expect((await api.tasks.list('local')).map((t) => t.id)).toEqual([task.id]);
+  });
+
+  it('папка мягко удаляется с поддеревом; «безвозвратно» — подъём содержимого', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    const folder = await api.boards.createFolder('local', { name: 'Работа' });
+    const child = await api.boards.createFolder('local', {
+      name: 'Проекты',
+      parentId: folder.id,
+    });
+    const board = await api.boards.createBoard('local', { name: 'Релиз', folderId: child.id });
+    await api.tasks.create({ ...validInput, boardId: board.id }, 'local');
+
+    await api.boards.removeFolder(folder.id);
+    const trashed = await api.trash.list('local');
+    expect(trashed.map((e) => `${e.kind}:${e.name}`).sort()).toEqual([
+      'board:Релиз',
+      'folder:Проекты',
+      'folder:Работа',
+      'task:Подготовить демо',
+    ]);
+    expect(new Set(trashed.map((e) => e.deletedAt)).size).toBe(1);
+
+    // восстановление возвращает поддерево, задачи — на доску
+    await api.trash.restore('folder', folder.id, 'local');
+    const tree = await api.boards.list('local');
+    expect(tree.folders.map((f) => f.id).sort()).toEqual([child.id, folder.id].sort());
+    expect(tree.boards.map((b) => b.name)).toContain('Релиз');
+    expect(await api.tasks.list('local')).toHaveLength(1);
+
+    // «безвозвратно»: содержимое папки поднимается на уровень выше
+    await api.settings.set({ trashRetention: 'off' });
+    const root = await api.boards.createFolder('local', { name: 'Корень' });
+    const inner = await api.boards.createFolder('local', { name: 'Вложенная', parentId: root.id });
+    await api.boards.createBoard('local', { name: 'Спринт', folderId: inner.id });
+    await api.boards.removeFolder(root.id);
+    expect(await api.trash.list('local')).toHaveLength(0);
+    const after = await api.boards.list('local');
+    expect(after.folders.map((f) => f.name)).toContain('Вложенная'); // поднялась в корень
+    expect(after.boards.map((b) => b.name)).toContain('Спринт');
+    expect(after.folders.find((f) => f.name === 'Вложенная')?.parentId).toBeNull();
+  });
+
+  it('purge и empty: безвозвратная чистка отдельных элементов и всей корзины', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    const first = await api.tasks.create(validInput, 'local');
+    const second = await api.tasks.create({ ...validInput, title: 'Вторая' }, 'local');
+    await api.tasks.remove(first.id, 'local');
+    await api.tasks.remove(second.id, 'local');
+
+    await api.trash.purge('task', first.id, 'local');
+    expect((await api.trash.list('local')).map((e) => e.id)).toEqual([second.id]);
+    await expect(api.trash.restore('task', first.id, 'local')).rejects.toThrow(
+      'Элемент корзины не найден',
+    );
+
+    expect(await api.trash.empty('local')).toBe(1);
+    expect(await api.trash.list('local')).toHaveLength(0);
+  });
+
+  it('корзина изолирована по владельцу', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    const mine = await api.tasks.create(validInput, 'local');
+    await api.tasks.remove(mine.id, 'local');
+
+    expect(await api.trash.list('other')).toHaveLength(0);
+    await expect(api.trash.restore('task', mine.id, 'other')).rejects.toThrow(
+      'Элемент корзины не найден',
+    );
+    expect(await api.trash.list('local')).toHaveLength(1);
+  });
+
+  it('срок хранения пишется и валидируется (зеркало репозитория)', async () => {
+    const api = new LocalStorageApi(new MemoryStorage());
+    expect((await api.settings.getAll()).trashRetention).toBe('30d');
+    expect((await api.settings.set({ trashRetention: '6m' })).trashRetention).toBe('6m');
+    await expect(
+      api.settings.set({ trashRetention: 'мусор' as unknown as Settings['trashRetention'] }),
+    ).rejects.toThrow('Некорректный срок хранения корзины');
+    expect((await api.settings.getAll()).trashRetention).toBe('6m');
   });
 });
 // ============================================================

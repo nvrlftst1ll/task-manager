@@ -21,6 +21,7 @@ import { useSettingsStore } from './store/settingsStore';
 import { useSessionStore } from './store/sessionStore';
 import { useTagsStore } from './store/tagsStore';
 import { useBoardsStore } from './store/boardsStore';
+import { useTrashStore } from './store/trashStore';
 import { useCustomThemesStore } from './store/customThemesStore';
 import { useUiStore } from './store/uiStore';
 import { useTheme } from './hooks/useTheme';
@@ -34,6 +35,7 @@ import { TaskDetailModal } from './components/TaskDetailModal';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { OnboardingModal } from './components/OnboardingModal';
 import { ArchiveModal } from './components/ArchiveModal';
+import { TrashModal } from './components/TrashModal';
 import { SettingsModal } from './components/SettingsModal';
 import { ProfileModal } from './components/ProfileModal';
 import { BoardNameModal } from './components/BoardNameModal';
@@ -54,6 +56,7 @@ export default function App() {
   const loadCustomThemes = useCustomThemesStore((s) => s.load);
   const loadTagColors = useTagsStore((s) => s.load);
   const loadBoards = useBoardsStore((s) => s.load);
+  const loadTrash = useTrashStore((s) => s.load);
   const activeBoardId = useBoardsStore((s) => s.activeBoardId);
   const boardsLoading = useBoardsStore((s) => s.loading);
   const settingsOpen = useUiStore((s) => s.settingsOpen);
@@ -101,7 +104,9 @@ export default function App() {
       .catch((error) => console.error('[session] не удалось задать владельца:', error));
     void loadBoards(profile.id);
     void loadTagColors(profile.id);
-  }, [profile, loadBoards, loadTagColors]);
+    // Корзина профиля (v1.37.0): бейдж сайдбара знает счётчик сразу
+    void loadTrash(profile.id);
+  }, [profile, loadBoards, loadTagColors, loadTrash]);
 
   // Задачи активной доски (v1.25.0): срабатывает при входе (когда
   // loadBoards выставит activeBoardId) и при переключении доски в
@@ -227,6 +232,7 @@ export default function App() {
       <ConfirmDialog />
       <ArchiveModal />
       <SettingsModal />
+      <TrashModal />
       <ProfileModal />
       <BoardNameModal />
       <BoardDeleteConfirm />

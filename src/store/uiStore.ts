@@ -33,10 +33,7 @@ export interface Toast {
 
 /** Режим диалога имени доски/папки (v1.25.0): создание или переименование. */
 export type BoardNameDialogMode =
-  | 'create-folder'
-  | 'rename-folder'
-  | 'create-board'
-  | 'rename-board';
+  'create-folder' | 'rename-folder' | 'create-board' | 'rename-board';
 
 /** Состояние диалога имени доски/папки (v1.25.0). */
 export interface BoardNameDialog {
@@ -74,6 +71,8 @@ interface UiState {
   settingsOpen: boolean;
   /** Окно архива выполненных задач (группировка по тегам). */
   archiveOpen: boolean;
+  /** Окно корзины удалённых задач/досок/папок (v1.37.0). */
+  trashOpen: boolean;
   /** Редактор профиля (v1.25.0): аватар + никнейм. */
   profileOpen: boolean;
   /** Диалог имени доски/папки (v1.25.0). */
@@ -99,6 +98,9 @@ interface UiState {
   closeSettings: () => void;
   openArchive: () => void;
   closeArchive: () => void;
+  /** Открыть окно корзины (v1.37.0). */
+  openTrash: () => void;
+  closeTrash: () => void;
   /** Открыть редактор профиля (v1.25.0). */
   openProfile: () => void;
   closeProfile: () => void;
@@ -152,6 +154,7 @@ export const useUiStore = create<UiState>()((set) => ({
   detailTaskId: null,
   settingsOpen: false,
   archiveOpen: false,
+  trashOpen: false,
   profileOpen: false,
   boardNameDialog: null,
   boardDeleteConfirm: null,
@@ -178,6 +181,9 @@ export const useUiStore = create<UiState>()((set) => ({
 
   openArchive: () => set({ archiveOpen: true }),
   closeArchive: () => set({ archiveOpen: false }),
+
+  openTrash: () => set({ trashOpen: true }),
+  closeTrash: () => set({ trashOpen: false }),
 
   openProfile: () => set({ profileOpen: true }),
   closeProfile: () => set({ profileOpen: false }),
@@ -231,6 +237,7 @@ export const useUiStore = create<UiState>()((set) => ({
       detailTaskId: null,
       settingsOpen: false,
       archiveOpen: false,
+      trashOpen: false,
       profileOpen: false,
       boardNameDialog: null,
       boardDeleteConfirm: null,

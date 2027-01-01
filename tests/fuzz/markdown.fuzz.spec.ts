@@ -5,6 +5,7 @@
 // no-throw, идемпотентность plain-выжимки для текста без кода,
 // инварианты счётчиков чек-боксов при переключении.
 // ============================================================
+import { createElement } from 'react';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
@@ -13,6 +14,7 @@ import {
   markdownToPlain,
   toggleCheckboxAt,
 } from '../../src/lib/markdown';
+import { extractCodeLanguage, reactNodeAsText } from '../../src/components/Markdown';
 
 /** Произвольный пользовательский текст описания. */
 const arbitraryText = fc
@@ -80,6 +82,42 @@ describe('Fuzz: markdown', () => {
         const source = lines.join('\n');
         const total = countCheckboxes(source);
         expect(toggleCheckboxAt(source, total + extra)).toBe(source);
+      }),
+    );
+  });
+});
+
+describe('Код-блоки — хелперы шапки (v1.36.0)', () => {
+  /** Произвольный текст кода (включая переводы строк и табы). */
+  const arbitraryCode = fc.string({ minLength: 0, maxLength: 200 });
+
+  /** Произвольная метка языка фенса (алфанумерик + типовые символы). */
+  const arbitraryLanguage = fc
+    .stringOf(
+      fc.constantFrom(
+        ...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+-_#.'.split(''),
+      ),
+      {
+        minLength: 1,
+        maxLength: 16,
+      },
+    )
+    .filter((value) => /\S/.test(value));
+
+  it('round-trip: reactNodeAsText возвращает код блока без изменений', () => {
+    fc.assert(
+      fc.property(arbitraryCode, (code) => {
+        const node = createElement('code', { className: 'language-jsx' }, code);
+        expect(reactNodeAsText(node)).toBe(code);
+      }),
+    );
+  });
+
+  it('extractCodeLanguage: метка фенса достаётся из className как написана', () => {
+    fc.assert(
+      fc.property(arbitraryLanguage, (language) => {
+        const node = createElement('code', { className: `language-${language}` }, 'x');
+        expect(extractCodeLanguage(node)).toBe(language);
       }),
     );
   });

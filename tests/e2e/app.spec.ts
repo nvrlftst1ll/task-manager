@@ -18,7 +18,9 @@
 // сайдбара, фон доски; поля ввода уходят нативному меню main —
 // его содержимое ОС-уровня, проверяется руками); v1.34.0 —
 // черновик незакрытой формы создания (тег «черновик»); v1.35.0 —
-// диалог несохранённых правок при редактировании. Drag & drop проверяется вручную (см. readme,
+// диалог несохранённых правок при редактировании; v1.36.0 —
+// код-блоки Markdown (метка языка + копирование) и Tab в поле
+// описания. Drag & drop проверяется вручную (см. readme,
 // раздел «Тесты»). Локально этот файл НЕ запускается — держим код
 // логически корректным под текущую структуру доски.
 // ============================================================
@@ -754,6 +756,84 @@ test('защита правок: Esc при редактировании спр�
   await app.close();
 });
 
+test('код-блоки: метка языка, копирование и Tab в редакторе (v1.36.0)', async () => {
+  const app = await launchApp();
+  const window = await mainWindow(app);
+  await window.waitForLoadState('domcontentloaded');
+  await signInAndOnboard(window);
+
+  // Задача с двумя код-блоками: с меткой языка и без
+  const uniqueTitle = `E2E-код-блок-${Date.now()}`;
+  const jsxCode = 'export const App = () => {\n\treturn <h1>Header</h1>;\n}';
+  const description = [
+    'Пример кода:',
+    '',
+    '```jsx',
+    jsxCode,
+    '```',
+    '',
+    '```',
+    'plain block',
+    '```',
+  ].join('\n');
+  await window.keyboard.press('Control+n');
+  await window.getByPlaceholder('Что нужно сделать?').fill(uniqueTitle);
+  await window.getByPlaceholder('Детали, ссылки, критерии готовности…').fill(description);
+  await taskFormSubmitButton(window).click();
+  await expect(window.locator('.task-card', { hasText: uniqueTitle })).toBeVisible({
+    timeout: 5000,
+  });
+
+  // Детали: у блоков шапки с кнопкой копирования; метка языка —
+  // только у первого, ровно как написана в фенсе
+  await window.locator('.task-card', { hasText: uniqueTitle }).first().click();
+  const details = window.getByRole('dialog', { name: 'Детали задачи' });
+  const blocks = details.locator('.markdown__codeblock');
+  await expect(blocks).toHaveCount(2);
+  await expect(blocks.first().locator('.markdown__codeblock-lang')).toHaveText('jsx');
+  await expect(blocks.nth(1).locator('.markdown__codeblock-lang')).toHaveCount(0);
+  await expect(blocks.first().locator('.markdown__codeblock-copy')).toBeVisible();
+
+  // Копирование: системный буфер получает ИСХОДНЫЙ код блока —
+  // с переводами строк и табуляцией, без рендер-искажений
+  await blocks.first().locator('.markdown__codeblock-copy').click();
+  await expect(
+    window.locator('.toast--success', { hasText: 'Код блока скопирован в буфер обмена' }),
+  ).toBeVisible();
+  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe(jsxCode);
+
+  // Блок без метки — копируется так же
+  await blocks.nth(1).locator('.markdown__codeblock-copy').click();
+  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('plain block');
+  await window.keyboard.press('Escape');
+  await details.waitFor({ state: 'detached', timeout: 5000 });
+
+  // Tab в редакторе описания: вставляет табуляцию, фокус в поле
+  await window.locator('.task-card', { hasText: uniqueTitle }).first().click();
+  await details.getByRole('button', { name: 'Редактировать' }).click();
+  const editForm = window.getByRole('dialog', { name: 'Редактирование задачи' });
+  const descField = editForm.getByPlaceholder('Детали, ссылки, критерии готовности…');
+  await expect(editForm).toBeVisible();
+  await descField.click();
+  await descField.press('Control+End');
+  await descField.press('Tab');
+  await descField.type('indent');
+  const withTab = await descField.inputValue();
+  expect(withTab.endsWith('\tindent')).toBe(true);
+  // Фокус остался в поле: фокус-трап модала не перехватил Tab
+  expect(await window.evaluate(() => document.activeElement?.id)).toBe('task-form-description');
+
+  // Кнопка копирования в ПРЕДПРОСМОТРЕ не отправляет форму
+  await editForm.getByRole('tab', { name: 'Предпросмотр' }).click();
+  await editForm.locator('.markdown__codeblock-copy').first().click();
+  await expect(editForm).toBeVisible();
+  await expect(
+    window.locator('.toast--success', { hasText: 'Код блока скопирован в буфер обмена' }),
+  ).toBeVisible();
+
+  await app.close();
+});
+
 test('цвет тега из палитры в деталях и цвет столбца из меню «⋮»', async () => {
   const app = await launchApp();
   const window = await mainWindow(app);
@@ -1208,6 +1288,131 @@ test('выход из профиля возвращает на экран вхо
     await expect(window.locator('.auth-card')).toHaveCount(0, { timeout: 5000 });
     await expect(window.locator('.sidebar-profile')).toBeVisible({ timeout: 5000 });
   }
+
+  await app.close();
+});
+test('корзина: задача уезжает в корзину и восстанавливается (v1.37.0)', async () => {
+  const app = await launchApp();
+  const window = await mainWindow(app);
+  await window.waitForLoadState('domcontentloaded');
+  await signInAndOnboard(window);
+
+  // Уникальная задача через форму
+  await window.keyboard.press('Control+n');
+  await window.getByRole('dialog', { name: 'Новая задача' }).waitFor({ timeout: 5000 });
+  const uniqueTitle = `E2E-корзина-${Date.now()}`;
+  await window.getByPlaceholder('Что нужно сделать?').fill(uniqueTitle);
+  await taskFormSubmitButton(window).click();
+  const card = window.locator('.task-card', { hasText: uniqueTitle });
+  await expect(card).toBeVisible({ timeout: 5000 });
+
+  // Удаление через контекстное меню карточки: при дефолтном сроке
+  // (30 дней) диалог обещает корзину, а не безвозвратное удаление
+  await card.first().click({ button: 'right' });
+  const ctx = window.locator('.ctx-menu');
+  await expect(ctx).toBeVisible();
+  await ctx.getByRole('menuitem', { name: 'Удалить', exact: true }).click();
+  const confirmDialog = window.getByRole('dialog', { name: 'Удалить задачу?' });
+  await expect(confirmDialog.getByText('перемещена в корзину')).toBeVisible();
+  await confirmDialog.getByRole('button', { name: 'Удалить' }).click();
+  await expect(
+    window.locator('.toast--success', { hasText: 'Задача перемещена в корзину' }),
+  ).toBeVisible();
+  await expect(card).toHaveCount(0, { timeout: 5000 });
+
+  // Бейдж корзины в сайдбаре появился (в общем окружении профиль
+  // мог быть восстановлен с прошлыми элементами — точное число
+  // недетерминировано, поэтому проверяем видимость)
+  const trashButton = window.getByRole('button', { name: /Открыть корзину/ });
+  await expect(trashButton.locator('.sidebar-item__badge')).toBeVisible();
+  await trashButton.click();
+  const trashDialog = window.getByRole('dialog', { name: 'Корзина' });
+  await expect(trashDialog).toBeVisible({ timeout: 5000 });
+
+  // Строка: имя, метка вида «Задача», дата удаления и остаток дней
+  const row = trashDialog.locator('.archive__row', { hasText: uniqueTitle });
+  await expect(row).toBeVisible();
+  await expect(row.getByText('Задача', { exact: true })).toBeVisible();
+  await expect(row.getByText(/осталось: \d+/)).toBeVisible();
+
+  // Восстановление: задача возвращается на доску, её строка уходит
+  // из корзины (прочие элементы профиля — не наше дело)
+  await row.getByRole('button', { name: `Восстановить «${uniqueTitle}»` }).click();
+  await expect(
+    window.locator('.toast--success', { hasText: 'Восстановлено из корзины' }),
+  ).toBeVisible();
+  await expect(card).toBeVisible({ timeout: 5000 });
+  await expect(row).toHaveCount(0, { timeout: 5000 });
+  await window.keyboard.press('Escape');
+  await trashDialog.waitFor({ state: 'detached', timeout: 5000 });
+
+  await app.close();
+});
+
+test('вкладка «Данные»: срок «безвозвратно» удаляет задачи мимо корзины (v1.37.0)', async () => {
+  const app = await launchApp();
+  const window = await mainWindow(app);
+  await window.waitForLoadState('domcontentloaded');
+  await signInAndOnboard(window);
+
+  // Настройки → вкладка «Данные» (v1.37.0)
+  await window.getByRole('button', { name: 'Настройки' }).click();
+  const settings = window.getByRole('dialog', { name: 'Настройки' });
+  await expect(settings).toBeVisible({ timeout: 5000 });
+  await settings.getByRole('tab', { name: 'Данные' }).click();
+  await expect(settings.getByText('Срок хранения корзины')).toBeVisible();
+
+  // Дефолт селектора — «30 дней»; переключаем на «Удалять безвозвратно»
+  const retentionSelect = settings.getByRole('button', {
+    name: 'Срок хранения удалённых элементов',
+  });
+  await expect(retentionSelect).toContainText('30 дней');
+  await retentionSelect.click();
+  await window.getByRole('option', { name: 'Удалять безвозвратно' }).click();
+  await expect(retentionSelect).toContainText('Удалять безвозвратно');
+  await expect(settings.getByText('стираются сразу')).toBeVisible();
+  await window.keyboard.press('Escape');
+  await settings.waitFor({ state: 'detached', timeout: 5000 });
+
+  // Создаём и удаляем задачу: диалог снова обещает безвозвратность,
+  // тост — «Задача удалена» (не «перемещена в корзину»)
+  await window.keyboard.press('Control+n');
+  await window.getByRole('dialog', { name: 'Новая задача' }).waitFor({ timeout: 5000 });
+  const uniqueTitle = `E2E-без-корзины-${Date.now()}`;
+  await window.getByPlaceholder('Что нужно сделать?').fill(uniqueTitle);
+  await taskFormSubmitButton(window).click();
+  const card = window.locator('.task-card', { hasText: uniqueTitle });
+  await expect(card).toBeVisible({ timeout: 5000 });
+
+  await card.first().click({ button: 'right' });
+  const ctx = window.locator('.ctx-menu');
+  await expect(ctx).toBeVisible();
+  await ctx.getByRole('menuitem', { name: 'Удалить', exact: true }).click();
+  const confirmDialog = window.getByRole('dialog', { name: 'Удалить задачу?' });
+  await expect(confirmDialog.getByText('удалена безвозвратно')).toBeVisible();
+  await confirmDialog.getByRole('button', { name: 'Удалить' }).click();
+  await expect(window.locator('.toast--success', { hasText: 'Задача удалена' })).toBeVisible();
+  await expect(card).toHaveCount(0, { timeout: 5000 });
+
+  // Корзина пуста: бейджа нет, окно показывает пустое состояние
+  const trashButton = window.getByRole('button', { name: /Открыть корзину/ });
+  await expect(trashButton.locator('.sidebar-item__badge')).toHaveCount(0);
+  await trashButton.click();
+  const trashDialog = window.getByRole('dialog', { name: 'Корзина' });
+  await expect(trashDialog).toBeVisible({ timeout: 5000 });
+  await expect(trashDialog.getByText('Корзина пуста')).toBeVisible();
+  await window.keyboard.press('Escape');
+  await trashDialog.waitFor({ state: 'detached', timeout: 5000 });
+
+  // Возвращаем дефолтный срок — следующие прогоны стартуют с 30 дней
+  await window.getByRole('button', { name: 'Настройки' }).click();
+  await expect(settings).toBeVisible({ timeout: 5000 });
+  await settings.getByRole('tab', { name: 'Данные' }).click();
+  await retentionSelect.click();
+  await window.getByRole('option', { name: '30 дней' }).click();
+  await expect(retentionSelect).toContainText('30 дней');
+  await window.keyboard.press('Escape');
+  await settings.waitFor({ state: 'detached', timeout: 5000 });
 
   await app.close();
 });

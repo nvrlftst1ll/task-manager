@@ -7,6 +7,9 @@
 // Задачи изолированы по владельцу (ownerId): список и архив
 // фильтруются, мутации чужих задач невозможны. Демо-данные
 // (ensureSeed) генерируются отдельно для каждого владельца.
+// Корзина (v1.37.0) — зеркало TrashRepository SQLite: мягкое
+// удаление (deletedAt), restore/purge/empty и чистка истёкших
+// по сроку хранения из настроек.
 // ============================================================
 import {
   COLOR_PROFILES,
@@ -19,6 +22,7 @@ import {
   LANGUAGES,
   TAG_COLORS,
   BLUR_SHAPES,
+  TRASH_RETENTIONS,
   type Board,
   type BlurShape,
   type BoardColumn,
@@ -39,6 +43,8 @@ import {
   type TaskAttachmentInput,
   type TaskInput,
   type ThemeMode,
+  type TrashEntry,
+  type TrashRetention,
 } from '../types';
 import {
   assertAttachmentInput,
@@ -58,12 +64,9 @@ import {
 } from './validation';
 import { isValidColumnColorValue, isValidTagColorValue, normalizeHexColor } from './color';
 import { assertReorderIds } from './columns';
-import {
-  buildBoardExportEntries,
-  buildTaskExportEntries,
-  sanitizeFileName,
-} from './taskExport';
+import { buildBoardExportEntries, buildTaskExportEntries, sanitizeFileName } from './taskExport';
 import { buildZip } from './zip';
+import { trashRetentionMs, uniqueRestoredName } from './trash';
 
 export type { TaskApi };
 
@@ -111,6 +114,7 @@ interface LegacyTaskRecord {
   status?: string;
   archived?: unknown;
   archivedAt?: unknown;
+  deletedAt?: unknown;
   ownerId?: string;
   [key: string]: unknown;
 }
@@ -209,7 +213,8 @@ export class LocalStorageApi implements TaskApi {
       if (!Array.isArray(parsed)) return [];
       // Миграция старых записей: columnId ?? status ?? 'todo';
       // archived ?? false — записи до появления архива «на доске»;
-      // ownerId ?? 'local' — записи до появления авторизации
+      // ownerId ?? 'local' — записи до появления авторизации;
+      // deletedAt ?? null — записи до появления корзины (v1.37.0)
       return parsed.map((entry) => {
         const legacy = (entry ?? {}) as LegacyTaskRecord;
         return {
@@ -217,6 +222,7 @@ export class LocalStorageApi implements TaskApi {
           columnId: legacy.columnId ?? legacy.status ?? 'todo',
           archived: legacy.archived === true,
           archivedAt: typeof legacy.archivedAt === 'string' ? legacy.archivedAt : null,
+          deletedAt: typeof legacy.deletedAt === 'string' ? legacy.deletedAt : null,
           ownerId:
             typeof legacy.ownerId === 'string' && legacy.ownerId !== '' ? legacy.ownerId : 'local',
         } as Task;
@@ -376,26 +382,31 @@ export class LocalStorageApi implements TaskApi {
         ? (storedLanguage as Language)
         : DEFAULT_SETTINGS.language;
       const storedProfile = typeof parsed.colorProfile === 'string' ? parsed.colorProfile : '';
-      const colorProfile: ColorProfile = (
-        COLOR_PROFILE_VALUES as readonly string[]
-      ).includes(storedProfile)
+      const colorProfile: ColorProfile = (COLOR_PROFILE_VALUES as readonly string[]).includes(
+        storedProfile,
+      )
         ? (storedProfile as ColorProfile)
         : DEFAULT_SETTINGS.colorProfile;
       // Санитизация шрифта — как в read() репозитория
       const storedFont = typeof parsed.fontFamily === 'string' ? parsed.fontFamily : '';
-      const fontFamily: FontFamily = (FONT_FAMILY_VALUES as readonly string[]).includes(
-        storedFont,
-      )
+      const fontFamily: FontFamily = (FONT_FAMILY_VALUES as readonly string[]).includes(storedFont)
         ? (storedFont as FontFamily)
         : DEFAULT_SETTINGS.fontFamily;
       // v1.30.1: форма размытия фона — санитизация зеркалит read()
       // репозитория: невалидное сохранённое → дефолт 'compat'
       const storedBlurShape = typeof parsed.blurShape === 'string' ? parsed.blurShape : '';
-      const blurShape: BlurShape = (BLUR_SHAPES as readonly string[]).includes(
-        storedBlurShape,
-      )
+      const blurShape: BlurShape = (BLUR_SHAPES as readonly string[]).includes(storedBlurShape)
         ? (storedBlurShape as BlurShape)
         : DEFAULT_SETTINGS.blurShape;
+      // v1.37.0: срок хранения корзины — санитизация зеркалит read()
+      // репозитория: невалидное сохранённое → дефолт 30 дней
+      const storedTrashRetention =
+        typeof parsed.trashRetention === 'string' ? parsed.trashRetention : '';
+      const trashRetention: TrashRetention = (TRASH_RETENTIONS as readonly string[]).includes(
+        storedTrashRetention,
+      )
+        ? (storedTrashRetention as TrashRetention)
+        : DEFAULT_SETTINGS.trashRetention;
       // Санитизация активной темы: только id существующей темы,
       // иначе null (зеркалит readActiveCustomThemeId репозитория)
       const storedCustomThemeId =
@@ -406,7 +417,16 @@ export class LocalStorageApi implements TaskApi {
         this.readCustomThemes().some((theme) => theme.id === storedCustomThemeId)
           ? storedCustomThemeId
           : null;
-      return { ...DEFAULT_SETTINGS, ...parsed, language, colorProfile, fontFamily, blurShape, activeCustomThemeId };
+      return {
+        ...DEFAULT_SETTINGS,
+        ...parsed,
+        language,
+        colorProfile,
+        fontFamily,
+        blurShape,
+        activeCustomThemeId,
+        trashRetention,
+      };
     } catch (error) {
       console.error('[localStorage-api] не удалось прочитать настройки:', error);
       return { ...DEFAULT_SETTINGS };
@@ -459,12 +479,20 @@ export class LocalStorageApi implements TaskApi {
   // Доски, папки и вложения (v1.25.0) — зеркала SQLite-репозиториев
   // ------------------------------------------------------------
 
-  /** Читает доски всех владельцев (массив Board). */
+  /**
+   * Читает доски всех владельцев. deletedAt нормализуется в null для
+   * записей до корзины (v1.37.0) — как миграция задач.
+   */
   private readBoards(): Board[] {
     try {
       const raw = this.storage.getItem(BOARDS_KEY);
       const parsed: unknown = raw ? JSON.parse(raw) : null;
-      return Array.isArray(parsed) ? (parsed as Board[]) : [];
+      return Array.isArray(parsed)
+        ? (parsed as Board[]).map((board) => ({
+            ...board,
+            deletedAt: typeof board.deletedAt === 'string' ? board.deletedAt : null,
+          }))
+        : [];
     } catch (error) {
       console.error('[localStorage-api] не удалось прочитать доски:', error);
       return [];
@@ -485,6 +513,7 @@ export class LocalStorageApi implements TaskApi {
         ? (parsed as BoardFolder[]).map((folder) => ({
             ...folder,
             parentId: folder.parentId ?? null,
+            deletedAt: typeof folder.deletedAt === 'string' ? folder.deletedAt : null,
           }))
         : [];
     } catch (error) {
@@ -514,16 +543,15 @@ export class LocalStorageApi implements TaskApi {
   }
 
   /**
-   * Первая доска владельца либо null (по порядку сайдбара).
+   * Первая ЖИВАЯ (не в корзине) доска владельца либо null — v1.37.0:
+   * если все доски удалены в корзину, ensureDefaultBoard заново сеет
+   * дефолтную (зеркалит getFirstBoard репозитория).
    * @param ownerId идентификатор владельца
    */
   private firstBoardOf(ownerId: string): Board | null {
     const boards = this.readBoards()
-      .filter((board) => board.ownerId === ownerId)
-      .sort(
-        (a, b) =>
-          a.position - b.position || Date.parse(a.createdAt) - Date.parse(b.createdAt),
-      );
+      .filter((board) => board.ownerId === ownerId && (board.deletedAt ?? null) === null)
+      .sort((a, b) => a.position - b.position || Date.parse(a.createdAt) - Date.parse(b.createdAt));
     return boards[0] ?? null;
   }
 
@@ -534,16 +562,14 @@ export class LocalStorageApi implements TaskApi {
    */
   private ensureDefaultBoard(ownerId: string): Board {
     const existing = this.firstBoardOf(ownerId);
-    const board: Board =
-      existing ??
-      {
-        id: makeId(),
-        ownerId,
-        folderId: null,
-        name: DEFAULT_BOARD_NAME,
-        position: 0,
-        createdAt: new Date().toISOString(),
-      };
+    const board: Board = existing ?? {
+      id: makeId(),
+      ownerId,
+      folderId: null,
+      name: DEFAULT_BOARD_NAME,
+      position: 0,
+      createdAt: new Date().toISOString(),
+    };
     if (existing === null) {
       this.writeBoards([...this.readBoards(), board]);
     }
@@ -570,8 +596,10 @@ export class LocalStorageApi implements TaskApi {
 
   /**
    * Валидирует и проверяет уникальность названия доски владельца
-   * (среди всех) или папки того же уровня — сиблингов (зеркалит
-   * репозиторий: в разных папках имена могут совпадать).
+   * (среди живых, не в корзине — v1.37.0) или папки того же уровня —
+   * сиблингов (зеркалит репозиторий: в разных папках имена совпадают;
+   * имя в корзине не занимает слот — восстановление решит конфликт
+   * суффиксом).
    */
   private assertBoardName(
     rawName: unknown,
@@ -587,10 +615,14 @@ export class LocalStorageApi implements TaskApi {
     const name = rawName.trim();
     const peers =
       kind === 'board'
-        ? this.readBoards().filter((item) => item.ownerId === ownerId)
+        ? this.readBoards().filter(
+            (item) => item.ownerId === ownerId && (item.deletedAt ?? null) === null,
+          )
         : this.readBoardFolders().filter(
             (item) =>
-              item.ownerId === ownerId && (item.parentId ?? null) === (parentScope ?? null),
+              item.ownerId === ownerId &&
+              (item.parentId ?? null) === (parentScope ?? null) &&
+              (item.deletedAt ?? null) === null,
           );
     if (!isBoardTitleUnique(name, peers, excludeId)) {
       const what = kind === 'board' ? 'Доска' : 'Папка';
@@ -684,16 +716,158 @@ export class LocalStorageApi implements TaskApi {
     this.storage.setItem(seedFlagKey(owner), 'true');
   }
 
+  // ------------------------------------------------------------
+  // Корзина (v1.37.0) — приватные помощники зеркалируют
+  // TrashRepository в SQLite (electron/ipc/repositories.ts)
+  // ------------------------------------------------------------
+
+  /** Момент (мс от эпохи), до которого элементы считаются истёкшими. */
+  private trashCutoffMs(retention: TrashRetention): number {
+    const windowMs = trashRetentionMs(retention);
+    // 'off': элементы в корзине появиться не должны — вычищаем всё
+    // как страховку (например, срок уменьшили до «безвозвратно»)
+    return windowMs === null ? Date.now() : Date.now() - windowMs;
+  }
+
+  /**
+   * Очищает цепочку папок-предков (достижимость восстановления):
+   * поднимается по parentId и снимает deletedAt с удалённых папок.
+   * Возвращает новый массив, исходный не мутируется.
+   * @param folders полное хранилище папок
+   * @param folderId id ближайшей папки-предка (null — корень)
+   */
+  private clearAncestorFolders(folders: BoardFolder[], folderId: string | null): BoardFolder[] {
+    let next = folders;
+    let current = folderId;
+    for (let guard = 0; current !== null && guard < 1000; guard += 1) {
+      const index = next.findIndex((folder) => folder.id === current);
+      if (index === -1 || (next[index].deletedAt ?? null) === null) return next;
+      const updated = [...next];
+      updated[index] = { ...next[index], deletedAt: null };
+      current = updated[index].parentId ?? null;
+      next = updated;
+    }
+    return next;
+  }
+
+  /**
+   * Поддерево папки: сама папка + потомки любого состояния удаления
+   * (восстановление и безвозвратное удаление возвращают/уносят всё).
+   */
+  private collectFolderTree(folderId: string): string[] {
+    const folders = this.readBoardFolders();
+    const result: string[] = [];
+    const queue = [folderId];
+    const seen = new Set<string>();
+    for (let guard = 0; queue.length > 0 && guard < 1000; guard += 1) {
+      const currentId = queue.shift() as string;
+      if (seen.has(currentId)) continue;
+      seen.add(currentId);
+      result.push(currentId);
+      for (const folder of folders) {
+        if ((folder.parentId ?? null) === currentId) queue.push(folder.id);
+      }
+    }
+    return result;
+  }
+
+  /** Доски поддерева папок (любого состояния удаления). */
+  private boardsOfFolders(folderIds: ReadonlyArray<string>): string[] {
+    const boards = this.readBoards();
+    const boardIds: string[] = [];
+    for (const folderId of folderIds) {
+      for (const board of boards) {
+        if ((board.folderId ?? null) === folderId) boardIds.push(board.id);
+      }
+    }
+    return boardIds;
+  }
+
+  /** Безвозвратно: вложения задач доски → задачи → сама доска. */
+  private purgeBoardTreeHard(boardId: string): void {
+    const tasks = this.readTasks();
+    const taskIds = new Set(
+      tasks.filter((task) => (task.boardId ?? '') === boardId).map((task) => task.id),
+    );
+    if (taskIds.size > 0) {
+      this.writeAttachments(this.readAttachments().filter((a) => !taskIds.has(a.taskId)));
+      this.writeTasks(tasks.filter((task) => (task.boardId ?? '') !== boardId));
+    }
+    this.writeBoards(this.readBoards().filter((board) => board.id !== boardId));
+  }
+
+  /**
+   * Вычищает истёкшие элементы корзины владельца (зеркалит
+   * purgeExpired репозитория): папки первыми (поддеревья уходят
+   * целиком), затем доски и задачи с перепроверкой существования —
+   * каскад из папок мог удалить их раньше. Возвращает число удалённых.
+   * @param owner идентификатор владельца
+   * @param retention текущий срок хранения
+   */
+  private purgeTrashExpired(owner: string, retention: TrashRetention): number {
+    const cutoffMs = this.trashCutoffMs(retention);
+    const isExpired = (deletedAt: string | null): boolean =>
+      deletedAt !== null && Date.parse(deletedAt) <= cutoffMs;
+    let removed = 0;
+    for (const folder of this.readBoardFolders()) {
+      if (folder.ownerId !== owner || !isExpired(folder.deletedAt ?? null)) continue;
+      const folderIds = new Set(this.collectFolderTree(folder.id));
+      for (const boardId of this.boardsOfFolders([...folderIds])) {
+        this.purgeBoardTreeHard(boardId);
+      }
+      this.writeBoardFolders(this.readBoardFolders().filter((f) => !folderIds.has(f.id)));
+      removed += 1;
+    }
+    for (const board of this.readBoards()) {
+      if (board.ownerId !== owner || !isExpired(board.deletedAt ?? null)) continue;
+      // Перепроверка: доска могла уйти вместе с истёкшей папкой
+      if (this.readBoards().some((b) => b.id === board.id)) {
+        this.purgeBoardTreeHard(board.id);
+        removed += 1;
+      }
+    }
+    for (const task of this.readTasks()) {
+      if (task.ownerId !== owner || !isExpired(task.deletedAt ?? null)) continue;
+      if (this.readTasks().some((t) => t.id === task.id)) {
+        this.writeAttachments(this.readAttachments().filter((a) => a.taskId !== task.id));
+        this.writeTasks(this.readTasks().filter((t) => t.id !== task.id));
+        removed += 1;
+      }
+    }
+    return removed;
+  }
+
+  /** Чистка корзин всех владельцев (смена срока на «безвозвратно»). */
+  private purgeTrashForAllOwners(retention: TrashRetention): number {
+    const owners = new Set<string>();
+    for (const task of this.readTasks()) {
+      if ((task.deletedAt ?? null) !== null) owners.add(task.ownerId);
+    }
+    for (const board of this.readBoards()) {
+      if ((board.deletedAt ?? null) !== null) owners.add(board.ownerId);
+    }
+    for (const folder of this.readBoardFolders()) {
+      if ((folder.deletedAt ?? null) !== null) owners.add(folder.ownerId);
+    }
+    let removed = 0;
+    for (const owner of owners) {
+      removed += this.purgeTrashExpired(owner, retention);
+    }
+    return removed;
+  }
+
   readonly tasks = {
     /**
-     * Только НЕархивированные задачи владельца (доска не видит
-     * архив). boardId (v1.25.0) опционален: без него — все доски.
+     * Только НЕархивированные и НЕудалённые в корзину (v1.37.0)
+     * задачи владельца (доска не видит архив и корзину). boardId
+     * (v1.25.0) опционален: без него — все доски.
      */
     list: async (ownerId: string, boardId?: string): Promise<Task[]> => {
       const owner = assertOwnerId(ownerId);
       return this.readTasks().filter(
         (task) =>
           !task.archived &&
+          (task.deletedAt ?? null) === null &&
           task.ownerId === owner &&
           (boardId === undefined || task.boardId === boardId),
       );
@@ -743,13 +917,27 @@ export class LocalStorageApi implements TaskApi {
       return updated;
     },
 
-    /** Удаляет задачу (только принадлежащую владельцу) вместе с вложениями. */
+    /**
+     * Удаляет задачу (только принадлежащую владельцу). Корзина
+     * включена (v1.37.0) — мягко: задача получает deletedAt и
+     * исчезает из списков, вложения остаются при ней и возвращаются
+     * вместе с ней (зеркалит TaskRepository.remove). «Безвозвратно» —
+     * задача и вложения удаляются навсегда.
+     */
     remove: async (id: string, ownerId: string): Promise<boolean> => {
       const owner = assertOwnerId(ownerId);
       const tasks = this.readTasks();
-      const next = tasks.filter((t) => t.id !== id || t.ownerId !== owner);
-      if (next.length === tasks.length) return false;
-      this.writeTasks(next);
+      const index = tasks.findIndex((t) => t.id === id && t.ownerId === owner);
+      if (index === -1) return false;
+      if (this.readSettings().trashRetention !== 'off') {
+        // Повторный delete уже удалённой задачи не сбрасывает таймер
+        if ((tasks[index].deletedAt ?? null) !== null) return false;
+        const next = [...tasks];
+        next[index] = { ...tasks[index], deletedAt: new Date().toISOString() };
+        this.writeTasks(next);
+        return true;
+      }
+      this.writeTasks(tasks.filter((t) => t.id !== id || t.ownerId !== owner));
       // Вложения удаляются вместе с задачей (зеркалит removeTaskTx)
       this.writeAttachments(this.readAttachments().filter((a) => a.taskId !== id));
       return true;
@@ -759,7 +947,9 @@ export class LocalStorageApi implements TaskApi {
     listArchived: async (ownerId: string): Promise<Task[]> => {
       const owner = assertOwnerId(ownerId);
       return this.readTasks()
-        .filter((task) => task.archived && task.ownerId === owner)
+        .filter(
+          (task) => task.archived && (task.deletedAt ?? null) === null && task.ownerId === owner,
+        )
         .sort((a, b) => {
           const aTime = Date.parse(a.archivedAt ?? a.createdAt);
           const bTime = Date.parse(b.archivedAt ?? b.createdAt);
@@ -797,6 +987,7 @@ export class LocalStorageApi implements TaskApi {
       const targets = tasks.filter(
         (task) =>
           !task.archived &&
+          (task.deletedAt ?? null) === null &&
           task.ownerId === owner &&
           doneIds.has(task.columnId) &&
           (wantedTag === '' || task.tags.some((t) => t.toLowerCase() === wantedTag)),
@@ -831,6 +1022,7 @@ export class LocalStorageApi implements TaskApi {
       const targets = tasks.filter(
         (task) =>
           !task.archived &&
+          (task.deletedAt ?? null) === null &&
           task.ownerId === owner &&
           task.columnId === columnId &&
           (wantedTag === '' || task.tags.some((t) => t.toLowerCase() === wantedTag)),
@@ -861,8 +1053,9 @@ export class LocalStorageApi implements TaskApi {
     },
 
     /**
-     * Полное удаление ВСЕХ задач владельца, включая архив
-     * («сброс данных» в настройках). Возвращает число удалённых.
+     * Полное удаление ВСЕХ задач владельца, включая архив и корзину
+     * (v1.37.0), — «сброс данных» в настройках. Возвращает число
+     * удалённых.
      */
     deleteAll: async (ownerId: string): Promise<number> => {
       const owner = assertOwnerId(ownerId);
@@ -873,9 +1066,7 @@ export class LocalStorageApi implements TaskApi {
       // Вложения удалённых задач вычищаются (зеркалит deleteAllTx)
       if (removed > 0) {
         const removedIds = new Set(tasks.filter((t) => t.ownerId === owner).map((t) => t.id));
-        this.writeAttachments(
-          this.readAttachments().filter((a) => !removedIds.has(a.taskId)),
-        );
+        this.writeAttachments(this.readAttachments().filter((a) => !removedIds.has(a.taskId)));
       }
       return removed;
     },
@@ -898,16 +1089,14 @@ export class LocalStorageApi implements TaskApi {
       // Сид дефолтной доски + бэкфилл задач без доски (миграция)
       this.ensureDefaultBoard(owner);
       const folders = this.readBoardFolders()
-        .filter((folder) => folder.ownerId === owner)
+        .filter((folder) => folder.ownerId === owner && (folder.deletedAt ?? null) === null)
         .sort(
-          (a, b) =>
-            a.position - b.position || Date.parse(a.createdAt) - Date.parse(b.createdAt),
+          (a, b) => a.position - b.position || Date.parse(a.createdAt) - Date.parse(b.createdAt),
         );
       const boards = this.readBoards()
-        .filter((board) => board.ownerId === owner)
+        .filter((board) => board.ownerId === owner && (board.deletedAt ?? null) === null)
         .sort(
-          (a, b) =>
-            a.position - b.position || Date.parse(a.createdAt) - Date.parse(b.createdAt),
+          (a, b) => a.position - b.position || Date.parse(a.createdAt) - Date.parse(b.createdAt),
         );
       return { folders, boards };
     },
@@ -929,9 +1118,9 @@ export class LocalStorageApi implements TaskApi {
         }
       }
       const name = this.assertBoardName(input?.name, 'folder', owner, undefined, parentId);
-      const siblings = this
-        .readBoardFolders()
-        .filter((f) => f.ownerId === owner && (f.parentId ?? null) === parentId);
+      const siblings = this.readBoardFolders().filter(
+        (f) => f.ownerId === owner && (f.parentId ?? null) === parentId,
+      );
       const folder: BoardFolder = {
         id: makeId(),
         ownerId: owner,
@@ -962,10 +1151,59 @@ export class LocalStorageApi implements TaskApi {
       return updated;
     },
 
+    /**
+     * Удаляет папку. Корзина включена (v1.37.0) — поддерево уходит в
+     * неё целиком: папка, вложенные папки, доски и их задачи
+     * получают один момент удаления (общий отсчёт хранения;
+     * зеркалит removeFolder репозитория). «Безвозвратно» — как
+     * раньше: содержимое переезжает на уровень выше, папка
+     * удаляется, задачи не трогаем.
+     */
     removeFolder: async (id: string): Promise<void> => {
       const folders = this.readBoardFolders();
       const folder = folders.find((f) => f.id === id);
       if (!folder) throw new Error('Папка не найдена');
+      if (this.readSettings().trashRetention !== 'off') {
+        const deletedAt = new Date().toISOString();
+        const boards = this.readBoards();
+        const boardIds = new Set<string>();
+        const visited = new Set<string>();
+        const queue = [id];
+        // BFS по живым вложенным папкам: помечаем и собираем доски
+        // (visited — страховка от циклов в «руками» правленых данных)
+        for (let guard = 0; queue.length > 0 && guard < 1000; guard += 1) {
+          const currentId = queue.shift() as string;
+          if (visited.has(currentId)) continue;
+          visited.add(currentId);
+          for (const board of boards) {
+            if ((board.folderId ?? null) === currentId && (board.deletedAt ?? null) === null) {
+              boardIds.add(board.id);
+            }
+          }
+          for (const child of folders) {
+            if ((child.parentId ?? null) === currentId && (child.deletedAt ?? null) === null) {
+              queue.push(child.id);
+            }
+          }
+        }
+        this.writeBoardFolders(
+          folders.map((f) =>
+            visited.has(f.id) && (f.deletedAt ?? null) === null ? { ...f, deletedAt } : f,
+          ),
+        );
+        if (boardIds.size > 0) {
+          this.writeBoards(boards.map((b) => (boardIds.has(b.id) ? { ...b, deletedAt } : b)));
+          const tasks = this.readTasks();
+          this.writeTasks(
+            tasks.map((t) =>
+              t.boardId && boardIds.has(t.boardId) && (t.deletedAt ?? null) === null
+                ? { ...t, deletedAt }
+                : t,
+            ),
+          );
+        }
+        return;
+      }
       // Содержимое (доски и вложенные папки) переезжает на уровень
       // выше — в родителя либо в корень для папки верхнего уровня;
       // позиции — в конец списков назначения, задачи не трогаем
@@ -978,9 +1216,7 @@ export class LocalStorageApi implements TaskApi {
       let boardPosition = targetCount;
       this.writeBoards(
         boards.map((board) =>
-          board.folderId === id
-            ? { ...board, folderId: parent, position: boardPosition++ }
-            : board,
+          board.folderId === id ? { ...board, folderId: parent, position: boardPosition++ } : board,
         ),
       );
       const siblingCount = folders.filter(
@@ -989,14 +1225,10 @@ export class LocalStorageApi implements TaskApi {
       let folderPosition = siblingCount;
       this.writeBoardFolders(
         folders.map((f) =>
-          (f.parentId ?? null) === id
-            ? { ...f, parentId: parent, position: folderPosition++ }
-            : f,
+          (f.parentId ?? null) === id ? { ...f, parentId: parent, position: folderPosition++ } : f,
         ),
       );
-      this.writeBoardFolders(
-        this.readBoardFolders().filter((f) => f.id !== id),
-      );
+      this.writeBoardFolders(this.readBoardFolders().filter((f) => f.id !== id));
     },
 
     createBoard: async (
@@ -1080,8 +1312,7 @@ export class LocalStorageApi implements TaskApi {
         }
       }
       const siblings = folders.filter(
-        (f) =>
-          f.ownerId === folders[index].ownerId && (f.parentId ?? null) === parentId,
+        (f) => f.ownerId === folders[index].ownerId && (f.parentId ?? null) === parentId,
       );
       const updated: BoardFolder = {
         ...folders[index],
@@ -1094,15 +1325,259 @@ export class LocalStorageApi implements TaskApi {
       return updated;
     },
 
+    /**
+     * Удаляет доску. Корзина включена (v1.37.0) — доска и её живые
+     * задачи мягко удаляются одним моментом; вложения остаются при
+     * задачах (зеркалит removeBoard репозитория). «Безвозвратно» —
+     * вложения задач, задачи, доска.
+     */
     removeBoard: async (id: string, ownerId: string): Promise<void> => {
       const owner = assertOwnerId(ownerId);
       this.assertBoardOwned(id, owner);
+      if (this.readSettings().trashRetention !== 'off') {
+        const deletedAt = new Date().toISOString();
+        const boards = this.readBoards();
+        this.writeBoards(
+          boards.map((b) =>
+            b.id === id && (b.deletedAt ?? null) === null ? { ...b, deletedAt } : b,
+          ),
+        );
+        const tasks = this.readTasks();
+        this.writeTasks(
+          tasks.map((t) =>
+            (t.boardId ?? '') === id && (t.deletedAt ?? null) === null ? { ...t, deletedAt } : t,
+          ),
+        );
+        return;
+      }
       // Доска удаляется вместе с задачами и вложениями
       const tasks = this.readTasks();
       const removedIds = new Set(tasks.filter((t) => t.boardId === id).map((t) => t.id));
       this.writeTasks(tasks.filter((t) => t.boardId !== id));
       this.writeAttachments(this.readAttachments().filter((a) => !removedIds.has(a.taskId)));
       this.writeBoards(this.readBoards().filter((b) => b.id !== id));
+    },
+  };
+
+  /**
+   * Корзина (v1.37.0) — зеркало TrashRepository в SQLite: те же
+   * семантики восстановления (поддерево целиком, суффикс имени при
+   * конфликте, цепочка папок-предков для достижимости) и чистки
+   * истёкших по сроку хранения.
+   */
+  readonly trash = {
+    /**
+     * Элементы корзины владельца, новые сверху. Истёкшие по текущему
+     * сроку хранения вычищаются до выдачи списка — как канал
+     * trash:list в main-процессе.
+     */
+    list: async (ownerId: string): Promise<TrashEntry[]> => {
+      const owner = assertOwnerId(ownerId);
+      this.purgeTrashExpired(owner, this.readSettings().trashRetention);
+      const entries: TrashEntry[] = [];
+      for (const task of this.readTasks()) {
+        if (task.ownerId === owner && (task.deletedAt ?? null) !== null) {
+          entries.push({
+            kind: 'task',
+            id: task.id,
+            ownerId: owner,
+            name: task.title,
+            deletedAt: task.deletedAt as string,
+          });
+        }
+      }
+      for (const board of this.readBoards()) {
+        if (board.ownerId === owner && (board.deletedAt ?? null) !== null) {
+          entries.push({
+            kind: 'board',
+            id: board.id,
+            ownerId: owner,
+            name: board.name,
+            deletedAt: board.deletedAt as string,
+          });
+        }
+      }
+      for (const folder of this.readBoardFolders()) {
+        if (folder.ownerId === owner && (folder.deletedAt ?? null) !== null) {
+          entries.push({
+            kind: 'folder',
+            id: folder.id,
+            ownerId: owner,
+            name: folder.name,
+            deletedAt: folder.deletedAt as string,
+          });
+        }
+      }
+      entries.sort((a, b) => Date.parse(b.deletedAt) - Date.parse(a.deletedAt));
+      return entries;
+    },
+
+    restore: async (kind: TrashEntry['kind'], id: string, ownerId: string): Promise<void> => {
+      const owner = assertOwnerId(ownerId);
+      if (kind === 'task') {
+        const tasks = this.readTasks();
+        const index = tasks.findIndex(
+          (t) => t.id === id && t.ownerId === owner && (t.deletedAt ?? null) !== null,
+        );
+        if (index === -1) throw new Error('Элемент корзины не найден');
+        const task = tasks[index];
+        const next = [...tasks];
+        next[index] = { ...task, deletedAt: null };
+        this.writeTasks(next);
+        // Достижимость: доска задачи могла уехать в корзину вместе с
+        // ней — возвращаем и её (плюс цепочку папок-предков)
+        if (task.boardId) {
+          const boards = this.readBoards();
+          const boardIndex = boards.findIndex((b) => b.id === task.boardId);
+          if (boardIndex !== -1 && (boards[boardIndex].deletedAt ?? null) !== null) {
+            const nextBoards = [...boards];
+            nextBoards[boardIndex] = { ...boards[boardIndex], deletedAt: null };
+            this.writeBoards(nextBoards);
+            this.writeBoardFolders(
+              this.clearAncestorFolders(
+                this.readBoardFolders(),
+                boards[boardIndex].folderId ?? null,
+              ),
+            );
+          }
+        }
+        return;
+      }
+      if (kind === 'board') {
+        const boards = this.readBoards();
+        const index = boards.findIndex(
+          (b) => b.id === id && b.ownerId === owner && (b.deletedAt ?? null) !== null,
+        );
+        if (index === -1) throw new Error('Элемент корзины не найден');
+        const board = boards[index];
+        // Конфликт имени с живой доской — суффикс « (2)» (как у файлов)
+        const liveNames = boards
+          .filter((b) => (b.deletedAt ?? null) === null && b.id !== id)
+          .map((b) => b.name);
+        const name = uniqueRestoredName(board.name, liveNames);
+        const nextBoards = [...boards];
+        nextBoards[index] =
+          name === board.name ? { ...board, deletedAt: null } : { ...board, deletedAt: null, name };
+        this.writeBoards(nextBoards);
+        // Задачи доски возвращаются из корзины вместе с ней
+        const tasks = this.readTasks();
+        this.writeTasks(
+          tasks.map((t) => ((t.boardId ?? '') === id ? { ...t, deletedAt: null } : t)),
+        );
+        this.writeBoardFolders(
+          this.clearAncestorFolders(this.readBoardFolders(), board.folderId ?? null),
+        );
+        return;
+      }
+      const folders = this.readBoardFolders();
+      const index = folders.findIndex(
+        (f) => f.id === id && f.ownerId === owner && (f.deletedAt ?? null) !== null,
+      );
+      if (index === -1) throw new Error('Элемент корзины не найден');
+      const folder = folders[index];
+      // Поддерево возвращается целиком; имя корня — против живых
+      // соседей того же уровня (дети конфликтовать не могут: их
+      // соседи по уровню — тоже участники восстановления)
+      const livePeerNames = folders
+        .filter(
+          (f) =>
+            f.ownerId === owner &&
+            (f.parentId ?? null) === (folder.parentId ?? null) &&
+            f.id !== id &&
+            (f.deletedAt ?? null) === null,
+        )
+        .map((f) => f.name);
+      const name = uniqueRestoredName(folder.name, livePeerNames);
+      const folderIds = new Set(this.collectFolderTree(id));
+      const boardIds = new Set(this.boardsOfFolders([...folderIds]));
+      this.writeBoardFolders(
+        folders.map((f) => {
+          if (!folderIds.has(f.id)) return f;
+          if (f.id === id && name !== folder.name) return { ...f, deletedAt: null, name };
+          return { ...f, deletedAt: null };
+        }),
+      );
+      const boards = this.readBoards();
+      this.writeBoards(boards.map((b) => (boardIds.has(b.id) ? { ...b, deletedAt: null } : b)));
+      const tasks = this.readTasks();
+      this.writeTasks(
+        tasks.map((t) => (t.boardId && boardIds.has(t.boardId) ? { ...t, deletedAt: null } : t)),
+      );
+      this.writeBoardFolders(
+        this.clearAncestorFolders(this.readBoardFolders(), folder.parentId ?? null),
+      );
+    },
+
+    /** Безвозвратно удаляет один элемент корзины (папка — с поддеревом). */
+    purge: async (kind: TrashEntry['kind'], id: string, ownerId: string): Promise<void> => {
+      const owner = assertOwnerId(ownerId);
+      if (kind === 'task') {
+        const tasks = this.readTasks();
+        const task = tasks.find(
+          (t) => t.id === id && t.ownerId === owner && (t.deletedAt ?? null) !== null,
+        );
+        if (!task) throw new Error('Элемент корзины не найден');
+        this.writeAttachments(this.readAttachments().filter((a) => a.taskId !== id));
+        this.writeTasks(tasks.filter((t) => t.id !== id));
+        return;
+      }
+      if (kind === 'board') {
+        const boards = this.readBoards();
+        const board = boards.find(
+          (b) => b.id === id && b.ownerId === owner && (b.deletedAt ?? null) !== null,
+        );
+        if (!board) throw new Error('Элемент корзины не найден');
+        this.purgeBoardTreeHard(id);
+        return;
+      }
+      const folders = this.readBoardFolders();
+      const folder = folders.find(
+        (f) => f.id === id && f.ownerId === owner && (f.deletedAt ?? null) !== null,
+      );
+      if (!folder) throw new Error('Элемент корзины не найден');
+      // Поддерево навсегда: вложения и задачи досок, доски, потомки,
+      // сама папка
+      const folderIds = new Set(this.collectFolderTree(id));
+      for (const boardId of this.boardsOfFolders([...folderIds])) {
+        this.purgeBoardTreeHard(boardId);
+      }
+      this.writeBoardFolders(this.readBoardFolders().filter((f) => !folderIds.has(f.id)));
+    },
+
+    /** Очищает всю корзину владельца. Возвращает число удалённых элементов. */
+    empty: async (ownerId: string): Promise<number> => {
+      const owner = assertOwnerId(ownerId);
+      let removed = 0;
+      const tasks = this.readTasks();
+      const trashedTaskIds = new Set(
+        tasks.filter((t) => t.ownerId === owner && (t.deletedAt ?? null) !== null).map((t) => t.id),
+      );
+      if (trashedTaskIds.size > 0) {
+        this.writeAttachments(this.readAttachments().filter((a) => !trashedTaskIds.has(a.taskId)));
+        this.writeTasks(tasks.filter((t) => !trashedTaskIds.has(t.id)));
+        removed += trashedTaskIds.size;
+      }
+      const boards = this.readBoards();
+      const trashedBoardIds = new Set(
+        boards
+          .filter((b) => b.ownerId === owner && (b.deletedAt ?? null) !== null)
+          .map((b) => b.id),
+      );
+      if (trashedBoardIds.size > 0) {
+        this.writeBoards(boards.filter((b) => !trashedBoardIds.has(b.id)));
+        removed += trashedBoardIds.size;
+      }
+      const folders = this.readBoardFolders();
+      const trashedFolderIds = new Set(
+        folders
+          .filter((f) => f.ownerId === owner && (f.deletedAt ?? null) !== null)
+          .map((f) => f.id),
+      );
+      if (trashedFolderIds.size > 0) {
+        this.writeBoardFolders(folders.filter((f) => !trashedFolderIds.has(f.id)));
+        removed += trashedFolderIds.size;
+      }
+      return removed;
     },
   };
 
@@ -1123,8 +1598,7 @@ export class LocalStorageApi implements TaskApi {
           createdAt: a.createdAt,
         }))
         .sort(
-          (a, b) =>
-            Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.id.localeCompare(b.id),
+          (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.id.localeCompare(b.id),
         );
     },
 
@@ -1198,7 +1672,10 @@ export class LocalStorageApi implements TaskApi {
       if (payload.kind === 'board') {
         const board = this.assertBoardOwned(payload.id, owner);
         const tasks = this.readTasks().filter(
-          (task) => task.boardId === payload.id && task.ownerId === owner,
+          (task) =>
+            task.boardId === payload.id &&
+            task.ownerId === owner &&
+            (task.deletedAt ?? null) === null,
         );
         entries = buildBoardExportEntries({
           boardName: board.name,
@@ -1394,12 +1871,17 @@ export class LocalStorageApi implements TaskApi {
           colors: normalized.colors,
           createdAt: themes[index].createdAt,
         };
-        if (normalized.columnEffects !== undefined) updated.columnEffects = normalized.columnEffects;
-        if (normalized.appBgGradient !== undefined) updated.appBgGradient = normalized.appBgGradient;
+        if (normalized.columnEffects !== undefined)
+          updated.columnEffects = normalized.columnEffects;
+        if (normalized.appBgGradient !== undefined)
+          updated.appBgGradient = normalized.appBgGradient;
         if (normalized.appBgEffects !== undefined) updated.appBgEffects = normalized.appBgEffects;
-        if (normalized.columnGradient !== undefined) updated.columnGradient = normalized.columnGradient;
-        if (normalized.sidebarEffects !== undefined) updated.sidebarEffects = normalized.sidebarEffects;
-        if (normalized.sidebarGradient !== undefined) updated.sidebarGradient = normalized.sidebarGradient;
+        if (normalized.columnGradient !== undefined)
+          updated.columnGradient = normalized.columnGradient;
+        if (normalized.sidebarEffects !== undefined)
+          updated.sidebarEffects = normalized.sidebarEffects;
+        if (normalized.sidebarGradient !== undefined)
+          updated.sidebarGradient = normalized.sidebarGradient;
         const next = [...themes];
         next[index] = updated;
         this.writeCustomThemes(next);
@@ -1414,20 +1896,19 @@ export class LocalStorageApi implements TaskApi {
       if (normalized.columnEffects !== undefined) created.columnEffects = normalized.columnEffects;
       if (normalized.appBgGradient !== undefined) created.appBgGradient = normalized.appBgGradient;
       if (normalized.appBgEffects !== undefined) created.appBgEffects = normalized.appBgEffects;
-      if (normalized.columnGradient !== undefined) created.columnGradient = normalized.columnGradient;
-      if (normalized.sidebarEffects !== undefined) created.sidebarEffects = normalized.sidebarEffects;
-      if (normalized.sidebarGradient !== undefined) created.sidebarGradient = normalized.sidebarGradient;
+      if (normalized.columnGradient !== undefined)
+        created.columnGradient = normalized.columnGradient;
+      if (normalized.sidebarEffects !== undefined)
+        created.sidebarEffects = normalized.sidebarEffects;
+      if (normalized.sidebarGradient !== undefined)
+        created.sidebarGradient = normalized.sidebarGradient;
       // Новые сверху — как ORDER BY created_at DESC репозитория
       this.writeCustomThemes([created, ...themes]);
       return { ...created, colors: { ...created.colors } };
     },
 
     remove: async (id: string): Promise<CustomTheme[]> => {
-      if (
-        typeof id !== 'string' ||
-        id.length === 0 ||
-        id.length > MAX_CUSTOM_THEME_ID_LENGTH
-      ) {
+      if (typeof id !== 'string' || id.length === 0 || id.length > MAX_CUSTOM_THEME_ID_LENGTH) {
         throw new Error('Некорректный id темы');
       }
       const themes = this.readCustomThemes();
@@ -1481,6 +1962,14 @@ export class LocalStorageApi implements TaskApi {
         ) {
           throw new Error('Некорректная форма размытия фона');
         }
+        // v1.37.0: срок хранения корзины — набор значений зеркалит
+        // валидацию write() репозитория настроек
+        if (
+          patch.trashRetention !== undefined &&
+          !(TRASH_RETENTIONS as readonly string[]).includes(patch.trashRetention)
+        ) {
+          throw new Error('Некорректный срок хранения корзины');
+        }
         if (
           patch.deadlineThresholdHours !== undefined &&
           !THRESHOLDS.includes(Number(patch.deadlineThresholdHours))
@@ -1492,7 +1981,11 @@ export class LocalStorageApi implements TaskApi {
         if (patch.activeCustomThemeId !== undefined) {
           const id = patch.activeCustomThemeId;
           if (id !== null) {
-            if (typeof id !== 'string' || id.length === 0 || id.length > MAX_CUSTOM_THEME_ID_LENGTH) {
+            if (
+              typeof id !== 'string' ||
+              id.length === 0 ||
+              id.length > MAX_CUSTOM_THEME_ID_LENGTH
+            ) {
               throw new Error('Некорректный id активной темы');
             }
             if (!this.readCustomThemes().some((theme) => theme.id === id)) {
@@ -1503,6 +1996,9 @@ export class LocalStorageApi implements TaskApi {
       }
       const next = { ...this.readSettings(), ...patch };
       this.storage.setItem(SETTINGS_KEY, JSON.stringify(next));
+      // Смена срока на «безвозвратно» вычищает корзины всех
+      // владельцев сразу (зеркалит purgeTrashAtStartup main-процесса)
+      if (patch.trashRetention === 'off') this.purgeTrashForAllOwners('off');
       return next;
     },
   };

@@ -5,7 +5,13 @@
 // дедлайнов, корректное закрытие ресурсов при выходе.
 // ============================================================
 import { app, BrowserWindow } from 'electron';
-import { closeDb, getDb, getTaskRepository, registerDatabaseIpc } from './ipc/database';
+import {
+  closeDb,
+  getDb,
+  getTaskRepository,
+  purgeTrashAtStartup,
+  registerDatabaseIpc,
+} from './ipc/database';
 import { registerExportIpc } from './ipc/export';
 import { createSettingsReader, registerSettingsIpc } from './ipc/settings';
 import { registerCustomThemesIpc } from './ipc/customThemes';
@@ -69,6 +75,9 @@ function bootstrap(): void {
   // [START: ЭТАП 1.2 - БД и IPC-каналы]
   // ==========================================
   getDb(); // создаём соединение и схему заранее
+  // v1.37.0: чистка корзин по сроку хранения — просроченное
+  // удаляется ещё до первого обращения renderer к данным
+  purgeTrashAtStartup();
   registerWindowIpc();
 
   const repository = getTaskRepository();
