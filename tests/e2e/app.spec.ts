@@ -576,6 +576,100 @@ test('крестик кнопки закрытия модала отцентро
   await app.close();
 });
 
+test('черновик: Esc при создании сохраняет задачу с тегом «черновик» (v1.34.0)', async () => {
+  const app = await launchApp();
+  const window = await mainWindow(app);
+  await window.waitForLoadState('domcontentloaded');
+  await signInAndOnboard(window);
+
+  // Сколько задач было до эксперимента (сид мог создать свои)
+  const cardsBefore = await window.locator('.task-card').count();
+
+  // Пустая форма + Esc — черновика нет: сохранять нечего
+  await window.keyboard.press('Control+n');
+  await window.getByRole('dialog', { name: 'Новая задача' }).waitFor({ timeout: 5000 });
+  await window.keyboard.press('Escape');
+  await window
+    .getByRole('dialog', { name: 'Новая задача' })
+    .waitFor({ state: 'detached', timeout: 5000 });
+  await window.waitForTimeout(400);
+  expect(await window.locator('.task-card').count()).toBe(cardsBefore);
+
+  // Форма с контентом + Esc — задача автоматически сохраняется:
+  // название, описание, пользовательский тег + тег «черновик»
+  const draftTitle = `E2E-черновик-${Date.now()}`;
+  await window.keyboard.press('Control+n');
+  await window.getByRole('dialog', { name: 'Новая задача' }).waitFor({ timeout: 5000 });
+  await window.getByPlaceholder('Что нужно сделать?').fill(draftTitle);
+  await window
+    .getByPlaceholder('Детали, ссылки, критерии готовности…')
+    .fill('Мысль, которую страшно потерять');
+  await window.getByPlaceholder('Добавить тег…').fill('идея');
+  await window.keyboard.press('Enter');
+  await window.keyboard.press('Escape');
+
+  // Форма закрылась; тост подтверждает автосохранение
+  await window
+    .getByRole('dialog', { name: 'Новая задача' })
+    .waitFor({ state: 'detached', timeout: 5000 });
+  await expect(
+    window.locator('.toast--success', { hasText: 'Черновик сохранён — тег «черновик»' }),
+  ).toBeVisible();
+
+  // Задача на доске в To Do: карточка с чипом тега «черновик»
+  const draftCard = window.locator('.task-card', { hasText: draftTitle });
+  await expect(draftCard).toBeVisible({ timeout: 5000 });
+  await expect(draftCard.locator('.tag-chip', { hasText: 'черновик' })).toBeVisible();
+  await expect(draftCard.locator('.tag-chip', { hasText: 'идея' })).toBeVisible();
+
+  // Пользовательский тег не дублируется при повторном сохранении
+  // (в деталях): тегов у задачи ровно два
+  await draftCard.first().click();
+  const draftDetails = window.getByRole('dialog', { name: 'Детали задачи' });
+  await expect(draftDetails.locator('.tag-chip')).toHaveCount(2);
+  await window.keyboard.press('Escape');
+  await draftDetails.waitFor({ state: 'detached', timeout: 5000 });
+
+  // Кнопка «Отмена» — осознанный отказ: черновик НЕ создаётся
+  await window.keyboard.press('Control+n');
+  await window.getByRole('dialog', { name: 'Новая задача' }).waitFor({ timeout: 5000 });
+  await window.getByPlaceholder('Что нужно сделать?').fill(`E2E-отмена-${Date.now()}`);
+  await window
+    .getByRole('dialog', { name: 'Новая задача' })
+    .getByRole('button', { name: 'Отмена' })
+    .click();
+  await window
+    .getByRole('dialog', { name: 'Новая задача' })
+    .waitFor({ state: 'detached', timeout: 5000 });
+  await window.waitForTimeout(400);
+  expect(await window.locator('.task-card').count()).toBe(cardsBefore + 1);
+
+  // Описание без названия: черновик сохраняется с подстановкой
+  // «Черновик» в названии (крестик закрытия — тот же путь, что Esc).
+  // Локатор — по уникальному описанию: hasText регистронезависим,
+  // «Черновик» в названии поймал бы и первую задачу этого теста
+  const fallbackSnippet = `Только описание ${Date.now()} — без названия`;
+  await window.keyboard.press('Control+n');
+  await window.getByRole('dialog', { name: 'Новая задача' }).waitFor({ timeout: 5000 });
+  await window.getByPlaceholder('Детали, ссылки, критерии готовности…').fill(fallbackSnippet);
+  await window
+    .getByRole('dialog', { name: 'Новая задача' })
+    .getByRole('button', { name: 'Закрыть окно' })
+    .click();
+  await window
+    .getByRole('dialog', { name: 'Новая задача' })
+    .waitFor({ state: 'detached', timeout: 5000 });
+  const fallbackCard = window.locator('.task-card', {
+    hasText: fallbackSnippet,
+  });
+  await expect(fallbackCard).toBeVisible({ timeout: 5000 });
+  // Подстановочное название и тег черновика на месте
+  await expect(fallbackCard.locator('.task-card__title')).toHaveText('Черновик');
+  await expect(fallbackCard.locator('.tag-chip', { hasText: 'черновик' })).toBeVisible();
+
+  await app.close();
+});
+
 test('цвет тега из палитры в деталях и цвет столбца из меню «⋮»', async () => {
   const app = await launchApp();
   const window = await mainWindow(app);

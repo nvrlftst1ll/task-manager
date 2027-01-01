@@ -16,6 +16,13 @@
 // v1.31.1: кнопка копирования под правым нижним углом поля описания
 // — в буфер уходит весь текст: содержимое поля плюс излишек за
 // лимитом из файла-продолжения.
+// v1.34.0: черновик незакрытой формы. Случайное закрытие формы
+// СОЗДАНИЯ (Esc, клик мимо окна, крестик — всё через onClose
+// модала) с введённым контентом не теряет данные: задача
+// автоматически сохраняется с тегом «черновик» и тостом. Кнопка
+// «Отмена» — осознанный отказ, черновик НЕ создаёт (регуляторный
+// путь: способ осознанно выбросить набранное). Логика сборки
+// значений — чистая, src/lib/draftTask.ts.
 // ============================================================
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { PRIORITIES, type Priority, type Task, type TaskAttachment } from '../types';
@@ -27,6 +34,7 @@ import {
   type FormErrors,
   type TaskFormValues,
 } from '../lib/validation';
+import { hasDraftContent, toDraftValues } from '../lib/draftTask';
 import { colorToHex } from '../lib/color';
 import { isoToLocalInput } from '../lib/format';
 import { useTranslation } from '../lib/i18n';
@@ -79,6 +87,14 @@ function valuesFromTask(task: Task): TaskFormValues {
 interface TaskFormProps {
   mode: 'create' | 'edit';
   task: Task | null;
+  /**
+   * Регистрирует обработчик «случайного» закрытия (Esc/клик мимо/
+   * крестик — onClose модала, v1.34.0): форма знает свои значения,
+   * обёртка — нет, поэтому форма публикует обработчик в ref
+   * обёртки на время жизни. null при размонтировании — закрытие
+   * возвращается к чистому closeForm.
+   */
+  registerDiscard: (handler: (() => void) | null) => void;
 }
 
 /** Ключ перевода подписи приоритета (радио-кнопки формы и чипы). */
@@ -89,7 +105,7 @@ const PRIORITY_KEYS: Record<Priority, 'priority.low' | 'priority.medium' | 'prio
 };
 
 /** Содержимое формы: живёт только пока открыто окно. */
-function TaskForm({ mode, task }: TaskFormProps) {
+function TaskForm({ mode, task, registerDiscard }: TaskFormProps) {
   const closeForm = useUiStore((s) => s.closeForm);
   const showToast = useUiStore((s) => s.showToast);
   const createTask = useTasksStore((s) => s.createTask);
@@ -358,26 +374,94 @@ function TaskForm({ mode, task }: TaskFormProps) {
    * Загружает новые вложения и удаляет вычеркнутые ПОСЛЕ сохранения
    * задачи: в режиме создания задачи до сохранения ещё нет id.
    * Ошибка загрузки не отменяет сохранение — тост сообщит о ней.
+   * useCallback: с v1.34.0 входит в зависимости discardForm.
    * @param taskId id сохранённой задачи
    */
-  const syncAttachments = async (taskId: string): Promise<void> => {
-    try {
-      for (const id of removedExisting) {
-        await getTaskApi().attachments.remove(id);
+  const syncAttachments = useCallback(
+    async (taskId: string): Promise<void> => {
+      try {
+        for (const id of removedExisting) {
+          await getTaskApi().attachments.remove(id);
+        }
+        for (const attachment of pending) {
+          await getTaskApi().attachments.add(taskId, {
+            id: attachment.id,
+            name: attachment.name,
+            mime: attachment.mime,
+            data: attachment.data,
+          });
+        }
+      } catch (error) {
+        console.error('[attachments] не удалось сохранить вложения:', error);
+        showToast(t('toast.attachmentsSaveFailed'), 'error');
       }
-      for (const attachment of pending) {
-        await getTaskApi().attachments.add(taskId, {
-          id: attachment.id,
-          name: attachment.name,
-          mime: attachment.mime,
-          data: attachment.data,
-        });
-      }
-    } catch (error) {
-      console.error('[attachments] не удалось сохранить вложения:', error);
-      showToast(t('toast.attachmentsSaveFailed'), 'error');
+    },
+    [removedExisting, pending, t, showToast],
+  );
+
+  /*
+  ============================================================
+  [START: Черновик незакрытой формы (v1.34.0)]
+  ============================================================
+  */
+  /**
+   * Закрытие формы БЕЗ сабмита: в режиме создания с введённым
+   * контентом (название, описание или вложения — включая файл-
+   * продолжение) задача автоматически сохраняется как черновик:
+   * тег «черновик»/«draft», подстановка названия для описания без
+   * названия, дедуп тега, мусорный дедлайн отбрасывается
+   * (toDraftValues — чистая, гарантирует прохождение серверной
+   * валидации). Порядок: окно закрывается СРАЗУ (введённое уже
+   * скопировано в замыкание), сохранение идёт в фоне; тост
+   * подтверждает, что ничего не потеряно. В форме РЕДАКТИРОВАНИЯ
+   * черновик не создаётся: задача уже существует, отказ от правок
+   * её не удаляет. Ошибка сохранения — тост (данные, увы, теряются
+   * вместе с закрытым окном — путь нештатный: assertTaskInput
+   * проходят и подставное название, и обрезанный сверхдлинный).
+   */
+  const discardForm = useCallback(() => {
+    // Сабмит уже в полёте: задача сохраняется штатно — черновик
+    // рядом породил бы дубликат (нетерпеливый Esc при медленном IPC)
+    if (saving) {
+      closeForm();
+      return;
     }
-  };
+    const draftTag = t('draft.tag');
+    if (mode === 'create' && hasDraftContent(values.title, values.description, pending.length)) {
+      const input = toTaskInput(toDraftValues(values, draftTag, t('draft.defaultTitle')));
+      // Закрываем немедленно: значения/вложения захвачены замыканием,
+      // стор-действия живут без компонента
+      closeForm();
+      void createTask(input)
+        .then((created) => {
+          showToast(t('toast.draftSaved', { tag: draftTag }));
+          // Вложения черновика грузятся тем же потоком, что и при
+          // сабмите; ошибка каждого — тост (syncAttachments)
+          return syncAttachments(created.id);
+        })
+        .catch((error) => {
+          console.error('[draft] не удалось сохранить черновик:', error);
+          showToast(t('toast.draftSaveFailed'), 'error');
+        });
+      return;
+    }
+    closeForm();
+  }, [mode, saving, values, pending, t, closeForm, createTask, syncAttachments, showToast]);
+
+  // Публикуем обработчик в обёртку: Modal слушает Esc/клик мимо/
+  // крестик ДО того, как форма смонтировала свои значения. Обновляем
+  // регистрацию при каждом изменении зависимостей (замыкание должно
+  // видеть актуальные значения), снимаем при размонтировании —
+  // закрытие возвращается к чистому closeForm (форма уже закрыта)
+  useEffect(() => {
+    registerDiscard(discardForm);
+    return () => registerDiscard(null);
+  }, [discardForm, registerDiscard]);
+  /*
+  ============================================================
+  [END: Черновик незакрытой формы]
+  ============================================================
+  */
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -687,17 +771,32 @@ export function TaskFormModal() {
   const task = useTasksStore((s) => s.tasks.find((t) => t.id === formTaskId) ?? null);
   const { t } = useTranslation();
 
+  // Обработчик «случайного» закрытия формы (v1.34.0): публикуется
+  // смонтированной TaskForm (черновик), между сессиями — null →
+  // чистое закрытие. Стабильный сеттер: ref мутируется без рендеров
+  const discardRef = useRef<(() => void) | null>(null);
+  const registerDiscard = useCallback((handler: (() => void) | null) => {
+    discardRef.current = handler;
+  }, []);
+
   const title = mode === 'create' ? t('taskForm.newTitle') : t('taskForm.editTitle');
 
   return (
     <Modal
       open={open}
       title={title}
-      onClose={closeForm}
+      onClose={() => (discardRef.current !== null ? discardRef.current() : closeForm())}
       width="80vw"
       className="modal--card-form modal--wide"
     >
-      {open && <TaskForm key={formTaskId ?? 'create'} mode={mode} task={task} />}
+      {open && (
+        <TaskForm
+          key={formTaskId ?? 'create'}
+          mode={mode}
+          task={task}
+          registerDiscard={registerDiscard}
+        />
+      )}
     </Modal>
   );
 }

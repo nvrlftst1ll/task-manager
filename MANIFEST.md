@@ -1,4 +1,4 @@
-# MANIFEST — Task Manager (v1.33.1)
+# MANIFEST — Task Manager (v1.34.0)
 
 > Назначение: таблица «файл / папка → назначение → этап» для проверки полноты
 > поставки за 10 секунд (методология Based v1.1.5, Этап 7). Столбец «Этап» —
@@ -36,7 +36,14 @@
 > v1.33.1 — фикс центровки крестика закрытия модалов (ERR-036):
 > правки только существующих файлов — global.css (button
 > { padding: 0 } в ресете), app.spec.ts (новый e2e-тест
-> центровки), новый tests/e2e/verify-close-cross.mjs).
+> центровки), новый tests/e2e/verify-close-cross.mjs;
+> v1.34.0 — черновик незакрытой формы создания задачи:
+> НОВЫЕ файлы — src/lib/draftTask.ts (чистая сборка значений),
+> tests/unit/draftTask.spec.ts, tests/fuzz/draftTask.fuzz.spec.ts,
+> tests/e2e/verify-draft-autosave.mjs; правки существующих —
+> TaskFormModal.tsx (registerDiscard + discardForm + useCallback
+> у syncAttachments), i18n.ts (draft.*/toast.draft*),
+> i18n.spec.ts (requiredKeys), app.spec.ts (новый e2e-тест).
 
 > **Чек-лист использования скиллов (Based v1.1.5, гейт 7.5):** заполнен в
 > `handoff.md`, раздел «Использованные скиллы» — 5/5 применены
@@ -69,10 +76,10 @@
 | `electron/` | Main-процесс: `main.ts`, `preload.ts` (contextBridge, sandbox), `ipc/` (database, settings, repositories, notifications, menu, windows, windowBlur — размытие за окном с формой compat/rounded и журналом bg-blur.log, v1.29.0–v1.30.1; contextMenu — нативное меню правки полей ввода RU/EN, v1.33.0) | 1–5 |
 | `src/` | Renderer (React 18): `components/` (включая AppSidebar — v1.22.0), `store/` (Zustand), `lib/` (чистая логика), `pages/`, `hooks/` (useHotkeys, usePopoverFlip, useTheme, useClosing — v1.21.0, useDeadlineToast — v1.22.0, useWindowShape — v1.23.0), `styles/global.css`, `types/`, `assets/fonts/` (43 woff2: Roboto/Inter/JetBrains Mono/Monaspace Neon v1.21.0 + OpenMono/Product Sans/IBM Plex Sans Variable/YouTube Marquee v1.27.0), `App.tsx`, `main.tsx` | 1–5 |
 | `index.html` | Точка входа renderer для Vite | 1 |
-| `tests/unit/` | Unit-тесты: 17 файлов (последний прогон v1.33.0: unit+регрессия 474/474 — contextMenu.spec.ts: геометрия placeContextMenu + шаблон нативного меню правки, v1.33.0) | 5 |
+| `tests/unit/` | Unit-тесты: 18 файлов (последний прогон v1.34.0: unit+регрессия 495/495 — draftTask.spec.ts: черновик незакрытой формы, v1.34.0) | 5 |
 | `tests/integration/` | Integration-тесты SQLite-репозиториев: 114 тестов (in-memory, ABI Node) | 5 |
 | `tests/e2e/` | E2E-сценарии Playwright: 19 тестов (Xvfb + CI=true; v1.32.0 — раскладка редактора тем 80% с предпросмотром) + `verify-*.mjs` живые проверки (sidebar-theme — v1.32.0: окно 80% + половины + сцена, startup, animations, closing-race, fonts — v1.27.0, bg-effects — v1.28.0, copy-button — v1.31.1: геометрия кнопки под правым углом поля + буфер) | 5 |
-| `tests/fuzz/` | Property-тесты fast-check: 40 свойств (format, color, validation, markdown, columns, tags, boardScroll, contextMenu — вписывание меню в вьюпорт, ERR-033) + `fuzz.setup.ts` | 6 |
+| `tests/fuzz/` | Property-тесты fast-check: 46 свойств (format, color, validation, markdown, columns, tags, boardScroll, contextMenu — ERR-033, draftTask — инварианты черновика, v1.34.0) + `fuzz.setup.ts` | 6 |
 | `tests/regression/` | Контрпримеры фаззинга: `tags-prototype-key.spec.ts` (3 теста, ERR-017) | 6 |
 | `fixtures/` | Тестовые данные и seed (`.gitkeep`; наполняется по мере необходимости) | 1–6 |
 | `figma/` | Кит переноса дизайна: `design-tokens.json` (Tokens Studio, light/dark/core + 5 профилей), `plugin/` (manifest.json + code.js — генератор 13 экранов v1.22.0), `export/` (скриптовый конвейер регенерации `.fig`: мок Figma API + движок auto-layout + Kiwi-сериализация, см. figma/export/README.md), `README.md` (инструкция переноса) | 4 |
@@ -86,6 +93,7 @@
 | `scripts/make-readme-shots.py` | Пост-обработка сырых скриншотов в showcase-карточки (Pillow): радиус 28px, тень, градиентные подложки | 4 |
 | `tests/e2e/readme-shots.mjs` | Сценарий снятия скриншотов: запуск собранного приложения, демо-профиль, наполнение через `window.taskApi`, смена тем | 4 |
 | `tests/e2e/verify-closing-race.mjs` | Регрессионная проверка ERR-027 (v1.26.5): синтетический клик клона темы посреди exit-фазы закрытия модалки — имя нового диалога «(копия 2)», не от переиспользованного инстанса | 5 |
+| `tests/e2e/verify-draft-autosave.mjs` | Живая проверка черновика v1.34.0 (11 пунктов): Esc/оверлей/крестик сохраняют черновик с тегом «черновик», «Отмена» и пустые формы — нет, дедуп тега case-insensitive, fallback-название, перелив вложением | 5 |
 | `tests/e2e/verify-close-cross.mjs` | Живая проверка центровки иконок квадратных кнопок v1.33.1 (ERR-036, 7 пунктов): крестик закрытия модалов (dx=dy=6.00, SVG-природа, padding 0), грип столбца, меню «⋮», шестерёнка сайдбара, GitHub-кнопка | 5 |
 | `tests/e2e/verify-context-menu.mjs` | Живая проверка контекстных меню v1.33.0 (21 пункт): геометрия у курсора, составы меню карточки/столбца/доски/фона, пикер «Свой цвет» внутри меню, прижатие к краю в минимальном окне, подавление системного меню, поле ввода | 5 |
 | `tests/e2e/verify-bg-effects.mjs` | Живая проверка эффектов фона приложения (v1.28.0): слайдеры вкладки «Фон», живой предпросмотр (--bg-surface/--bg-blur/backdrop-filter .app-shell), сохранение+активация, переоткрытие редактора; v1.30.1 — проводка настройки blurShape и тихий IPC на не-Win10; v1.30.3 — burst-ресайзы setBounds из главного процесса: окно живо, эффекты/IPC не сброшены | 5 |

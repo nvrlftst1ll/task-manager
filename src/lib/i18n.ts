@@ -452,6 +452,12 @@ const ru = {
   'toast.welcomeBack': 'С возвращением, {name}',
   'toast.signedOut': 'Вы вышли из профиля',
   'toast.taskCreated': 'Задача создана',
+
+  // Черновик незакрытой формы задачи (v1.34.0)
+  'draft.tag': 'черновик',
+  'draft.defaultTitle': 'Черновик',
+  'toast.draftSaved': 'Черновик сохранён — тег «{tag}»',
+  'toast.draftSaveFailed': 'Не удалось сохранить черновик',
   'toast.taskUpdated': 'Изменения сохранены',
   'toast.taskDeleted': 'Задача удалена',
   'toast.taskDeleteFailed': 'Не удалось удалить задачу',
@@ -1067,6 +1073,12 @@ const en: Record<TranslationKey, string> = {
   'toast.welcomeBack': 'Welcome back, {name}',
   'toast.signedOut': 'You are signed out',
   'toast.taskCreated': 'Task created',
+
+  // Draft of a dismissed task form (v1.34.0)
+  'draft.tag': 'draft',
+  'draft.defaultTitle': 'Draft',
+  'toast.draftSaved': 'Draft saved — tagged "{tag}"',
+  'toast.draftSaveFailed': 'Failed to save draft',
   'toast.taskUpdated': 'Changes saved',
   'toast.taskDeleted': 'Task deleted',
   'toast.taskDeleteFailed': 'Failed to delete the task',
