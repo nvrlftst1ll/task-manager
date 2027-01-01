@@ -44,6 +44,7 @@ import { useTasksStore } from '../store/tasksStore';
 import { useTrashStore } from '../store/trashStore';
 import { useUiStore } from '../store/uiStore';
 import { useContextMenuStore } from '../store/contextMenuStore';
+import { prefersTextMenu } from '../lib/contextMenu';
 import { ContextMenuItems } from './ContextMenu';
 import {
   IconArchive,
@@ -139,6 +140,8 @@ function MiniMenu({ items, ariaLabel }: MiniMenuProps) {
           className={`sidebar-menu__popover${anim.closing ? ' sidebar-menu__popover--out' : ''}`}
           role="menu"
           onContextMenu={(event) => {
+            // v1.38.0: клик внутри выделения — меню текста
+            if (prefersTextMenu(event.target)) return;
             // Правый клик по самому открытому поповеру не должен
             // открывать второе меню поверх — только глушим системное
             event.preventDefault();
@@ -323,6 +326,9 @@ function BoardRow({ board, collapsed }: { board: Board; collapsed: boolean }) {
       }}
       onDragEnd={() => dnd?.endDrag()}
       onContextMenu={(event) => {
+        // v1.38.0: клик внутри выделения (например, выделили
+        // название доски) — меню текста, не меню доски
+        if (prefersTextMenu(event.target)) return;
         event.preventDefault();
         event.stopPropagation();
         openContextMenu(
@@ -461,6 +467,8 @@ function FolderRow({ folder }: { folder: BoardFolder }) {
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
       onContextMenu={(event) => {
+        // v1.38.0: клик внутри выделения — меню текста, не папки
+        if (prefersTextMenu(event.target)) return;
         // Правый клик по папке (шапка/фон содержимого; строки досок
         // перехватывают клик собой) — пункты мини-меню «⋮»
         event.preventDefault();

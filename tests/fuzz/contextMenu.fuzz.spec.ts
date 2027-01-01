@@ -1,14 +1,21 @@
 // ============================================================
-// [START: Fuzz-тесты позиционирования контекстного меню (v1.33.0)]
+// [START: Fuzz-тесты контекстного меню (v1.33.0, v1.38.0)]
 // Property-based тесты из src/lib/contextMenu.ts: для любых
 // валидных вьюпорта/курсора/размеров меню позиция держит меню
 // внутри вьюпорта с отступом (когда меню помещается) и не уходит
 // в отрицательные координаты (когда не помещается — верхний левый
 // угол). Плюс round-trip: меню у левого верхнего края не сдвигается.
+// v1.38.0: приоритет текстового выделения shouldPreferTextMenu —
+// «пустое» (пробельное) выделение никогда не крадёт правый клик,
+// true требует ОБА условия, trim не обнуляет значимый текст.
 // ============================================================
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { CONTEXT_MENU_VIEWPORT_MARGIN, placeContextMenu } from '../../src/lib/contextMenu';
+import {
+  CONTEXT_MENU_VIEWPORT_MARGIN,
+  placeContextMenu,
+  shouldPreferTextMenu,
+} from '../../src/lib/contextMenu';
 
 /** Валидный вьюпорт: 200×150 … 4000×3000 (как реальные окна). */
 const arbitraryViewport = fc
@@ -101,6 +108,48 @@ describe('placeContextMenu — свойства', () => {
     );
   });
 });
+describe('shouldPreferTextMenu — свойства (v1.38.0)', () => {
+  /** Произвольный текст выделения (вкл. пробельные и пустые). */
+  const arbitrarySelection = fc.oneof(
+    fc.constant(''),
+    fc.constant('   \n\t '),
+    fc.string({ minLength: 1, maxLength: 40 }).filter((s) => s.trim() !== ''),
+  );
+
+  it('пробельное/пустое выделение никогда не переключает клик на меню текста', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom('', ' ', '\n', ' \t\n ', '\u00a0'),
+        fc.boolean(),
+        (selectionText, targetInSelection) => {
+          return shouldPreferTextMenu({ selectionText, targetInSelection }) === false;
+        },
+      ),
+    );
+  });
+
+  it('true ⇔ выделение значимо И клик внутри него (обязательность обоих)', () => {
+    fc.assert(
+      fc.property(arbitrarySelection, fc.boolean(), (selectionText, targetInSelection) => {
+        const result = shouldPreferTextMenu({ selectionText, targetInSelection });
+        return result === (selectionText.trim() !== '' && targetInSelection);
+      }),
+    );
+  });
+
+  it('значимый текст с любыми крайними пробелами остаётся значимым', () => {
+    fc.assert(
+      fc.property(
+        fc.string({ minLength: 1, maxLength: 30 }).filter((s) => s.trim() !== ''),
+        fc.constantFrom(['', ' ', '\n\t', '  ']),
+        (core, padding) => {
+          const padded = padding + core + padding;
+          return shouldPreferTextMenu({ selectionText: padded, targetInSelection: true }) === true;
+        },
+      ),
+    );
+  });
+});
 // ============================================================
-// [END: Fuzz-тесты позиционирования контекстного меню]
+// [END: Fuzz-тесты контекстного меню]
 // ============================================================

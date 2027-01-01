@@ -30,6 +30,7 @@ import { useColumnsStore } from '../store/columnsStore';
 import { useTagsStore } from '../store/tagsStore';
 import { useTasksStore } from '../store/tasksStore';
 import { useContextMenuStore } from '../store/contextMenuStore';
+import { prefersTextMenu } from '../lib/contextMenu';
 import { usePopoverFlip } from '../hooks/usePopoverFlip';
 import { useClosing } from '../hooks/useClosing';
 import { ColorPicker } from './ColorPicker';
@@ -355,6 +356,8 @@ export function TaskColumn({
       }}
       aria-label={t('column.aria', { title: column.title })}
       onContextMenu={(event) => {
+        // v1.38.0: клик внутри выделения — меню текста, не столбца
+        if (prefersTextMenu(event.target)) return;
         // Правый клик в столбце открывает то же меню, что и «⋮»,
         // в точке курсора. Клик по карточке перехвачен самой
         // карточкой (stopPropagation); во время drag столбца и при
@@ -437,6 +440,8 @@ export function TaskColumn({
                   : undefined
               }
               onContextMenu={(event) => {
+                // v1.38.0: клик внутри выделения — меню текста
+                if (prefersTextMenu(event.target)) return;
                 // Правый клик по самому открытому дропдауну не
                 // открывает второе меню — только глушим системное
                 event.preventDefault();

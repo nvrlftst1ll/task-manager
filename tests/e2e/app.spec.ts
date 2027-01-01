@@ -531,13 +531,142 @@ test('контекстное меню по правой кнопке: карто
 
   // 6. Правый клик по полю поиска НЕ открывает наше меню: поля
   // ввода обслуживает нативное меню правки главного процесса
-  // (Electron) — его содержимое живёт на уровне ОС и в e2e не
-  // инспектируется; проверяем только отсутствие .ctx-menu.
+  // (Electron). Само нативное меню — уровень ОС; его шаблон
+  // (роли/подписи/доступность) инспектирует тест v1.38.0 ниже,
+  // здесь — только отсутствие нашего .ctx-menu.
   // Выполняется последним: нативный popup держит ввод в xvfb
   await window.getByPlaceholder('Поиск по названию, описанию, тегам…  (Ctrl+F)').click({
     button: 'right',
   });
   await expect(ctx).toHaveCount(0, { timeout: 2000 });
+
+  await app.close();
+});
+
+test('нативное меню правки текста: поля ввода и выделение (v1.38.0)', async () => {
+  const app = await launchApp();
+  const window = await mainWindow(app);
+  await window.waitForLoadState('domcontentloaded');
+  await signInAndOnboard(window);
+
+  // Нативное меню живёт на уровне ОС (DOM его не видит) —
+  // инспектируем шаблон в main-процессе: подменяем
+  // Menu.buildFromTemplate записью шаблонов (роли/подписи/
+  // доступность), pop-up остаётся настоящим
+  await app.evaluate(({ Menu }) => {
+    const orig = Menu.buildFromTemplate;
+    // Запись живёт в globalThis (НЕ в замыкании): resetMenuLog
+    // подменяет массив — патч перечитывает ссылку на каждом вызове
+    Menu.buildFromTemplate = (template) => {
+      const holder = globalThis as Record<string, unknown>;
+      const log = (holder.__menuLog ?? []) as Array<Array<Record<string, unknown>>>;
+      log.push(
+        template.map((item) => ({
+          role: item.role,
+          label: item.label,
+          enabled: item.enabled,
+          type: item.type,
+        })),
+      );
+      holder.__menuLog = log;
+      return orig.call(Menu, template);
+    };
+  });
+  const readMenuLog = () =>
+    app.evaluate(
+      () => (globalThis as { __menuLog?: Array<Array<Record<string, unknown>>> }).__menuLog ?? [],
+    );
+  const resetMenuLog = () =>
+    app.evaluate(() => {
+      ((globalThis as Record<string, unknown>).__menuLog as unknown[]) = [];
+    });
+
+  // 1. Пустое поле поиска: полный набор правки, всё недоступно
+  await window.getByPlaceholder(/Поиск по названию/).click({ button: 'right' });
+  await window.waitForTimeout(300);
+  let log = await readMenuLog();
+  expect(log).toHaveLength(1);
+  expect(log[0].map((item) => item.role ?? item.type)).toEqual([
+    'undo',
+    'redo',
+    'separator',
+    'cut',
+    'copy',
+    'paste',
+    'separator',
+    'selectAll',
+  ]);
+  expect(log[0].map((item) => item.label)).toContain('Копировать');
+  await resetMenuLog();
+
+  // 2. Заголовок в форме с выделением: вырезать/копировать/выделить доступны
+  await window.keyboard.press('Control+n');
+  await window.getByRole('dialog', { name: 'Новая задача' }).waitFor({ timeout: 5000 });
+  const titleField = window.getByPlaceholder('Что нужно сделать?');
+  await titleField.fill('Проверяем меню правки текста');
+  await titleField.selectText();
+  await titleField.click({ button: 'right' });
+  await window.waitForTimeout(300);
+  log = await readMenuLog();
+  expect(log).toHaveLength(1);
+  const byRole = (role: string) => log[0].find((item) => item.role === role);
+  expect(byRole('cut')).toMatchObject({ enabled: true });
+  expect(byRole('copy')).toMatchObject({ enabled: true });
+  expect(byRole('selectAll')).toMatchObject({ enabled: true });
+  await window.keyboard.press('Escape');
+  await window
+    .getByRole('dialog', { name: 'Новая задача' })
+    .waitFor({ state: 'detached', timeout: 5000 });
+  await resetMenuLog();
+
+  // 3. ВЫДЕЛЕННОЕ НАЗВАНИЕ ЗАДАЧИ НА КАРТОЧКЕ: меню текста, не карточки
+  const cardTitle = window.locator('.task-card').first().locator('h4');
+  await window.evaluate(() => {
+    const title = document.querySelector('.task-card h4');
+    if (title === null) throw new Error('нет заголовка карточки');
+    const range = document.createRange();
+    range.selectNodeContents(title);
+    const selection = document.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  });
+  await cardTitle.click({ button: 'right' });
+  await window.waitForTimeout(300);
+  log = await readMenuLog();
+  // тематическое меню карточки НЕ открылось, нативное — построено
+  await expect(window.locator('.ctx-menu')).toHaveCount(0);
+  expect(log).toHaveLength(1);
+  expect(log[0]).toHaveLength(1);
+  expect(log[0][0]).toMatchObject({ role: 'copy', label: 'Копировать', enabled: true });
+  await resetMenuLog();
+
+  // 4. Сняли выделение: правый клик по карточке — наше меню, нативного нет
+  await window.evaluate(() => document.getSelection()?.removeAllRanges());
+  await window.locator('.task-card').first().click({ button: 'right' });
+  await expect(window.locator('.ctx-menu')).toBeVisible();
+  log = await readMenuLog();
+  expect(log).toHaveLength(0); // выделения нет — main ничего не строит
+  await window.keyboard.press('Escape');
+  await expect(window.locator('.ctx-menu')).toHaveCount(0);
+
+  // 5. Заголовок в окне деталей (не-редактируемый) с выделением
+  await window.locator('.task-card').first().click();
+  const details = window.getByRole('dialog', { name: 'Детали задачи' });
+  await expect(details).toBeVisible({ timeout: 5000 });
+  await window.evaluate(() => {
+    const title = document.querySelector('.detail__title');
+    if (title === null) throw new Error('нет заголовка деталей');
+    const range = document.createRange();
+    range.selectNodeContents(title);
+    const selection = document.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  });
+  await window.locator('.detail__title').click({ button: 'right' });
+  await window.waitForTimeout(300);
+  log = await readMenuLog();
+  expect(log).toHaveLength(1);
+  expect(log[0][0]).toMatchObject({ role: 'copy', label: 'Копировать' });
 
   await app.close();
 });

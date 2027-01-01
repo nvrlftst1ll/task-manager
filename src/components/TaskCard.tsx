@@ -23,6 +23,7 @@ import { useTagsStore } from '../store/tagsStore';
 import { useTasksStore } from '../store/tasksStore';
 import { useUiStore } from '../store/uiStore';
 import { useContextMenuStore } from '../store/contextMenuStore';
+import { prefersTextMenu } from '../lib/contextMenu';
 import { ContextMenuItems, type ContextMenuItem } from './ContextMenu';
 import { IconArchive, IconCalendar, IconExportBox, IconInfo, IconPencil, IconTrash } from './icons';
 import { TagChip } from './TagChip';
@@ -162,6 +163,10 @@ export const TaskCard = memo(function TaskCard({
       {...listeners}
       onClick={() => openDetail(task.id)}
       onContextMenu={(event) => {
+        // v1.38.0: правый клик ВНУТРИ текстового выделения — меню
+        // текста (Копировать) вместо меню карточки: без
+        // preventDefault событие уходит в main-процесс
+        if (prefersTextMenu(event.target)) return;
         // Во время drag правый клик игнорируем (сенсор держит
         // карточку); иначе — меню быстрых действий в точке курсора
         if (isDragging) return;

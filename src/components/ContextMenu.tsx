@@ -17,7 +17,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode 
 import { createPortal } from 'react-dom';
 import { useClosing } from '../hooks/useClosing';
 import { useTranslation } from '../lib/i18n';
-import { placeContextMenu } from '../lib/contextMenu';
+import { placeContextMenu, prefersTextMenu } from '../lib/contextMenu';
 import { useContextMenuStore } from '../store/contextMenuStore';
 
 /** Длительность exit-анимации меню (CSS: ctx-menu--out 0.13s). */
@@ -109,6 +109,10 @@ export function ContextMenu() {
         // процесс; браузерный фолбэк: меню браузера)
         return;
       }
+      // v1.38.0: клик ВНУТРИ непустого выделения — нативное меню
+      // текста (Копировать) из главного процесса; браузерный
+      // фолбэк покажет своё меню браузера
+      if (prefersTextMenu(target)) return;
       event.preventDefault();
     };
     document.addEventListener('contextmenu', handler);

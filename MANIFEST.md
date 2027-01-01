@@ -1,4 +1,4 @@
-# MANIFEST — Task Manager (v1.37.0)
+# MANIFEST — Task Manager (v1.38.0)
 
 > Назначение: таблица «файл / папка → назначение → этап» для проверки полноты
 > поставки за 10 секунд (методология Based v1.1.5, Этап 7). Столбец «Этап» —
@@ -77,7 +77,19 @@
 > BoardDeleteConfirm/ArchiveModal (честные тексты/тосты),
 > App.tsx, global.css (.trash__kind/.trash__days), i18n.ts
 > (RU/EN), i18n.spec/localStorageApi.spec/repositories.spec
-> (полные сравнения настроек + корзина), app.spec.ts (+2 e2e).
+> (полные сравнения настроек + корзина), app.spec.ts (+2 e2e);
+> актуализация 2027-01-02 (v1.38.0): контекстное меню правки при
+> работе с текстом — правки только существующих файлов:
+> src/lib/contextMenu.ts (чистое ядро shouldPreferTextMenu +
+> DOM-клей textMenuProbe/prefersTextMenu), ContextMenu.tsx
+> (ловец подавления пропускает клики по выделению), TaskCard/
+> TaskColumn/KanbanBoard/AppSidebar (тематические обработчики
+> уступают выделению), electron/ipc/contextMenu.ts
+> (buildTextMenuTemplate + ветка selectionText),
+> tests/unit/contextMenu.spec.ts (+9),
+> tests/fuzz/contextMenu.fuzz.spec.ts (+3), tests/e2e/app.spec.ts
+> (+1 e2e с инспекцией шаблонов в main-процессе); НОВЫЙ файл —
+> tests/e2e/verify-text-menu.mjs (12 пунктов).
 
 > **Чек-лист использования скиллов (Based v1.1.5, гейт 7.5):** заполнен в
 > `handoff.md`, раздел «Использованные скиллы» — 5/5 применены
@@ -110,10 +122,10 @@
 | `electron/` | Main-процесс: `main.ts`, `preload.ts` (contextBridge, sandbox), `ipc/` (database, settings, repositories, notifications, menu, windows, windowBlur — размытие за окном с формой compat/rounded и журналом bg-blur.log, v1.29.0–v1.30.1; contextMenu — нативное меню правки полей ввода RU/EN, v1.33.0) | 1–5 |
 | `src/` | Renderer (React 18): `components/` (включая AppSidebar — v1.22.0), `store/` (Zustand), `lib/` (чистая логика), `pages/`, `hooks/` (useHotkeys, usePopoverFlip, useTheme, useClosing — v1.21.0, useDeadlineToast — v1.22.0, useWindowShape — v1.23.0), `styles/global.css`, `types/`, `assets/fonts/` (43 woff2: Roboto/Inter/JetBrains Mono/Monaspace Neon v1.21.0 + OpenMono/Product Sans/IBM Plex Sans Variable/YouTube Marquee v1.27.0), `App.tsx`, `main.tsx` | 1–5 |
 | `index.html` | Точка входа renderer для Vite | 1 |
-| `tests/unit/` | Unit-тесты: 20 файлов (последний прогон v1.37.0: unit+регрессия 547/547 — trash.spec.ts: чистая логика корзины, v1.37.0; localStorageApi.spec.ts: +8 корзинных) | 5 |
+| `tests/unit/` | Unit-тесты: 20 файлов (последний прогон v1.38.0: unit+регрессия 556/556 — contextMenu.spec.ts: приоритет выделения и меню выделения, v1.38.0) | 5 |
 | `tests/integration/` | Integration-тесты SQLite-репозиториев: 130 тестов (in-memory, ABI Node; v1.37.0 — +16 сценариев TrashRepository: каскады, восстановление, чистка по сроку, изоляция, миграция) | 5 |
-| `tests/e2e/` | E2E-сценарии Playwright: 27 тестов (Xvfb + CI=true; v1.37.0 — корзина: удаление → бейдж → окно → восстановление; вкладка «Данные»: «безвозвратно» мимо корзины) + `verify-*.mjs` живые проверки (…, trash — v1.37.0: 18 пунктов — мягкое удаление, поддерево папки, «очистить корзину», срок хранения) | 5 |
-| `tests/fuzz/` | Property-тесты fast-check: 60 свойств (…, trash — окна/остаток дней/уникальность имён, v1.37.0) + `fuzz.setup.ts` | 6 |
+| `tests/e2e/` | E2E-сценарии Playwright: 28 тестов (Xvfb + CI=true; v1.38.0 — инспекция шаблонов нативного меню в main-процессе: поля ввода, выделение на карточке и в деталях) + `verify-*.mjs` живые проверки (…, text-menu — v1.38.0: 12 пунктов — поля, выделение, тематические меню, EN/RU) | 5 |
+| `tests/fuzz/` | Property-тесты fast-check: 63 свойства (…, contextMenu — приоритет текстового выделения, v1.38.0) + `fuzz.setup.ts` | 6 |
 | `tests/regression/` | Контрпримеры фаззинга: `tags-prototype-key.spec.ts` (3 теста, ERR-017) | 6 |
 | `fixtures/` | Тестовые данные и seed (`.gitkeep`; наполняется по мере необходимости) | 1–6 |
 | `figma/` | Кит переноса дизайна: `design-tokens.json` (Tokens Studio, light/dark/core + 5 профилей), `plugin/` (manifest.json + code.js — генератор 13 экранов v1.22.0), `export/` (скриптовый конвейер регенерации `.fig`: мок Figma API + движок auto-layout + Kiwi-сериализация, см. figma/export/README.md), `README.md` (инструкция переноса) | 4 |
@@ -132,6 +144,7 @@
 | `src/store/trashStore.ts` | Стор корзины (Zustand, v1.37.0): список владельца, refresh() для бейджа сайдбара (зовут tasksStore/boardsStore после удалений), restore/purge/empty с тостами | 5 |
 | `src/components/TrashModal.tsx` | Окно корзины v1.37.0: видовой чип, дата, «осталось: N дн.», восстановить/удалить навсегда/очистить корзину с вложенными подтверждениями (паттерн архива) | 5 |
 | `tests/e2e/verify-trash.mjs` | Живая проверка корзины v1.37.0 (18 пунктов): честный диалог и тост, бейдж, «удалить навсегда», поддерево папки и восстановление, «очистить корзину», вкладка «Данные» и режим «безвозвратно» | 5 |
+| `tests/e2e/verify-text-menu.mjs` | Живая проверка меню правки текста v1.38.0 (12 пунктов): подмена Menu.buildFromTemplate в main-процессе — шаблоны полей ввода, выделение на карточке/в деталях/в Markdown, тематические меню без побочных нативных, языки EN/RU | 5 |
 | `tests/e2e/verify-edit-guard.mjs` | Живая проверка защиты правок v1.35.0 (13 пунктов): диалог «Несохранённые изменения» при Esc/оверлее/крестике, три кнопки диалога, Esc-в-диалоге, без правок — сразу, «Отмена», регресс черновика создания | 5 |
 | `tests/e2e/verify-draft-autosave.mjs` | Живая проверка черновика v1.34.0 (11 пунктов): Esc/оверлей/крестик сохраняют черновик с тегом «черновик», «Отмена» и пустые формы — нет, дедуп тега case-insensitive, fallback-название, перелив вложением | 5 |
 | `tests/e2e/verify-close-cross.mjs` | Живая проверка центровки иконок квадратных кнопок v1.33.1 (ERR-036, 7 пунктов): крестик закрытия модалов (dx=dy=6.00, SVG-природа, padding 0), грип столбца, меню «⋮», шестерёнка сайдбара, GitHub-кнопка | 5 |

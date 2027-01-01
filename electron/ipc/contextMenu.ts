@@ -1,5 +1,5 @@
 // ============================================================
-// [START: Нативное контекстное меню полей ввода (v1.33.0)]
+// [START: Нативное контекстное меню правки текста (v1.33.0, v1.38.0)]
 // Правый клик в поле ввода (текстовые поля форм, поиск, textarea
 // описания) открывает нативное меню правки ОС: Отменить/Повторить/
 // Вырезать/Копировать/Вставить/Выделить всё. Подписи локализуются
@@ -7,11 +7,20 @@
 // editFlags Chromium (в пустом поле «Копировать» выключено, в
 // readonly — «Вставить» и т.п.).
 //
-// Не-редактируемые цели сюда не доходят: renderer открывает свои
-// тематические меню (карточки/столбцы/сайдбар/фон доски) и
-// подавляет системное (см. ContextMenu.tsx). Если событие всё же
-// дошло (не перехвачено), дефолтное меню Chromium гасится —
-// страховка от «Reload/Back» на случай пропуска в renderer.
+// v1.38.0: правый клик ВНУТРИ непустого выделения на НЕ-
+// редактируемом тексте (название задачи на карточке и в деталях,
+// область описания в рендере Markdown) открывает меню выделения —
+// «Копировать» (как в браузерах: клик по выделению даёт меню
+// текста, мимо — меню элемента). Решение принимает renderer
+// (prefersTextMenu, src/lib/contextMenu.ts): тематические цели
+// (карточки/столбцы/сайдбар/фон) при клике по выделению НЕ
+// гасят событие — оно доходит сюда с selectionText.
+//
+// Прочие не-редактируемые цели сюда не доходят: renderer
+// открывает свои тематические меню и подавляет системное (см.
+// ContextMenu.tsx). Если событие всё же дошло без выделения
+// (не перехвачено), дефолтное меню Chromium гасится — страховка
+// от «Reload/Back» на случай пропуска в renderer.
 // ============================================================
 import {
   Menu,
@@ -71,6 +80,23 @@ export function buildInputMenuTemplate(
 }
 
 /**
+ * Шаблон меню непустого выделения на не-редактируемом тексте
+ * (чистая функция — unit-тестами, как buildInputMenuTemplate):
+ * «Копировать» с доступностью из editFlags. Роли cut/paste к
+ * не-редактируемому тексту не применимы — как в браузерах.
+ * @param editFlags флаги редактируемости цели (ContextMenuParams)
+ * @param language язык интерфейса приложения
+ * @returns шаблон для Menu.buildFromTemplate
+ */
+export function buildTextMenuTemplate(
+  editFlags: ContextMenuParams['editFlags'],
+  language: Language,
+): MenuItemConstructorOptions[] {
+  const labels = INPUT_MENU_LABELS[language] ?? INPUT_MENU_LABELS.ru;
+  return [{ role: 'copy', label: labels.copy, enabled: editFlags.canCopy }];
+}
+
+/**
  * Подключает нативное меню правки к главному окну.
  * @param win главное окно приложения
  * @param getLanguage поставщик текущего языка настроек (читается
@@ -81,6 +107,17 @@ export function setupInputContextMenu(win: BrowserWindow, getLanguage: () => Lan
   win.webContents.on('context-menu', (event, params) => {
     if (params.isEditable) {
       Menu.buildFromTemplate(buildInputMenuTemplate(params.editFlags, getLanguage())).popup({
+        window: win,
+      });
+      return;
+    }
+    // v1.38.0: клик внутри выделения на не-редактируемом тексте —
+    // меню выделения («Копировать»). selectionText Chromium
+    // не пуст только когда клик попал в выделение (клик мимо
+    // схлопывает его) — поэтому двойных меню с тематическими
+    // не бывает даже теоретически
+    if (typeof params.selectionText === 'string' && params.selectionText.trim() !== '') {
+      Menu.buildFromTemplate(buildTextMenuTemplate(params.editFlags, getLanguage())).popup({
         window: win,
       });
       return;

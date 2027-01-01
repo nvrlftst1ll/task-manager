@@ -61,6 +61,7 @@ import { useTasksStore } from '../store/tasksStore';
 import { useColumnsStore } from '../store/columnsStore';
 import { useUiStore } from '../store/uiStore';
 import { useContextMenuStore } from '../store/contextMenuStore';
+import { prefersTextMenu } from '../lib/contextMenu';
 import { TaskColumn } from './TaskColumn';
 import { TaskCardView } from './TaskCard';
 import { ContextMenuItems } from './ContextMenu';
@@ -275,6 +276,8 @@ export function KanbanBoard({ tasks }: { tasks: Task[] }) {
         className="board"
         ref={boardRef}
         onContextMenu={(event) => {
+          // v1.38.0: клик внутри выделения — меню текста, не доски
+          if (prefersTextMenu(event.target)) return;
           // Правый клик по фону доски (заголовки/списки столбцов и
           // карточки перехватывают клик собой) — меню создания:
           // как правый клик по рабочему столу ОС

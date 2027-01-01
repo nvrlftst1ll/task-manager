@@ -1,10 +1,12 @@
 // ============================================================
-// [START: Unit-тесты контекстного меню (v1.33.0)]
-// Две зоны: чистая геометрия placeContextMenu (src/lib) —
+// [START: Unit-тесты контекстного меню (v1.33.0, v1.38.0)]
+// Четыре зоны: чистая геометрия placeContextMenu (src/lib) —
 // базовое положение у курсора, прижатие к правому краю, раскрытие
-// вверх у нижнего края, клиппинг в маленьком вьюпорте; и шаблон
+// вверх у нижнего края, клиппинг в маленьком вьюпорте; приоритет
+// текстового выделения shouldPreferTextMenu (v1.38.0); шаблон
 // нативного меню правки buildInputMenuTemplate (electron/ipc) —
-// локализация RU/EN и маппинг editFlags в доступность пунктов.
+// локализация RU/EN и маппинг editFlags в доступность пунктов;
+// шаблон меню выделения buildTextMenuTemplate (v1.38.0).
 // electron мокается по прецеденту windowBlurResize.spec.
 // ============================================================
 import { describe, expect, it, vi } from 'vitest';
@@ -17,8 +19,25 @@ import {
   CONTEXT_MENU_CURSOR_GAP,
   CONTEXT_MENU_VIEWPORT_MARGIN,
   placeContextMenu,
+  shouldPreferTextMenu,
+  type TextMenuProbe,
 } from '../../src/lib/contextMenu';
-import { buildInputMenuTemplate, INPUT_MENU_LABELS } from '../../electron/ipc/contextMenu';
+import {
+  buildInputMenuTemplate,
+  buildTextMenuTemplate,
+  INPUT_MENU_LABELS,
+} from '../../electron/ipc/contextMenu';
+
+const flags = (canCopy: boolean) => ({
+  canUndo: false,
+  canRedo: false,
+  canCut: false,
+  canCopy,
+  canPaste: false,
+  canDelete: false,
+  canSelectAll: false,
+  canEditRichly: false,
+});
 
 describe('placeContextMenu — геометрия у курсора', () => {
   it('базовое положение: левый край у курсора, верх на GAP ниже', () => {
@@ -143,6 +162,64 @@ describe('buildInputMenuTemplate — нативное меню полей вво
         expect(label.length).toBeGreaterThan(0);
       }
     }
+  });
+});
+describe('shouldPreferTextMenu — приоритет выделения (v1.38.0)', () => {
+  it('выделение непусто и клик внутри него — меню текста', () => {
+    const probe: TextMenuProbe = { selectionText: 'Название задачи', targetInSelection: true };
+    expect(shouldPreferTextMenu(probe)).toBe(true);
+  });
+
+  it('выделение есть, но клик мимо — тематическое меню цели', () => {
+    const probe: TextMenuProbe = { selectionText: 'Название задачи', targetInSelection: false };
+    expect(shouldPreferTextMenu(probe)).toBe(false);
+  });
+
+  it('клик по элементу выделения, но текст «пустой» (пробелы) — не текстовое меню', () => {
+    const probe: TextMenuProbe = { selectionText: '   \n\t  ', targetInSelection: true };
+    expect(shouldPreferTextMenu(probe)).toBe(false);
+  });
+
+  it('пустая строка выделения — не текстовое меню', () => {
+    const probe: TextMenuProbe = { selectionText: '', targetInSelection: true };
+    expect(shouldPreferTextMenu(probe)).toBe(false);
+  });
+
+  it('текст с крайними пробелами — значим (trim, не обнуление)', () => {
+    const probe: TextMenuProbe = { selectionText: '  цена  ', targetInSelection: true };
+    expect(shouldPreferTextMenu(probe)).toBe(true);
+  });
+
+  it('инвариант: true ⇔ оба условия (перебор комбинаций)', () => {
+    const texts = ['задача', '', '  \n '];
+    const inSel = [true, false];
+    for (const selectionText of texts) {
+      for (const targetInSelection of inSel) {
+        const result = shouldPreferTextMenu({ selectionText, targetInSelection });
+        expect(result).toBe(selectionText.trim() !== '' && targetInSelection);
+      }
+    }
+  });
+});
+
+describe('buildTextMenuTemplate — меню выделения на не-редактируемом тексте (v1.38.0)', () => {
+  it('единственный пункт — Копировать, доступность из editFlags', () => {
+    const enabled = buildTextMenuTemplate(flags(true), 'ru');
+    expect(enabled).toHaveLength(1);
+    expect(enabled[0]).toMatchObject({ role: 'copy', label: 'Копировать', enabled: true });
+
+    const disabled = buildTextMenuTemplate(flags(false), 'ru');
+    expect(disabled[0]).toMatchObject({ role: 'copy', enabled: false });
+  });
+
+  it('подписи локализуются языком приложения', () => {
+    expect(buildTextMenuTemplate(flags(true), 'ru')[0].label).toBe('Копировать');
+    expect(buildTextMenuTemplate(flags(true), 'en')[0].label).toBe('Copy');
+  });
+
+  it('роли cut/paste в меню выделения не попадают (не-редактируемый текст)', () => {
+    const roles = buildTextMenuTemplate(flags(true), 'ru').map((item) => item.role);
+    expect(roles).toEqual(['copy']);
   });
 });
 // ============================================================
