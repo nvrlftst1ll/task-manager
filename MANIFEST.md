@@ -1,4 +1,4 @@
-# MANIFEST — Task Manager (v1.34.0)
+# MANIFEST — Task Manager (v1.35.0)
 
 > Назначение: таблица «файл / папка → назначение → этап» для проверки полноты
 > поставки за 10 секунд (методология Based v1.1.5, Этап 7). Столбец «Этап» —
@@ -43,7 +43,13 @@
 > tests/e2e/verify-draft-autosave.mjs; правки существующих —
 > TaskFormModal.tsx (registerDiscard + discardForm + useCallback
 > у syncAttachments), i18n.ts (draft.*/toast.draft*),
-> i18n.spec.ts (requiredKeys), app.spec.ts (новый e2e-тест).
+> i18n.spec.ts (requiredKeys), app.spec.ts (новый e2e-тест);
+> v1.35.0 — защита правок редактирования (диалог «Несохранённые
+> изменения»): НОВЫЙ tests/e2e/verify-edit-guard.mjs; правки
+> существующих — draftTask.ts (hasUnsavedEdits),
+> TaskFormModal.tsx (persistForm + confirmDiscard), i18n.ts
+> (editGuard.*), draftTask.spec/draftTask.fuzz/i18n.spec,
+> app.spec.ts (новый e2e-тест).
 
 > **Чек-лист использования скиллов (Based v1.1.5, гейт 7.5):** заполнен в
 > `handoff.md`, раздел «Использованные скиллы» — 5/5 применены
@@ -76,10 +82,10 @@
 | `electron/` | Main-процесс: `main.ts`, `preload.ts` (contextBridge, sandbox), `ipc/` (database, settings, repositories, notifications, menu, windows, windowBlur — размытие за окном с формой compat/rounded и журналом bg-blur.log, v1.29.0–v1.30.1; contextMenu — нативное меню правки полей ввода RU/EN, v1.33.0) | 1–5 |
 | `src/` | Renderer (React 18): `components/` (включая AppSidebar — v1.22.0), `store/` (Zustand), `lib/` (чистая логика), `pages/`, `hooks/` (useHotkeys, usePopoverFlip, useTheme, useClosing — v1.21.0, useDeadlineToast — v1.22.0, useWindowShape — v1.23.0), `styles/global.css`, `types/`, `assets/fonts/` (43 woff2: Roboto/Inter/JetBrains Mono/Monaspace Neon v1.21.0 + OpenMono/Product Sans/IBM Plex Sans Variable/YouTube Marquee v1.27.0), `App.tsx`, `main.tsx` | 1–5 |
 | `index.html` | Точка входа renderer для Vite | 1 |
-| `tests/unit/` | Unit-тесты: 18 файлов (последний прогон v1.34.0: unit+регрессия 495/495 — draftTask.spec.ts: черновик незакрытой формы, v1.34.0) | 5 |
+| `tests/unit/` | Unit-тесты: 18 файлов (последний прогон v1.35.0: unit+регрессия 505/505 — draftTask.spec.ts: черновик + детект несохранённых правок) | 5 |
 | `tests/integration/` | Integration-тесты SQLite-репозиториев: 114 тестов (in-memory, ABI Node) | 5 |
 | `tests/e2e/` | E2E-сценарии Playwright: 19 тестов (Xvfb + CI=true; v1.32.0 — раскладка редактора тем 80% с предпросмотром) + `verify-*.mjs` живые проверки (sidebar-theme — v1.32.0: окно 80% + половины + сцена, startup, animations, closing-race, fonts — v1.27.0, bg-effects — v1.28.0, copy-button — v1.31.1: геометрия кнопки под правым углом поля + буфер) | 5 |
-| `tests/fuzz/` | Property-тесты fast-check: 46 свойств (format, color, validation, markdown, columns, tags, boardScroll, contextMenu — ERR-033, draftTask — инварианты черновика, v1.34.0) + `fuzz.setup.ts` | 6 |
+| `tests/fuzz/` | Property-тесты fast-check: 49 свойств (format, color, validation, markdown, columns, tags, boardScroll, contextMenu — ERR-033, draftTask — черновик v1.34.0 + детект правок v1.35.0) + `fuzz.setup.ts` | 6 |
 | `tests/regression/` | Контрпримеры фаззинга: `tags-prototype-key.spec.ts` (3 теста, ERR-017) | 6 |
 | `fixtures/` | Тестовые данные и seed (`.gitkeep`; наполняется по мере необходимости) | 1–6 |
 | `figma/` | Кит переноса дизайна: `design-tokens.json` (Tokens Studio, light/dark/core + 5 профилей), `plugin/` (manifest.json + code.js — генератор 13 экранов v1.22.0), `export/` (скриптовый конвейер регенерации `.fig`: мок Figma API + движок auto-layout + Kiwi-сериализация, см. figma/export/README.md), `README.md` (инструкция переноса) | 4 |
@@ -93,6 +99,7 @@
 | `scripts/make-readme-shots.py` | Пост-обработка сырых скриншотов в showcase-карточки (Pillow): радиус 28px, тень, градиентные подложки | 4 |
 | `tests/e2e/readme-shots.mjs` | Сценарий снятия скриншотов: запуск собранного приложения, демо-профиль, наполнение через `window.taskApi`, смена тем | 4 |
 | `tests/e2e/verify-closing-race.mjs` | Регрессионная проверка ERR-027 (v1.26.5): синтетический клик клона темы посреди exit-фазы закрытия модалки — имя нового диалога «(копия 2)», не от переиспользованного инстанса | 5 |
+| `tests/e2e/verify-edit-guard.mjs` | Живая проверка защиты правок v1.35.0 (13 пунктов): диалог «Несохранённые изменения» при Esc/оверлее/крестике, три кнопки диалога, Esc-в-диалоге, без правок — сразу, «Отмена», регресс черновика создания | 5 |
 | `tests/e2e/verify-draft-autosave.mjs` | Живая проверка черновика v1.34.0 (11 пунктов): Esc/оверлей/крестик сохраняют черновик с тегом «черновик», «Отмена» и пустые формы — нет, дедуп тега case-insensitive, fallback-название, перелив вложением | 5 |
 | `tests/e2e/verify-close-cross.mjs` | Живая проверка центровки иконок квадратных кнопок v1.33.1 (ERR-036, 7 пунктов): крестик закрытия модалов (dx=dy=6.00, SVG-природа, padding 0), грип столбца, меню «⋮», шестерёнка сайдбара, GitHub-кнопка | 5 |
 | `tests/e2e/verify-context-menu.mjs` | Живая проверка контекстных меню v1.33.0 (21 пункт): геометрия у курсора, составы меню карточки/столбца/доски/фона, пикер «Свой цвет» внутри меню, прижатие к краю в минимальном окне, подавление системного меню, поле ввода | 5 |

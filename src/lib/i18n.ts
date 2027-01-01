@@ -458,6 +458,12 @@ const ru = {
   'draft.defaultTitle': 'Черновик',
   'toast.draftSaved': 'Черновик сохранён — тег «{tag}»',
   'toast.draftSaveFailed': 'Не удалось сохранить черновик',
+
+  // Защита правок: диалог несохранённых изменений (v1.35.0)
+  'editGuard.title': 'Несохранённые изменения',
+  'editGuard.text': 'Правки задачи «{title}» не сохранены. Сохранить их перед закрытием?',
+  'editGuard.discard': 'Выйти без сохранения',
+  'editGuard.continue': 'Продолжить редактирование',
   'toast.taskUpdated': 'Изменения сохранены',
   'toast.taskDeleted': 'Задача удалена',
   'toast.taskDeleteFailed': 'Не удалось удалить задачу',
@@ -1079,6 +1085,12 @@ const en: Record<TranslationKey, string> = {
   'draft.defaultTitle': 'Draft',
   'toast.draftSaved': 'Draft saved — tagged "{tag}"',
   'toast.draftSaveFailed': 'Failed to save draft',
+
+  // Edit protection: unsaved changes dialog (v1.35.0)
+  'editGuard.title': 'Unsaved changes',
+  'editGuard.text': 'Your edits to "{title}" are not saved. Save them before closing?',
+  'editGuard.discard': 'Close without saving',
+  'editGuard.continue': 'Keep editing',
   'toast.taskUpdated': 'Changes saved',
   'toast.taskDeleted': 'Task deleted',
   'toast.taskDeleteFailed': 'Failed to delete the task',

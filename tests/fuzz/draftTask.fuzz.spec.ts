@@ -13,9 +13,12 @@ import {
   draftDeadline,
   draftTitle,
   hasDraftContent,
+  hasUnsavedEdits,
   toDraftValues,
   withDraftTag,
 } from '../../src/lib/draftTask';
+import type { Task } from '../../src/types';
+import { isoToLocalInput } from '../../src/lib/format';
 import { MAX_TAGS_COUNT, MAX_TITLE_LENGTH, type TaskFormValues } from '../../src/lib/validation';
 
 /** Произвольный текст поля (печатаемые символы, пустые строки). */
@@ -125,6 +128,114 @@ describe('draftTask — инварианты серверной валидаци
         expect(hasDraftContent(title, description, 0)).toBe(!emptyBoth);
         // любое вложение — всегда контент
         expect(hasDraftContent(title, description, 1)).toBe(true);
+      }),
+    );
+  });
+});
+
+describe('hasUnsavedEdits — инварианты детекта правок (v1.35.0)', () => {
+  /** Произвольный валидный ISO-момент (как дедлайн задачи в БД). */
+  const arbitraryIsoDeadline = fc
+    .date({ min: new Date('2000-01-01'), max: new Date('2100-01-01') })
+    .map((d) => d.toISOString());
+
+  /** Произвольная сохранённая задача (название непустое, дедлайн ISO|null). */
+  const arbitraryTask = fc
+    .record({
+      title: fc.string({ minLength: 1, maxLength: 30 }).filter((s) => s.trim() !== ''),
+      description: fc.string({ maxLength: 60 }),
+      deadline: fc.option(arbitraryIsoDeadline, { nil: null }),
+      priority: fc.constantFrom('low', 'medium', 'high') as fc.Arbitrary<'low' | 'medium' | 'high'>,
+      tags: fc.array(
+        fc.string({ minLength: 1, maxLength: 10 }).filter((s) => s.trim() !== ''),
+        {
+          maxLength: 6,
+        },
+      ),
+      columnId: fc.constantFrom('todo', 'in-progress', 'done'),
+    })
+    .map(
+      (fields) =>
+        ({
+          ...fields,
+          title: fields.title.trim(),
+          id: 'task-1',
+          boardId: 'board-1',
+          ownerId: 'owner-1',
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+          archived: false,
+        }) as Task,
+    );
+
+  /** Значения формы, инициализированные из задачи (valuesFromTask). */
+  const valuesFromTaskArb = arbitraryTask.map((task) => ({
+    task,
+    values: {
+      title: task.title,
+      description: task.description,
+      deadline: isoToLocalInput(task.deadline),
+      priority: task.priority,
+      tags: [...task.tags],
+      columnId: task.columnId,
+    } as TaskFormValues,
+  }));
+
+  it('round-trip: форма, инициализированная из задачи, не имеет правок', () => {
+    fc.assert(
+      fc.property(valuesFromTaskArb, ({ task, values }) => {
+        expect(hasUnsavedEdits(values, task, [], null, 0)).toBe(false);
+      }),
+    );
+  });
+
+  it('мутация любого поля детектится как правки', () => {
+    fc.assert(
+      fc.property(
+        valuesFromTaskArb,
+        fc.constantFrom('title', 'description', 'deadline', 'priority', 'tags', 'columnId'),
+        ({ task, values }, field) => {
+          const mutated: TaskFormValues = { ...values };
+          switch (field) {
+            case 'title':
+              mutated.title = values.title + '!';
+              break;
+            case 'description':
+              mutated.description = values.description + '!';
+              break;
+            case 'deadline':
+              // смена на любое ДРУГОЕ валидное значение или пустое
+              mutated.deadline = values.deadline === '' ? '2030-01-01T09:00' : '';
+              break;
+            case 'priority':
+              mutated.priority = values.priority === 'low' ? 'medium' : 'low';
+              break;
+            case 'tags': {
+              // тег, гарантированно отсутствующий в списке
+              let extra = '!';
+              while (values.tags.includes(extra)) extra += '!';
+              mutated.tags = [...values.tags, extra];
+              break;
+            }
+            case 'columnId':
+              mutated.columnId = values.columnId === 'todo' ? 'done' : 'todo';
+              break;
+          }
+          expect(hasUnsavedEdits(mutated, task, [], null, 0)).toBe(true);
+        },
+      ),
+    );
+  });
+
+  it('пробельные «правки» названия/описания не детектятся (сохранение тримит)', () => {
+    fc.assert(
+      fc.property(valuesFromTaskArb, ({ task, values }) => {
+        const padded: TaskFormValues = {
+          ...values,
+          title: ` ${values.title} `,
+          description: `${values.description} \n`,
+        };
+        expect(hasUnsavedEdits(padded, task, [], null, 0)).toBe(false);
       }),
     );
   });

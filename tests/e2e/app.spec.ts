@@ -16,7 +16,9 @@
 // (буфер получает исходный Markdown-текст поля); v1.33.0 —
 // контекстные меню по правой кнопке (карточка, столбец, доска
 // сайдбара, фон доски; поля ввода уходят нативному меню main —
-// его содержимое ОС-уровня, проверяется руками). Drag & drop проверяется вручную (см. readme,
+// его содержимое ОС-уровня, проверяется руками); v1.34.0 —
+// черновик незакрытой формы создания (тег «черновик»); v1.35.0 —
+// диалог несохранённых правок при редактировании. Drag & drop проверяется вручную (см. readme,
 // раздел «Тесты»). Локально этот файл НЕ запускается — держим код
 // логически корректным под текущую структуру доски.
 // ============================================================
@@ -666,6 +668,88 @@ test('черновик: Esc при создании сохраняет зада�
   // Подстановочное название и тег черновика на месте
   await expect(fallbackCard.locator('.task-card__title')).toHaveText('Черновик');
   await expect(fallbackCard.locator('.tag-chip', { hasText: 'черновик' })).toBeVisible();
+
+  await app.close();
+});
+
+test('защита правок: Esc при редактировании спрашивает, а не теряет (v1.35.0)', async () => {
+  const app = await launchApp();
+  const window = await mainWindow(app);
+  await window.waitForLoadState('domcontentloaded');
+  await signInAndOnboard(window);
+
+  // Задача с описанием — объект правок
+  const title = `E2E-правки-${Date.now()}`;
+  await window.keyboard.press('Control+n');
+  await window.getByPlaceholder('Что нужно сделать?').fill(title);
+  await window
+    .getByPlaceholder('Детали, ссылки, критерии готовности…')
+    .fill('Первая версия текста');
+  await taskFormSubmitButton(window).click();
+  const card = window.locator('.task-card', { hasText: title });
+  await expect(card).toBeVisible({ timeout: 5000 });
+
+  // Открыть редактирование из деталей
+  const openEdit = async () => {
+    await card.first().click();
+    const details = window.getByRole('dialog', { name: 'Детали задачи' });
+    await details.getByRole('button', { name: 'Редактировать' }).click();
+    return window.getByRole('dialog', { name: 'Редактирование задачи' });
+  };
+  const editForm = await openEdit();
+  const descField = editForm.getByPlaceholder('Детали, ссылки, критерии готовности…');
+
+  // Правки + Esc → диалог несохранённых изменений (форма жива под ним)
+  await descField.fill('Вторая версия — важные правки');
+  await window.keyboard.press('Escape');
+  const guard = window.getByRole('dialog', { name: 'Несохранённые изменения' });
+  await expect(guard).toBeVisible();
+  await expect(editForm).toBeVisible();
+
+  // «Продолжить редактирование» — назад к форме, правки на месте
+  await guard.getByRole('button', { name: 'Продолжить редактирование' }).click();
+  await expect(guard).toHaveCount(0, { timeout: 5000 });
+  await expect(editForm).toBeVisible();
+  await expect(descField).toHaveValue('Вторая версия — важные правки');
+
+  // Esc → диалог → «Сохранить»: правки применяются, тост обновления
+  await window.keyboard.press('Escape');
+  await expect(guard).toBeVisible();
+  await guard.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(editForm).toHaveCount(0, { timeout: 5000 });
+  await expect(window.locator('.toast--success', { hasText: 'Изменения сохранены' })).toBeVisible();
+  await card.first().click();
+  const details = window.getByRole('dialog', { name: 'Детали задачи' });
+  await expect(details.locator('.detail__desc')).toHaveText('Вторая версия — важные правки');
+
+  // «Выйти без сохранения» — исходный (вторая версия) текст цел
+  await details.getByRole('button', { name: 'Редактировать' }).click();
+  await expect(editForm).toBeVisible();
+  await descField.fill('Третья версия — случайные правки');
+  await window.keyboard.press('Escape');
+  await expect(guard).toBeVisible();
+  await guard.getByRole('button', { name: 'Выйти без сохранения' }).click();
+  await expect(editForm).toHaveCount(0, { timeout: 5000 });
+  await card.first().click();
+  await expect(details.locator('.detail__desc')).toHaveText('Вторая версия — важные правки');
+
+  // Без правок Esc закрывает форму сразу — диалога нет
+  await details.getByRole('button', { name: 'Редактировать' }).click();
+  await expect(editForm).toBeVisible();
+  await window.keyboard.press('Escape');
+  await expect(editForm).toHaveCount(0, { timeout: 5000 });
+  await expect(guard).toHaveCount(0);
+
+  // «Отмена» с правками — осознанный отказ: без диалога, без сохранения
+  await card.first().click();
+  await details.getByRole('button', { name: 'Редактировать' }).click();
+  await expect(editForm).toBeVisible();
+  await descField.fill('Четвёртая версия');
+  await editForm.getByRole('button', { name: 'Отмена' }).click();
+  await expect(editForm).toHaveCount(0, { timeout: 5000 });
+  await expect(guard).toHaveCount(0);
+  await card.first().click();
+  await expect(details.locator('.detail__desc')).toHaveText('Вторая версия — важные правки');
 
   await app.close();
 });

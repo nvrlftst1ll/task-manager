@@ -34,7 +34,7 @@ import {
   type FormErrors,
   type TaskFormValues,
 } from '../lib/validation';
-import { hasDraftContent, toDraftValues } from '../lib/draftTask';
+import { hasDraftContent, hasUnsavedEdits, toDraftValues } from '../lib/draftTask';
 import { colorToHex } from '../lib/color';
 import { isoToLocalInput } from '../lib/format';
 import { useTranslation } from '../lib/i18n';
@@ -401,83 +401,31 @@ function TaskForm({ mode, task, registerDiscard }: TaskFormProps) {
 
   /*
   ============================================================
-  [START: Черновик незакрытой формы (v1.34.0)]
+  [START: Сохранение формы (общее для сабмита и подтверждения)]
   ============================================================
   */
   /**
-   * Закрытие формы БЕЗ сабмита: в режиме создания с введённым
-   * контентом (название, описание или вложения — включая файл-
-   * продолжение) задача автоматически сохраняется как черновик:
-   * тег «черновик»/«draft», подстановка названия для описания без
-   * названия, дедуп тега, мусорный дедлайн отбрасывается
-   * (toDraftValues — чистая, гарантирует прохождение серверной
-   * валидации). Порядок: окно закрывается СРАЗУ (введённое уже
-   * скопировано в замыкание), сохранение идёт в фоне; тост
-   * подтверждает, что ничего не потеряно. В форме РЕДАКТИРОВАНИЯ
-   * черновик не создаётся: задача уже существует, отказ от правок
-   * её не удаляет. Ошибка сохранения — тост (данные, увы, теряются
-   * вместе с закрытым окном — путь нештатный: assertTaskInput
-   * проходят и подставное название, и обрезанный сверхдлинный).
+   * Сохраняет форму: валидация → create/update → вложения → тост.
+   * Общий путь для кнопки «Создать/Сохранить» и «Сохранить» из
+   * диалога несохранённых правок (v1.35.0). НЕ закрывает форму —
+   * вызывающие стороны решают сами (сабмит закрывает при успехе,
+   * диалог закрывает только при успехе, иначе остаётся в форме
+   * с подсвеченными ошибками).
+   * @returns true, если сохранение прошло успешно
    */
-  const discardForm = useCallback(() => {
-    // Сабмит уже в полёте: задача сохраняется штатно — черновик
-    // рядом породил бы дубликат (нетерпеливый Esc при медленном IPC)
-    if (saving) {
-      closeForm();
-      return;
-    }
-    const draftTag = t('draft.tag');
-    if (mode === 'create' && hasDraftContent(values.title, values.description, pending.length)) {
-      const input = toTaskInput(toDraftValues(values, draftTag, t('draft.defaultTitle')));
-      // Закрываем немедленно: значения/вложения захвачены замыканием,
-      // стор-действия живут без компонента
-      closeForm();
-      void createTask(input)
-        .then((created) => {
-          showToast(t('toast.draftSaved', { tag: draftTag }));
-          // Вложения черновика грузятся тем же потоком, что и при
-          // сабмите; ошибка каждого — тост (syncAttachments)
-          return syncAttachments(created.id);
-        })
-        .catch((error) => {
-          console.error('[draft] не удалось сохранить черновик:', error);
-          showToast(t('toast.draftSaveFailed'), 'error');
-        });
-      return;
-    }
-    closeForm();
-  }, [mode, saving, values, pending, t, closeForm, createTask, syncAttachments, showToast]);
-
-  // Публикуем обработчик в обёртку: Modal слушает Esc/клик мимо/
-  // крестик ДО того, как форма смонтировала свои значения. Обновляем
-  // регистрацию при каждом изменении зависимостей (замыкание должно
-  // видеть актуальные значения), снимаем при размонтировании —
-  // закрытие возвращается к чистому closeForm (форма уже закрыта)
-  useEffect(() => {
-    registerDiscard(discardForm);
-    return () => registerDiscard(null);
-  }, [discardForm, registerDiscard]);
-  /*
-  ============================================================
-  [END: Черновик незакрытой формы]
-  ============================================================
-  */
-
-  const handleSubmit = async (event: FormEvent) => {
-    event.preventDefault();
-
+  const persistForm = useCallback(async (): Promise<boolean> => {
     // Страховка (v1.31.0): описание длиннее лимита без нормализации
-    // (легаси-данные) — излишек уезжает в .txt, повторный клик
+    // (легаси-данные) — излишек уезжает в .txt, повторный вызов
     // сохраняет задачу с уже обрезанным полем
     if (values.description.length > MAX_DESCRIPTION_LENGTH) {
       setDescription(values.description);
       setErrors({});
-      return;
+      return false;
     }
 
     const fieldErrors = validateTaskForm(values);
     setErrors(fieldErrors);
-    if (Object.values(fieldErrors).some(Boolean)) return;
+    if (Object.values(fieldErrors).some(Boolean)) return false;
 
     setSaving(true);
     try {
@@ -492,16 +440,137 @@ function TaskForm({ mode, task, registerDiscard }: TaskFormProps) {
         await syncAttachments(task.id);
         showToast(t('toast.taskUpdated'));
       }
-      closeForm();
+      return true;
     } catch (error) {
       // Ошибка серверной валидации (IPC) или записи в БД — в общую строку формы
       setErrors({
         form: error instanceof Error ? error.message : t('taskForm.saveFailed'),
       });
+      return false;
     } finally {
       setSaving(false);
     }
+  }, [values, mode, task, t, setDescription, createTask, updateTask, syncAttachments, showToast]);
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (await persistForm()) closeForm();
   };
+  /*
+  ============================================================
+  [END: Сохранение формы]
+  ============================================================
+  */
+
+  /*
+  ============================================================
+  [START: Защита от потери ввода при закрытии без сабмита]
+  ============================================================
+  */
+  /** Диалог «есть несохранённые правки» (редактирование, v1.35.0). */
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+
+  /**
+   * Закрытие формы БЕЗ сабмита — защита «случайных» путей
+   * (Esc/клик мимо/крестик — всё через onClose модала):
+   *
+   * СОЗДАНИЕ (v1.34.0): с введённым контентом задача автоматически
+   * сохраняется как черновик (тег «черновик», подстановка
+   * названия, дедуп тега, мусорный дедлайн отбрасывается —
+   * toDraftValues гарантирует серверную валидацию). Окно
+   * закрывается сразу, сохранение идёт в фоне, тост подтверждает.
+   *
+   * РЕДАКТИРОВАНИЕ (v1.35.0): при несохранённых правках — диалог
+   * подтверждения: автоприменение опасно (полусделанные правки
+   * перезаписали бы ИСХОДНЫЕ данные — в отличие от создания, где
+   * автодрафт ничего не разрушает), поэтому выбор явный:
+   * «Сохранить» / «Выйти без сохранения» / «Продолжить
+   * редактирование». Без правок окно закрывается сразу.
+   *
+   * Кнопка «Отмена» — осознанный отказ: сюда не попадает (её
+   * onClick зовёт closeForm напрямую), черновик/диалог не
+   * показываются. Ошибка сохранения черновика — тост (данные,
+   * увы, теряются вместе с закрытым окном — путь нештатный:
+   * assertTaskInput проходят и подставное название, и обрезанный
+   * сверхдлинный).
+   */
+  const discardForm = useCallback(() => {
+    // Сабмит уже в полёте: задача сохраняется штатно — черновик
+    // рядом породил бы дубликат (нетерпеливый Esc при медленном IPC)
+    if (saving) {
+      closeForm();
+      return;
+    }
+    // Диалог уже спрашивает (Esc при открытом диалоге — форма
+    // Modal-стека закрывается раньше, чем ответит пользователь)
+    if (confirmDiscard) return;
+    const draftTag = t('draft.tag');
+    if (mode === 'create') {
+      if (hasDraftContent(values.title, values.description, pending.length)) {
+        const input = toTaskInput(toDraftValues(values, draftTag, t('draft.defaultTitle')));
+        // Закрываем немедленно: значения/вложения захвачены замыканием,
+        // стор-действия живут без компонента
+        closeForm();
+        void createTask(input)
+          .then((created) => {
+            showToast(t('toast.draftSaved', { tag: draftTag }));
+            // Вложения черновика грузятся тем же потоком, что и при
+            // сабмите; ошибка каждого — тост (syncAttachments)
+            return syncAttachments(created.id);
+          })
+          .catch((error) => {
+            console.error('[draft] не удалось сохранить черновик:', error);
+            showToast(t('toast.draftSaveFailed'), 'error');
+          });
+        return;
+      }
+      closeForm();
+      return;
+    }
+    // Редактирование: правки есть → спросить; нет → закрыть
+    if (
+      task !== null &&
+      hasUnsavedEdits(values, task, pending, spillIdRef.current, removedExisting.size)
+    ) {
+      setConfirmDiscard(true);
+      return;
+    }
+    closeForm();
+  }, [
+    mode,
+    saving,
+    confirmDiscard,
+    values,
+    pending,
+    task,
+    removedExisting,
+    t,
+    closeForm,
+    createTask,
+    syncAttachments,
+    showToast,
+  ]);
+
+  /** «Сохранить» из диалога: общий путь сохранения; ошибка валидации возвращает в форму. */
+  const confirmSave = useCallback(async () => {
+    setConfirmDiscard(false);
+    if (await persistForm()) closeForm();
+  }, [persistForm, closeForm]);
+
+  // Публикуем обработчик в обёртку: Modal слушает Esc/клик мимо/
+  // крестик ДО того, как форма смонтировала свои значения. Обновляем
+  // регистрацию при каждом изменении зависимостей (замыкание должно
+  // видеть актуальные значения), снимаем при размонтировании —
+  // закрытие возвращается к чистому closeForm (форма уже закрыта)
+  useEffect(() => {
+    registerDiscard(discardForm);
+    return () => registerDiscard(null);
+  }, [discardForm, registerDiscard]);
+  /*
+  ============================================================
+  [END: Защита от потери ввода при закрытии без сабмита]
+  ============================================================
+  */
 
   return (
     <form className="form" onSubmit={(e) => void handleSubmit(e)} noValidate>
@@ -758,6 +827,58 @@ function TaskForm({ mode, task, registerDiscard }: TaskFormProps) {
               : t('common.save')}
         </button>
       </footer>
+
+      {/*
+      ============================================================
+      [START: Диалог несохранённых правок (редактирование, v1.35.0)]
+      ============================================================
+      Вложенный модал поверх формы (стек Modal: фокус-трап верхнего,
+      Esc закрывает диалог, не касаясь формы — guard confirmDiscard
+      в discardForm гасит Esc формы на время диалога). Esc/клик
+      мимо самого диалога = «Продолжить редактирование»
+      */}
+      <Modal
+        open={confirmDiscard}
+        title={t('editGuard.title')}
+        onClose={() => setConfirmDiscard(false)}
+        width={440}
+      >
+        {confirmDiscard && (
+          <div>
+            <p className="confirm__text">{t('editGuard.text', { title: task?.title ?? '' })}</p>
+            <footer className="modal__foot">
+              <button
+                type="button"
+                className="btn btn--danger-ghost"
+                onClick={() => {
+                  // Осознанный выход без сохранения: исходная задача
+                  // не тронута (updateTask не вызывался)
+                  setConfirmDiscard(false);
+                  closeForm();
+                }}
+              >
+                {t('editGuard.discard')}
+              </button>
+              <button type="button" className="btn" onClick={() => setConfirmDiscard(false)}>
+                {t('editGuard.continue')}
+              </button>
+              <button
+                type="button"
+                className="btn btn--primary"
+                onClick={() => void confirmSave()}
+                disabled={saving}
+              >
+                {saving ? t('common.saving') : t('common.save')}
+              </button>
+            </footer>
+          </div>
+        )}
+      </Modal>
+      {/*
+      ============================================================
+      [END: Диалог несохранённых правок]
+      ============================================================
+      */}
     </form>
   );
 }

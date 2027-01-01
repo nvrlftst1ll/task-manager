@@ -11,10 +11,18 @@ import {
   draftDeadline,
   draftTitle,
   hasDraftContent,
+  hasUnsavedEdits,
   toDraftValues,
   withDraftTag,
 } from '../../src/lib/draftTask';
-import { MAX_TAGS_COUNT, MAX_TITLE_LENGTH, type TaskFormValues } from '../../src/lib/validation';
+import type { Task } from '../../src/types';
+import { isoToLocalInput } from '../../src/lib/format';
+import {
+  MAX_DESCRIPTION_LENGTH,
+  MAX_TAGS_COUNT,
+  MAX_TITLE_LENGTH,
+  type TaskFormValues,
+} from '../../src/lib/validation';
 
 /** Минимальные значения формы для сборки toDraftValues. */
 function baseValues(patch: Partial<TaskFormValues> = {}): TaskFormValues {
@@ -160,5 +168,129 @@ describe('toDraftValues — сборка значений черновика', (
   });
 });
 // ============================================================
-// [END: Unit-тесты черновика незакрытой формы]
+// [START: Unit-тесты детекта несохранённых правок (hasUnsavedEdits)]
+// ============================================================
+
+/** Сохранённая задача для сравнения (значения согласованы с formValuesOf). */
+function savedTask(patch: Partial<Omit<Task, 'archivedAt'>> = {}): Task {
+  return {
+    id: 'task-1',
+    title: 'Отчёт',
+    description: 'Цифры за квартал',
+    deadline: '2030-06-15T08:30:00.000Z',
+    priority: 'medium' as const,
+    tags: ['работа'],
+    columnId: 'todo',
+    boardId: 'board-1',
+    ownerId: 'owner-1',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    archived: false,
+    archivedAt: null,
+    ...patch,
+  };
+}
+
+/** Значения формы, открытой на задаче (как valuesFromTask). */
+function formValuesOf(task: Task, patch: Partial<TaskFormValues> = {}): TaskFormValues {
+  return {
+    title: task.title,
+    description: task.description,
+    deadline: isoToLocalInput(task.deadline),
+    priority: task.priority,
+    tags: [...task.tags],
+    columnId: task.columnId,
+    ...patch,
+  };
+}
+
+describe('hasUnsavedEdits — детект правок формы редактирования', () => {
+  it('форма без изменений (инициализация из задачи) — правок нет', () => {
+    const task = savedTask();
+    expect(hasUnsavedEdits(formValuesOf(task), task, [], null, 0)).toBe(false);
+  });
+
+  it('задача без дедлайна и описания — не даёт ложных правок', () => {
+    const task = savedTask({ description: '', deadline: null, tags: [] });
+    expect(hasUnsavedEdits(formValuesOf(task), task, [], null, 0)).toBe(false);
+  });
+
+  it('изменённое название — правки есть', () => {
+    const task = savedTask();
+    const values = formValuesOf(task, { title: 'Отчёт за год' });
+    expect(hasUnsavedEdits(values, task, [], null, 0)).toBe(true);
+  });
+
+  it('правка названия одними пробелами — правок нет (сохранение тримит)', () => {
+    const task = savedTask();
+    const values = formValuesOf(task, { title: `  ${task.title}  ` });
+    expect(hasUnsavedEdits(values, task, [], null, 0)).toBe(false);
+  });
+
+  it('изменённое описание / приоритет / столбец / дедлайн — правки есть', () => {
+    const task = savedTask();
+    expect(hasUnsavedEdits(formValuesOf(task, { description: 'Новое' }), task, [], null, 0)).toBe(
+      true,
+    );
+    expect(hasUnsavedEdits(formValuesOf(task, { priority: 'high' }), task, [], null, 0)).toBe(true);
+    expect(
+      hasUnsavedEdits(formValuesOf(task, { columnId: 'in-progress' }), task, [], null, 0),
+    ).toBe(true);
+    expect(hasUnsavedEdits(formValuesOf(task, { deadline: '' }), task, [], null, 0)).toBe(true);
+  });
+
+  it('теги: добавленный, удалённый и переставленный — правки есть', () => {
+    const task = savedTask({ tags: ['работа', 'срочно'] });
+    expect(
+      hasUnsavedEdits(
+        formValuesOf(task, { tags: ['работа', 'срочно', 'новый'] }),
+        task,
+        [],
+        null,
+        0,
+      ),
+    ).toBe(true);
+    expect(hasUnsavedEdits(formValuesOf(task, { tags: ['работа'] }), task, [], null, 0)).toBe(true);
+    expect(
+      hasUnsavedEdits(formValuesOf(task, { tags: ['срочно', 'работа'] }), task, [], null, 0),
+    ).toBe(true);
+  });
+
+  it('легаси-перелив: описание длиннее лимита не считается правкой при открытии', () => {
+    const longDescription = 'а'.repeat(MAX_DESCRIPTION_LENGTH + 500);
+    const task = savedTask({ description: longDescription });
+    // Форма после эффекта перелива: поле = обрезок, файл = pending
+    const values = formValuesOf(task, {
+      description: longDescription.slice(0, MAX_DESCRIPTION_LENGTH),
+    });
+    expect(hasUnsavedEdits(values, task, [{ id: 'spill-file' }], 'spill-file', 0)).toBe(false);
+  });
+
+  it('легаси-перелив + реальная правка поверх — правки есть', () => {
+    const longDescription = 'а'.repeat(MAX_DESCRIPTION_LENGTH + 500);
+    const task = savedTask({ description: longDescription });
+    const values = formValuesOf(task, {
+      description: 'б' + longDescription.slice(1, MAX_DESCRIPTION_LENGTH),
+    });
+    expect(hasUnsavedEdits(values, task, [{ id: 'spill-file' }], 'spill-file', 0)).toBe(true);
+  });
+
+  it('вложение, добавленное пользователем — правки есть (файл-продолжение исключён)', () => {
+    const task = savedTask();
+    expect(hasUnsavedEdits(formValuesOf(task), task, [{ id: 'user-file' }], null, 0)).toBe(true);
+    // spillId исключает только файл-продолжение, не пользовательские
+    expect(
+      hasUnsavedEdits(formValuesOf(task), task, [{ id: 'spill' }, { id: 'user' }], 'spill', 0),
+    ).toBe(true);
+    // один только файл-продолжение — не правка
+    expect(hasUnsavedEdits(formValuesOf(task), task, [{ id: 'spill' }], 'spill', 0)).toBe(false);
+  });
+
+  it('вычеркнутое сохранённое вложение — правки есть', () => {
+    const task = savedTask();
+    expect(hasUnsavedEdits(formValuesOf(task), task, [], null, 2)).toBe(true);
+  });
+});
+// ============================================================
+// [END: Unit-тесты детекта несохранённых правок]
 // ============================================================
