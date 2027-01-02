@@ -18,6 +18,7 @@ import { registerCustomThemesIpc } from './ipc/customThemes';
 import { createDeadlineWatcher, type DeadlineWatcher } from './ipc/notifications';
 import { buildAppMenu } from './ipc/menu';
 import { setupInputContextMenu } from './ipc/contextMenu';
+import { registerFilesIpc } from './ipc/files';
 import {
   createMainWindow,
   createSplashWindow,
@@ -121,6 +122,9 @@ function bootstrap(): void {
   // Контекстное меню полей ввода (v1.33.0): язык читается из
   // настроек на каждом правом клике — смена применяется сразу
   setupInputContextMenu(win, () => readSettings().language);
+  // v1.39.0: чтение локальных файлов по пути из описания задачи
+  // (клик по пути в окне просмотра)
+  registerFilesIpc();
 
   watcher = createDeadlineWatcher({
     repository,

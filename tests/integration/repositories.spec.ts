@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
 import {
+  createAttachmentRepository,
   createBoardRepository,
   createColumnRepository,
   createCustomThemeRepository,
@@ -24,6 +25,7 @@ import {
   type TrashRepository,
 } from '../../electron/ipc/repositories';
 import { DAY_MS } from '../../src/lib/trash';
+import { MAX_ATTACHMENT_SIZE } from '../../src/types';
 import type { CustomThemeColors, TaskInput } from '../../src/types';
 
 let db: InstanceType<typeof Database>;
@@ -1630,6 +1632,60 @@ describe('TrashRepository — корзина (v1.37.0)', () => {
     expect(settings.read().trashRetention).toBe('7d');
     expect(() => settings.write({ trashRetention: 'мусор' })).toThrow();
     expect(settings.read().trashRetention).toBe('7d'); // не изменилось
+  });
+});
+describe('AttachmentRepository.updateData — правки текста (v1.39.0)', () => {
+  let attachments: ReturnType<typeof createAttachmentRepository>;
+
+  beforeEach(() => {
+    attachments = createAttachmentRepository(db);
+  });
+
+  it('перезапись данных обновляет size, сохраняет имя/MIME/дату', () => {
+    const task = repo.create(validInput, 'local');
+    const added = attachments.add(task.id, {
+      name: 'заметки.txt',
+      mime: 'text/plain',
+      data: new TextEncoder().encode('первая версия'),
+    });
+
+    const updated = attachments.updateData(
+      added.id,
+      new TextEncoder().encode('вторая, заметно длиннее версия'),
+    );
+
+    expect(updated.id).toBe(added.id);
+    expect(updated.name).toBe('заметки.txt');
+    expect(updated.mime).toBe('text/plain');
+    expect(updated.createdAt).toBe(added.createdAt);
+    expect(updated.size).toBe(
+      new TextEncoder().encode('вторая, заметно длиннее версия').byteLength,
+    );
+    expect(updated.size).not.toBe(added.size);
+    // данные реально заменены: base64 из dataUrl = исходным байтам
+    const url = attachments.dataUrl(added.id);
+    const decoded = Buffer.from(url.slice(url.indexOf(',') + 1), 'base64');
+    expect(new TextDecoder().decode(decoded)).toBe('вторая, заметно длиннее версия');
+  });
+
+  it('несуществующее вложение и мусорные данные — ошибки', () => {
+    const task = repo.create(validInput, 'local');
+    const added = attachments.add(task.id, {
+      name: 'a.txt',
+      mime: 'text/plain',
+      data: new TextEncoder().encode('x'),
+    });
+    expect(() => attachments.updateData('нет-такого', new Uint8Array([1]))).toThrow(
+      'Вложение не найдено',
+    );
+    expect(() => attachments.updateData(added.id, undefined as unknown as Uint8Array)).toThrow(
+      'Некорректные данные файла',
+    );
+    // превышение лимита вложения — ошибка с человеческим текстом
+    const huge = new Uint8Array(MAX_ATTACHMENT_SIZE + 1);
+    expect(() => attachments.updateData(added.id, huge)).toThrow(/МБ/);
+    // исходное вложение не пострадало
+    expect(attachments.list(task.id)[0].size).toBe(1);
   });
 });
 // ============================================================

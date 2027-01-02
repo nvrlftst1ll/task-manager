@@ -16,6 +16,7 @@ import type {
   CustomThemeInput,
   DeadlineNotification,
   ExportFormat,
+  LocalFileData,
   MenuAction,
   Settings,
   TrashEntry,
@@ -156,6 +157,15 @@ const api: TaskApi = {
       }),
     remove: (id: string): Promise<void> => ipcRenderer.invoke('attachments:remove', id),
     dataUrl: (id: string): Promise<string> => ipcRenderer.invoke('attachments:data-url', id),
+    updateData: (id: string, data: Uint8Array): Promise<TaskAttachment> =>
+      ipcRenderer.invoke('attachments:update-data', id, data),
+  },
+
+  // Локальные файлы по пути (v1.39.0): путь из описания задачи →
+  // данные для окна просмотра (видео/картинки/текст/pdf с диска)
+  files: {
+    read: (path: string): Promise<LocalFileData | null> =>
+      ipcRenderer.invoke('files:read', path),
   },
 
   // Экспорт задач/досок в zip-архив (v1.25.0): диалог сохранения в main

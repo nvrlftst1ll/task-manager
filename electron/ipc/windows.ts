@@ -411,6 +411,9 @@ export function createMainWindow(options: { waitForSplash?: boolean } = {}): Bro
       contextIsolation: true, // включён по умолчанию, но фиксируем явно
       nodeIntegration: false,
       sandbox: true,
+      // v1.39.0: встроенный PDF-просмотрщик Chromium (окно
+      // просмотра pdf-вложений — iframe с data:-URL)
+      plugins: true,
     },
   });
 

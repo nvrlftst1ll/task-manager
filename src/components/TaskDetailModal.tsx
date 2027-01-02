@@ -24,6 +24,8 @@ import { useTranslation } from '../lib/i18n';
 import { toggleCheckboxAt } from '../lib/markdown';
 import { resolveTagColor } from '../lib/tags';
 import { readAttachmentFile } from '../lib/attachments';
+import { classifyFileKind } from '../lib/fileKinds';
+import { useViewerStore } from '../store/viewerStore';
 import { getTaskApi } from '../lib/api';
 import { useColumnsStore } from '../store/columnsStore';
 import { useSessionStore } from '../store/sessionStore';
@@ -151,6 +153,32 @@ export function TaskDetailModal() {
     if (!profile) return;
     setTagColor(profile.id, tag, color).catch(() => undefined);
   };
+
+  // v1.39.0: открытие окна просмотра вложения из списка (клик по
+  // строке): вид определяет просмотрщик — картинка (лайтбокс с
+  // листанием всех картинок задачи), текст (правка + сохранение),
+  // pdf, видео/аудио (нативный плеер). «other» не кликабелен.
+  const openAttachmentViewer = (id: string, name: string, mime: string) => {
+    if (detailTaskId === null) return;
+    const kind = classifyFileKind(name, mime);
+    if (kind === 'other') return;
+    const openViewer = useViewerStore.getState().open;
+    if (kind === 'image') openViewer({ kind: 'image', taskId: detailTaskId, attachmentId: id });
+    else if (kind === 'text') openViewer({ kind: 'text', taskId: detailTaskId, attachmentId: id });
+    else if (kind === 'pdf') openViewer({ kind: 'pdf', taskId: detailTaskId, attachmentId: id });
+    else openViewer({ kind: 'media', taskId: detailTaskId, attachmentId: id });
+  };
+
+  // v1.39.0: правка текстового вложения в окне просмотра меняет его
+  // размер — перечитываем список, когда ревизия выросла
+  const attachmentRevision = useViewerStore((s) => s.attachmentRevision);
+  useEffect(() => {
+    if (detailTaskId === null) return;
+    getTaskApi()
+      .attachments.list(detailTaskId)
+      .then(setAttachments)
+      .catch(() => undefined);
+  }, [detailTaskId, attachmentRevision]);
 
   // Стабильное замыкание для MarkdownView (perfomance-review F6):
   // инлайн-колбэк побеждал memo и пересоздавал components-объект,
@@ -316,7 +344,11 @@ export function TaskDetailModal() {
                   Модал не перемонтируется: описание меняется текстом,
                   остальные поля (селект столбца и т.д.) сохраняют состояние. */}
               <div className="detail__desc">
-                <MarkdownView text={task.description} onToggleCheckbox={handleToggleCheckbox} />
+                <MarkdownView
+                  text={task.description}
+                  onToggleCheckbox={handleToggleCheckbox}
+                  mediaTaskId={detailTaskId ?? undefined}
+                />
               </div>
               {/* Копирование описания (v1.32.1): та же композиция, что
                   в форме задачи — ряд .field__desc-foot прижимает
@@ -352,6 +384,9 @@ export function TaskDetailModal() {
             onRemovePending={() => undefined}
             label={t('attachments.title', { count: attachments.length })}
             id="detail-attachments"
+            onOpenAttachment={(attachment) =>
+              openAttachmentViewer(attachment.id, attachment.name, attachment.mime)
+            }
           />
           {/*
           ============================================================

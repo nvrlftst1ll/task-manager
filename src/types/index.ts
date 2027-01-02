@@ -468,6 +468,22 @@ export interface TaskAttachment {
   createdAt: string;
 }
 
+/**
+ * Прочитанный локальный файл (v1.39.0): путь из описания задачи →
+ * данные для окна просмотра.
+ */
+export interface LocalFileData {
+  /** Абсолютный путь, из которого прочитан файл. */
+  path: string;
+  name: string;
+  mime: string;
+  size: number;
+  /** данные:application/…;base64,… */
+  dataUrl: string;
+  /** Сырые байты (текстовые файлы декодирует renderer). */
+  bytes: Uint8Array;
+}
+
 /** Данные для добавления вложения: байты файла + метаданные. */
 export interface TaskAttachmentInput {
   /**
@@ -711,6 +727,12 @@ export interface TrashEntry {
 export interface TaskApi {
   platform: string;
   /**
+   * Прочитанный локальный файл (v1.39.0): путь из описания задачи →
+   * данные для окна просмотра. bytes — для текста (UTF-8 решает
+   * renderer), dataUrl — для картинок/медиа/pdf.
+   */
+  // (тип LocalFileData объявлен рядом с TaskAttachment)
+  /**
    * Сигнал «renderer готов» для splash-экрана: main закрывает
    * заставку и показывает главное окно (IPC-канал 'app-ready').
    * Реализуется только preload'ом Electron; браузерный фолбэк
@@ -831,6 +853,21 @@ export interface TaskApi {
     remove(id: string): Promise<void>;
     /** data:-URL данных вложения (превью картинок, рендер markdown). */
     dataUrl(id: string): Promise<string>;
+    /**
+     * Перезаписывает данные существующего вложения (v1.39.0 —
+     * сохранение правок текстового файла из окна просмотра): имя
+     * и MIME сохраняются, size пересчитывается по данным.
+     */
+    updateData(id: string, data: Uint8Array): Promise<TaskAttachment>;
+  };
+  /**
+   * Локальные файлы по пути (v1.39.0): чтение файла с компьютера
+   * для окна просмотра (путь из описания задачи). Только в
+   * Electron-режиме — браузерный фолбэк не имеет доступа к диску.
+   */
+  files?: {
+    /** Прочитать файл по пути/файловой ссылке; null — не файл/нет доступа. */
+    read(path: string): Promise<LocalFileData | null>;
   };
   /** Экспорт задач/досок в zip-архив (v1.25.0): .json/.md + папка files/. */
   export: {

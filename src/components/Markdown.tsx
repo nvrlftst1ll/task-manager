@@ -19,16 +19,45 @@
 // lib/clipboard, успех — тост + краткая смена иконки). Табуляция
 // в поле описания (TaskFormModal) даёт код-блокам привычные
 // отступы прямо в редакторе.
+// v1.39.0: медиа в тексте — YouTube/видео-ссылки рендерятся
+// карточкой-плеером (клик — окно просмотра), «голые» пути к
+// локальным файлам становятся ссылками на время рендера
+// (linkifyLocalPaths; исходный текст не меняется), клик по
+// картинке-вложению открывает лайтбокс — когда передан
+// mediaTaskId (окно деталей), контекст пробрасывается в
+// рендереры ниже.
 // ============================================================
-import { memo, useEffect, useMemo, useRef, useState, isValidElement, type ReactNode } from 'react';
+import {
+  createContext,
+  memo,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  isValidElement,
+  type ReactNode,
+} from 'react';
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { ATTACHMENT_URL_PREFIX } from '../lib/attachments';
 import { copyTextToClipboard } from '../lib/clipboard';
+import { LOCAL_FILE_URL_PREFIX, linkifyLocalPaths, resolveLocalFilePath } from '../lib/localFiles';
+import { isHttpVideoUrl, parseYouTubeId } from '../lib/videoLinks';
 import { useUiStore } from '../store/uiStore';
 import { useTranslation } from '../lib/i18n';
+import { useViewerStore } from '../store/viewerStore';
 import { AttachmentImage } from './AttachmentImage';
-import { IconCheck, IconCopy } from './icons';
+import { VideoCard } from './viewer/VideoCard';
+import { IconCheck, IconCopy, IconFile } from './icons';
+
+/**
+ * Задача, чьи вложения открыты в контексте рендера (окно деталей):
+ * клик по картинке-вложению открывает лайтбокс с листанием всех
+ * картинок этой задачи. null (предпросмотр формы) — картинки
+ * неинтерактивны: задача ещё не сохранена, вложения pending.
+ */
+const MediaTaskContext = createContext<string | null>(null);
 
 interface MarkdownViewProps {
   /** Markdown-текст (пустая строка или одни пробелы — null). */
@@ -40,6 +69,12 @@ interface MarkdownViewProps {
    * рендерятся неинтерактивными (предпросмотр в форме задачи).
    */
   onToggleCheckbox?: (index: number) => void;
+  /**
+   * Задача, чьё описание рендерится (v1.39.0): клик по картинке-
+   * вложению открывает лайтбокс всех картинок задачи. Не передан
+   * (предпросмотр формы создания) — медиа неинтерактивно.
+   */
+  mediaTaskId?: string;
 }
 
 /**
@@ -49,6 +84,8 @@ interface MarkdownViewProps {
  */
 function markdownUrlTransform(url: string): string {
   if (url.startsWith(ATTACHMENT_URL_PREFIX)) return url;
+  // v1.39.0: рендерные ссылки на локальные файлы (linkifyLocalPaths)
+  if (url.startsWith(LOCAL_FILE_URL_PREFIX)) return url;
   return defaultUrlTransform(url);
 }
 
@@ -175,27 +212,96 @@ function CodeBlock({ children }: { children?: ReactNode }) {
  * Картинки attachment:<id> (вложения задачи, v1.25.0) рендерятся
  * AttachmentImage — асинхронная загрузка data:-URL из хранилища.
  */
+/**
+ * Картинка-вложение в контексте задачи: клик открывает лайтбокс
+ * (задача известна — контекст MediaTaskContext); без контекста
+ * (предпросмотр формы) — прежняя неинтерактивная картинка.
+ */
+function MarkdownAttachmentImage({ id, alt }: { id: string; alt: string }) {
+  const taskId = useContext(MediaTaskContext);
+  const openViewer = useViewerStore((s) => s.open);
+  if (taskId === null) {
+    return <AttachmentImage id={id} alt={alt} className="markdown__img" />;
+  }
+  return (
+    <span
+      className="markdown__image-link"
+      role="button"
+      tabIndex={0}
+      aria-label={alt}
+      onClick={() => openViewer({ kind: 'image', taskId, attachmentId: id })}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          openViewer({ kind: 'image', taskId, attachmentId: id });
+        }
+      }}
+    >
+      <AttachmentImage id={id} alt={alt} className="markdown__img" />
+    </span>
+  );
+}
+
+/**
+ * Ссылка на локальный файл (путь из описания): клик открывает окно
+ * просмотра через files.read; нативная навигация подавлена.
+ */
+function MarkdownLocalFileLink({
+  href,
+  path,
+  children,
+}: {
+  href: string;
+  path: string;
+  children: ReactNode;
+}) {
+  const openViewer = useViewerStore((s) => s.open);
+  return (
+    <a
+      href={href}
+      className="markdown__local-file"
+      onClick={(event) => {
+        event.preventDefault();
+        openViewer({ kind: 'local', path });
+      }}
+    >
+      <IconFile size={13} />
+      {children}
+    </a>
+  );
+}
+
 const markdownComponents: Components = {
   // Картинки: вложения — через AttachmentImage, внешние http(s) —
-  // обычным <img> (CSP их ограничивает локальными/data: адресами)
+  // обычным <img> (CSP их ограничивает локальными/data: адресами).
+  // v1.39.0: клик по картинке-вложению (когда известна задача —
+  // контекст окна деталей) открывает лайтбокс задачи
   img({ src, alt }) {
     if (typeof src === 'string' && src.startsWith(ATTACHMENT_URL_PREFIX)) {
-      return (
-        <AttachmentImage
-          id={src.slice(ATTACHMENT_URL_PREFIX.length)}
-          alt={alt ?? ''}
-          className="markdown__img"
-        />
-      );
+      const id = src.slice(ATTACHMENT_URL_PREFIX.length);
+      return <MarkdownAttachmentImage id={id} alt={alt ?? ''} />;
     }
     return <img src={src} alt={alt ?? ''} className="markdown__img" loading="lazy" />;
   },
-  // Ссылки: открываются в системном браузере (не в окне приложения).
-  // Опасные схемы (javascript: и пр.) уже вырезаны urlTransform —
-  // такой «адрес» приходит пустым, якорь не рендерим вовсе
+  // Ссылки (v1.39.0): видеоссылки — карточка-плеер с окном
+  // просмотра по клику; локальные пути — окно просмотра; прочие —
+  // системный браузер. Опасные схемы уже вырезаны urlTransform —
+  // пустой «адрес» не рендерим вовсе
   a({ children, href }) {
     if (!href) {
       return <>{children}</>;
+    }
+    const youTubeId = parseYouTubeId(href);
+    if (youTubeId !== null || isHttpVideoUrl(href)) {
+      return <VideoCard url={href} videoId={youTubeId} />;
+    }
+    const localPath = resolveLocalFilePath(href);
+    if (localPath !== null) {
+      return (
+        <MarkdownLocalFileLink href={href} path={localPath}>
+          {children}
+        </MarkdownLocalFileLink>
+      );
     }
     return (
       <a href={href} target="_blank" rel="noopener noreferrer">
@@ -268,9 +374,11 @@ const markdownComponents: Components = {
 function InteractiveMarkdownView({
   text,
   onToggleCheckbox,
+  mediaTaskId = null,
 }: {
   text: string;
   onToggleCheckbox: (index: number) => void;
+  mediaTaskId?: string | null;
 }) {
   const nextCheckboxIndex = useRef(0);
   // Сброс счётчика на каждый проход рендера — см. комментарий выше
@@ -301,15 +409,20 @@ function InteractiveMarkdownView({
     [onToggleCheckbox],
   );
 
+  // v1.39.0: «голые» пути к файлам становятся ссылками только на
+  // время рендера — исходный текст описания не меняется
+  const renderedText = useMemo(() => linkifyLocalPaths(text), [text]);
   return (
     <div className="markdown">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={components}
-        urlTransform={markdownUrlTransform}
-      >
-        {text}
-      </ReactMarkdown>
+      <MediaTaskContext.Provider value={mediaTaskId ?? null}>
+        <ReactMarkdown
+          remarkPlugins={[remarkGfm]}
+          components={components}
+          urlTransform={markdownUrlTransform}
+        >
+          {renderedText}
+        </ReactMarkdown>
+      </MediaTaskContext.Provider>
     </div>
   );
 }
@@ -325,6 +438,7 @@ function InteractiveMarkdownView({
 export const MarkdownView = memo(function MarkdownView({
   text,
   onToggleCheckbox,
+  mediaTaskId,
 }: MarkdownViewProps) {
   if (text.trim() === '') {
     return null;
@@ -332,19 +446,30 @@ export const MarkdownView = memo(function MarkdownView({
   // Интерактивная ветка отделена от статичной: у предпросмотра в
   // форме задачи (onToggleCheckbox не передан) рендер чек-боксов
   // и мемоизация компонентов остаются прежними — выключенные
-  // чек-боксы, никакой интерактивности в режиме «только посмотреть»
+  // чекбоксы, никакой интерактивности в режиме «только посмотреть»
   if (onToggleCheckbox !== undefined) {
-    return <InteractiveMarkdownView text={text} onToggleCheckbox={onToggleCheckbox} />;
+    return (
+      <InteractiveMarkdownView
+        text={text}
+        onToggleCheckbox={onToggleCheckbox}
+        mediaTaskId={mediaTaskId}
+      />
+    );
   }
+  // v1.39.0: пути → ссылки на время рендера; контекст задачи —
+  // для лайтбокса по клику на картинку-вложение
+  const renderedText = linkifyLocalPaths(text);
   return (
     <div className="markdown">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={markdownComponents}
-        urlTransform={markdownUrlTransform}
-      >
-        {text}
-      </ReactMarkdown>
+      <MediaTaskContext.Provider value={mediaTaskId ?? null}>
+        <ReactMarkdown
+          remarkPlugins={[remarkGfm]}
+          components={markdownComponents}
+          urlTransform={markdownUrlTransform}
+        >
+          {renderedText}
+        </ReactMarkdown>
+      </MediaTaskContext.Provider>
     </div>
   );
 });

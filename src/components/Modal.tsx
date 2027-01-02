@@ -91,11 +91,21 @@ export function Modal({
   const lastChildren = useRef(children);
   if (open) lastChildren.current = children;
 
-  // Esc закрывает окно; слушатель вешается только пока окно открыто
+  // Esc закрывает окно; слушатель вешается только пока окно открыто.
+  // v1.39.0: реагирует только ВЕРХНИЙ модал стека — окно просмотра
+  // поверх деталей закрывается само, не утаскивая детали (раньше у
+  // каждого окна был свой слушатель и Esc закрывал всё разом;
+  // вложенные диалоги обходили это ручным dismissible={false})
   useEffect(() => {
     if (!open || !dismissible) return;
     const handler = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key !== 'Escape') return;
+      const dialog = dialogRef.current;
+      if (dialog !== null && openModalStack[openModalStack.length - 1] !== dialog) {
+        // Не верхнее окно — Esc принадлежит тому, что сверху
+        return;
+      }
+      onClose();
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);

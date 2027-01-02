@@ -17,6 +17,7 @@ import {
   DEFAULT_SETTINGS,
   FONT_FAMILIES,
   LANGUAGES,
+  MAX_ATTACHMENT_SIZE,
   TAG_COLORS,
   TRASH_RETENTIONS,
   type Board,
@@ -1494,6 +1495,12 @@ export interface AttachmentRepository {
   dataUrl(id: string): string;
   /** Бинарные данные + MIME (экспорт задачи/доски). */
   getData(id: string): { mime: string; data: Uint8Array };
+  /**
+   * Перезаписывает данные вложения (v1.39.0 — сохранение правок
+   * текстового файла из окна просмотра): имя/MIME/дата сохраняются,
+   * size пересчитывается. Возвращает обновлённые метаданные.
+   */
+  updateData(id: string, data: Uint8Array): TaskAttachment;
 }
 
 /**
@@ -1514,6 +1521,14 @@ export function createAttachmentRepository(db: Database.Database): AttachmentRep
      VALUES (@id, @task_id, @name, @mime, @size, @data, @created_at)`,
   );
   const deleteAttachment = db.prepare('DELETE FROM task_attachments WHERE id = ?');
+  // v1.39.0: перезапись данных вложения (правки текста в окне
+  // просмотра) — атомарно одним UPDATE, метаданные кроме size живы
+  const updateAttachmentData = db.prepare(
+    'UPDATE task_attachments SET size = ?, data = ? WHERE id = ?',
+  );
+  const selectByIdMeta = db.prepare(
+    'SELECT id, task_id, name, mime, size, created_at FROM task_attachments WHERE id = ?',
+  );
 
   return {
     list(taskId: string): TaskAttachment[] {
@@ -1577,6 +1592,29 @@ export function createAttachmentRepository(db: Database.Database): AttachmentRep
           row.data.buffer.slice(row.data.byteOffset, row.data.byteOffset + row.data.byteLength),
         ),
       };
+    },
+
+    updateData(id: string, data: Uint8Array): TaskAttachment {
+      if (typeof id !== 'string' || id === '') {
+        throw new Error('Некорректный идентификатор вложения');
+      }
+      if (!(data instanceof Uint8Array)) {
+        throw new Error('Некорректные данные файла');
+      }
+      // Лимит вложения действует и на перезапись (окно просмотра
+      // не должно раздуть файл за пределы, которые держит база)
+      if (data.byteLength > MAX_ATTACHMENT_SIZE) {
+        throw new Error(`Файл больше ${Math.floor(MAX_ATTACHMENT_SIZE / (1024 * 1024))} МБ`);
+      }
+      const existing = selectByIdMeta.get(id) as AttachmentRow | undefined;
+      if (!existing) throw new Error('Вложение не найдено');
+      updateAttachmentData.run(
+        data.byteLength,
+        Buffer.from(data.buffer, data.byteOffset, data.byteLength),
+        id,
+      );
+      // size пересчитан — отдаём свежие метаданные строки
+      return rowToAttachment(selectByIdMeta.get(id) as AttachmentRow);
     },
   };
 }

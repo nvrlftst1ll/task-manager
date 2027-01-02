@@ -448,6 +448,87 @@ export function IconGithub({ size = 16, ...rest }: IconProps) {
   );
 }
 // ============================================================
+// [START: Иконки окна просмотра файлов (v1.39.0)]
+// ============================================================
+
+export function IconPlay({ size = 16, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <path d="M6 4.5v15l13-7.5-13-7.5z" />
+    </svg>
+  );
+}
+
+export function IconZoomIn({ size = 16, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <circle cx="11" cy="11" r="7" />
+      <path d="M21 21l-4.35-4.35" />
+      <path d="M11 8v6M8 11h6" />
+    </svg>
+  );
+}
+
+export function IconZoomOut({ size = 16, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <circle cx="11" cy="11" r="7" />
+      <path d="M21 21l-4.35-4.35" />
+      <path d="M8 11h6" />
+    </svg>
+  );
+}
+
+export function IconRotateLeft({ size = 16, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <path d="M2.5 2v6h6" />
+      <path d="M2.5 8a10 10 0 1 0 3-7.3L2.5 8" />
+    </svg>
+  );
+}
+
+export function IconRotateRight({ size = 16, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <path d="M21.5 2v6h-6" />
+      <path d="M21.5 8a10 10 0 1 1-3-7.3L21.5 8" />
+    </svg>
+  );
+}
+
+export function IconMaximize({ size = 16, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+      <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
+      <path d="M3 16v3a2 2 0 0 0 2 2h3" />
+      <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+    </svg>
+  );
+}
+
+export function IconChevronRight2({ size = 16, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <path d="M9 18l6-6-6-6" />
+    </svg>
+  );
+}
+
+export function IconEye({ size = 16, ...rest }: IconProps) {
+  return (
+    <svg {...svgProps(size)} {...rest}>
+      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+// ============================================================
+// [END: Иконки окна просмотра файлов]
+// ============================================================
+
+// ============================================================
 // [END: Иконки v1.25.0]
 // ============================================================
 // ============================================================

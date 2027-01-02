@@ -749,6 +749,21 @@ export function registerDatabaseIpc(
       return getAttachmentRepository().dataUrl(id);
     }),
   );
+
+  // v1.39.0: перезапись данных вложения — сохранение правок
+  // текстового файла из окна просмотра (байты — structured clone)
+  ipcMain.handle(
+    'attachments:update-data',
+    logErrors((_event: IpcMainInvokeEvent, id: unknown, data: unknown) => {
+      if (typeof id !== 'string' || id === '') {
+        throw new Error('Некорректный идентификатор вложения');
+      }
+      if (!(data instanceof Uint8Array)) {
+        throw new Error('Некорректные данные файла');
+      }
+      return getAttachmentRepository().updateData(id, data);
+    }),
+  );
   // ==========================================
   // [END: Вложения задач]
   // ==========================================

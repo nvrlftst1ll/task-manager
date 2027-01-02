@@ -659,6 +659,7 @@ const ru = {
   'attachments.hint':
     'Файлы, картинки и скриншоты — до 10 МБ на файл. Перетащите или вставьте из буфера (Ctrl+V).',
   'attachments.removeLabel': 'Убрать вложение {name}',
+  'attachments.openLabel': 'Открыть вложение {name}',
   'detail.export': 'Экспорт',
 
   // v1.25.0 — экспорт в архив
@@ -681,6 +682,44 @@ const ru = {
   'export.failed': 'Не удалось собрать архив',
 
   // v1.25.0 — тосты новых фич
+  // Окно просмотра файлов (v1.39.0): картинки, текст, pdf, видео
+  'viewer.titleFile': 'Просмотр файла',
+  'viewer.titleVideo': 'Просмотр видео',
+  'viewer.loading': 'Открываю файл…',
+  'viewer.openFailed': 'Не удалось открыть файл',
+  'viewer.imageMissing': 'Картинка недоступна',
+  'viewer.imagePrev': 'Предыдущая картинка',
+  'viewer.imagePrevAria': 'Предыдущая картинка',
+  'viewer.imageNext': 'Следующая картинка',
+  'viewer.imageNextAria': 'Следующая картинка',
+  'viewer.zoomIn': 'Приблизить',
+  'viewer.zoomInAria': 'Приблизить',
+  'viewer.zoomOut': 'Отдалить',
+  'viewer.zoomOutAria': 'Отдалить',
+  'viewer.fit': 'Вписать в окно',
+  'viewer.fitAria': 'Вписать в окно',
+  'viewer.rotateLeft': 'Повернуть влево',
+  'viewer.rotateLeftAria': 'Повернуть влево на 90°',
+  'viewer.rotateRight': 'Повернуть вправо',
+  'viewer.rotateRightAria': 'Повернуть вправо на 90°',
+  'viewer.textChars': 'символов: {count}',
+  'viewer.textPreview': 'Предпросмотр',
+  'viewer.textSaved': 'Файл сохранён',
+  'viewer.textSaveFailed': 'Не удалось сохранить файл',
+  'viewer.textAreaAria': 'Текст файла {name}',
+  'viewer.textNotUtf8': 'Файл не в UTF-8 — открыт только для чтения',
+  'viewer.localReadOnly': 'Файл с компьютера открыт только для чтения',
+  'viewer.localUnsupported':
+    'Файлы с компьютера открываются в приложении (Electron), не в браузере',
+  'viewer.localNotFound': 'Файл не найден или недоступен для чтения',
+  'viewer.videoAria': 'Видео {name}',
+
+  // Видеоссылки в описании (v1.39.0): карточка-плеер
+  'markdown.videoTitle': 'Видео: {host}',
+  'markdown.videoOpen': 'Смотреть в окне приложения',
+  'markdown.videoOpenAria': 'Открыть видео {url} в окне приложения',
+  'markdown.videoThumbAlt': 'Превью видео {host}',
+
   'toast.profileUpdated': 'Профиль обновлён',
   'toast.boardsLoadFailed': 'Не удалось загрузить доски',
   'toast.boardCreated': 'Доска создана',
@@ -1357,6 +1396,7 @@ const en: Record<TranslationKey, string> = {
   'attachments.hint':
     'Files, images and screenshots — up to 10 MB each. Drag & drop or paste from the clipboard (Ctrl+V).',
   'attachments.removeLabel': 'Remove attachment {name}',
+  'attachments.openLabel': 'Open attachment {name}',
   'detail.export': 'Export',
 
   // v1.25.0 — export to archive
@@ -1379,6 +1419,44 @@ const en: Record<TranslationKey, string> = {
   'export.failed': 'Failed to build the archive',
 
   // v1.25.0 — new feature toasts
+  // File viewer window (v1.39.0): images, text, pdf, video
+  'viewer.titleFile': 'File viewer',
+  'viewer.titleVideo': 'Video viewer',
+  'viewer.loading': 'Opening the file…',
+  'viewer.openFailed': 'Failed to open the file',
+  'viewer.imageMissing': 'Image is unavailable',
+  'viewer.imagePrev': 'Previous image',
+  'viewer.imagePrevAria': 'Previous image',
+  'viewer.imageNext': 'Next image',
+  'viewer.imageNextAria': 'Next image',
+  'viewer.zoomIn': 'Zoom in',
+  'viewer.zoomInAria': 'Zoom in',
+  'viewer.zoomOut': 'Zoom out',
+  'viewer.zoomOutAria': 'Zoom out',
+  'viewer.fit': 'Fit to window',
+  'viewer.fitAria': 'Fit to window',
+  'viewer.rotateLeft': 'Rotate left',
+  'viewer.rotateLeftAria': 'Rotate left by 90°',
+  'viewer.rotateRight': 'Rotate right',
+  'viewer.rotateRightAria': 'Rotate right by 90°',
+  'viewer.textChars': 'characters: {count}',
+  'viewer.textPreview': 'Preview',
+  'viewer.textSaved': 'File saved',
+  'viewer.textSaveFailed': 'Failed to save the file',
+  'viewer.textAreaAria': 'Text of the file {name}',
+  'viewer.textNotUtf8': 'The file is not UTF-8 — opened read-only',
+  'viewer.localReadOnly': 'A file from this computer is opened read-only',
+  'viewer.localUnsupported':
+    'Files from this computer open in the app (Electron), not in the browser',
+  'viewer.localNotFound': 'The file was not found or is not readable',
+  'viewer.videoAria': 'Video {name}',
+
+  // Video links in descriptions (v1.39.0): player card
+  'markdown.videoTitle': 'Video: {host}',
+  'markdown.videoOpen': 'Watch in the app window',
+  'markdown.videoOpenAria': 'Open the video {url} in the app window',
+  'markdown.videoThumbAlt': 'Video thumbnail {host}',
+
   'toast.profileUpdated': 'Profile updated',
   'toast.boardsLoadFailed': 'Failed to load boards',
   'toast.boardCreated': 'Board created',

@@ -33,6 +33,7 @@ import {
   type CustomTheme,
   type CustomThemeInput,
   type ExportFormat,
+  MAX_ATTACHMENT_SIZE,
   type FontFamily,
   type Language,
   type Settings,
@@ -1648,7 +1649,48 @@ export class LocalStorageApi implements TaskApi {
       if (!record) throw new Error('Вложение не найдено');
       return `data:${record.mime};base64,${record.data}`;
     },
+
+    // v1.39.0: перезапись данных вложения (правки текста в окне
+    // просмотра) — base64 пересобирается, size пересчитывается;
+    // имя/MIME/дата остаются (зеркалит updateData репозитория)
+    updateData: async (id: string, data: Uint8Array): Promise<TaskAttachment> => {
+      if (typeof id !== 'string' || id === '') {
+        throw new Error('Некорректный идентификатор вложения');
+      }
+      if (!(data instanceof Uint8Array)) {
+        throw new Error('Некорректные данные файла');
+      }
+      if (data.byteLength > MAX_ATTACHMENT_SIZE) {
+        throw new Error(`Файл больше ${Math.floor(MAX_ATTACHMENT_SIZE / (1024 * 1024))} МБ`);
+      }
+      const attachments = this.readAttachments();
+      const index = attachments.findIndex((a) => a.id === id);
+      if (index === -1) throw new Error('Вложение не найдено');
+      const record = attachments[index];
+      const updated: StoredAttachment = {
+        ...record,
+        size: data.byteLength,
+        data: bytesToBase64(data),
+      };
+      const next = [...attachments];
+      next[index] = updated;
+      this.writeAttachments(next);
+      return {
+        id: updated.id,
+        taskId: updated.taskId,
+        name: updated.name,
+        mime: updated.mime,
+        size: updated.size,
+        createdAt: updated.createdAt,
+      };
+    },
   };
+
+  /**
+   * Локальные файлы по пути (v1.39.0): браузерный фолбэк не имеет
+   * доступа к диску — канал отсутствует (файл?: в контракте
+   * TaskApi), окно просмотра покажет поясняющую ошибку.
+   */
 
   /** Экспорт в zip (v1.25.0): сборка локально + скачивание Blob-ом. */
   readonly export = {

@@ -14,6 +14,7 @@ import {
   readAttachmentFile,
   type PendingAttachment,
 } from '../lib/attachments';
+import { classifyFileKind } from '../lib/fileKinds';
 import { getCurrentLanguage, t, useTranslation } from '../lib/i18n';
 import { useUiStore } from '../store/uiStore';
 import { AttachmentImage } from './AttachmentImage';
@@ -22,6 +23,12 @@ import { IconFile, IconImage, IconPaperclip, IconX } from './icons';
 interface AttachmentsFieldProps {
   /** Сохранённые вложения задачи (окно деталей/редактирование). */
   existing: ReadonlyArray<TaskAttachment>;
+  /**
+   * Открыть вложение в окне просмотра (v1.39.0): клик по строке.
+   * Не передан (форма задачи) — строки не кликабельны: pending
+   * вложения ещё не сохранены, смотреть нечего.
+   */
+  onOpenAttachment?: (attachment: TaskAttachment) => void;
   /** Ещё не загруженные вложения (состояние формы создания). */
   pending: ReadonlyArray<PendingAttachment>;
   /** Выбрать файлы (input/drop/paste) — форма складывает их в pending. */
@@ -46,6 +53,7 @@ export function AttachmentsField({
   onAddFiles,
   onRemoveExisting,
   onRemovePending,
+  onOpenAttachment,
   label,
   id = 'task-attachments',
 }: AttachmentsFieldProps) {
@@ -103,9 +111,7 @@ export function AttachmentsField({
 
       <div
         className={
-          existing.length + pending.length === 0
-            ? 'attachments attachments--empty'
-            : 'attachments'
+          existing.length + pending.length === 0 ? 'attachments attachments--empty' : 'attachments'
         }
         onDrop={handleDrop}
         onDragOver={handleDragOver}
@@ -128,42 +134,71 @@ export function AttachmentsField({
 
         {existing.length + pending.length > 0 && (
           <ul className="attachments__list">
-            {existing.map((attachment) => (
-              <li key={attachment.id} className="attachments__item">
-                {attachment.mime.startsWith('image/') ? (
-                  <span className="attachments__thumb">
-                    <AttachmentImage id={attachment.id} alt={attachment.name} />
-                  </span>
-                ) : (
-                  <span className="attachments__icon">
-                    <IconFile size={16} />
-                  </span>
-                )}
-                <span className="attachments__meta">
-                  <span className="attachments__name" title={attachment.name}>
-                    {attachment.name}
-                  </span>
-                  <span className="attachments__size">
-                    {formatAttachmentSize(attachment.size)}
-                  </span>
-                </span>
-                <button
-                  type="button"
-                  className="icon-btn attachments__remove"
-                  onClick={() => onRemoveExisting(attachment.id)}
-                  aria-label={removeLabel(attachment.name)}
-                  title={removeLabel(attachment.name)}
+            {existing.map((attachment) => {
+              // v1.39.0: просматриваемые вложения открываются кликом
+              // по строке («other» — файлы без просмотрщика — нет)
+              const viewable =
+                onOpenAttachment !== undefined &&
+                classifyFileKind(attachment.name, attachment.mime) !== 'other';
+              const openLabel = t('attachments.openLabel', { name: attachment.name });
+              return (
+                <li
+                  key={attachment.id}
+                  className={
+                    viewable ? 'attachments__item attachments__item--viewable' : 'attachments__item'
+                  }
+                  onClick={viewable ? () => onOpenAttachment?.(attachment) : undefined}
+                  role={viewable ? 'button' : undefined}
+                  tabIndex={viewable ? 0 : undefined}
+                  aria-label={viewable ? openLabel : undefined}
+                  title={viewable ? openLabel : undefined}
+                  onKeyDown={
+                    viewable
+                      ? (event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            onOpenAttachment?.(attachment);
+                          }
+                        }
+                      : undefined
+                  }
                 >
-                  <IconX size={13} />
-                </button>
-              </li>
-            ))}
+                  {attachment.mime.startsWith('image/') ? (
+                    <span className="attachments__thumb">
+                      <AttachmentImage id={attachment.id} alt={attachment.name} />
+                    </span>
+                  ) : (
+                    <span className="attachments__icon">
+                      <IconFile size={16} />
+                    </span>
+                  )}
+                  <span className="attachments__meta">
+                    <span className="attachments__name" title={attachment.name}>
+                      {attachment.name}
+                    </span>
+                    <span className="attachments__size">
+                      {formatAttachmentSize(attachment.size)}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className="icon-btn attachments__remove"
+                    onClick={(event) => {
+                      // Клик по крестику не открывает просмотрщик
+                      event.stopPropagation();
+                      onRemoveExisting(attachment.id);
+                    }}
+                    aria-label={removeLabel(attachment.name)}
+                    title={removeLabel(attachment.name)}
+                  >
+                    <IconX size={13} />
+                  </button>
+                </li>
+              );
+            })}
 
             {pending.map((attachment) => (
-              <li
-                key={attachment.id}
-                className="attachments__item attachments__item--pending"
-              >
+              <li key={attachment.id} className="attachments__item attachments__item--pending">
                 {attachment.dataUrl !== null ? (
                   <span className="attachments__thumb">
                     <img src={attachment.dataUrl} alt={attachment.name} />
@@ -181,9 +216,7 @@ export function AttachmentsField({
                   <span className="attachments__name" title={attachment.name}>
                     {attachment.name}
                   </span>
-                  <span className="attachments__size">
-                    {formatAttachmentSize(attachment.size)}
-                  </span>
+                  <span className="attachments__size">{formatAttachmentSize(attachment.size)}</span>
                 </span>
                 <button
                   type="button"
@@ -225,7 +258,9 @@ export async function appendPendingFiles(
     } catch (error) {
       console.error('[attachments] не удалось прочитать файл:', error);
       showToast(
-        error instanceof Error ? error.message : t(getCurrentLanguage(), 'toast.attachmentReadFailed'),
+        error instanceof Error
+          ? error.message
+          : t(getCurrentLanguage(), 'toast.attachmentReadFailed'),
         'error',
       );
     }

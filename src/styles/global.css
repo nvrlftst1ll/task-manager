@@ -4593,6 +4593,353 @@ button.tag-chip:hover {
   border-radius: var(--radius-lg);
 }
 
+/* ---------- Окно просмотра файлов (v1.39.0) ----------
+   Модал .viewer-modal почти на весь экран; тела по видам: сцена
+   картинок (скролл + transform), текст (редактор), медиа (плеер),
+   YouTube (iframe 16:9), pdf (iframe на всю высоту). */
+.viewer-modal .modal__body {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.viewer {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  height: calc(88vh - 60px);
+}
+
+.viewer__loading,
+.viewer__empty {
+  margin: 0;
+  padding: var(--space-14) var(--space-7);
+  font-size: var(--text-md);
+  color: var(--text-muted);
+  text-align: center;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+}
+
+/* Картинки: сцена со скроллом (зум/поворот), тулбар снизу */
+.viewer__stage {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  place-items: center;
+  background:
+    linear-gradient(
+      45deg,
+      color-mix(in srgb, var(--text) 4%, transparent) 25%,
+      transparent 25%,
+      transparent 75%,
+      color-mix(in srgb, var(--text) 4%, transparent) 75%
+    ),
+    linear-gradient(
+      45deg,
+      color-mix(in srgb, var(--text) 4%, transparent) 25%,
+      transparent 25%,
+      transparent 75%,
+      color-mix(in srgb, var(--text) 4%, transparent) 75%
+    );
+  background-size: 24px 24px;
+  background-position:
+    0 0,
+    12px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  margin: var(--space-4);
+}
+
+.viewer__image {
+  max-width: none;
+  box-shadow: var(--shadow-md, 0 4px 16px rgba(0, 0, 0, 0.18));
+  transition: transform 0.12s ease-out;
+  user-select: none;
+}
+
+.viewer__toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+
+.viewer__name {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 40%;
+}
+
+.viewer__counter,
+.viewer__zoom-value {
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.viewer__toolbar-spacer {
+  flex: 1;
+}
+
+.viewer__nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 36px;
+  height: 36px;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  z-index: 5;
+}
+
+.viewer__nav--prev {
+  left: var(--space-4);
+}
+
+.viewer__nav--next {
+  right: var(--space-4);
+}
+
+/* Текст: голова (счётчик/подсказка/кнопки) + редактор */
+.viewer__text-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  flex-wrap: wrap;
+}
+
+.viewer__meta {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.viewer__readonly-note {
+  font-size: var(--text-sm);
+  color: var(--accent);
+}
+
+.viewer__textarea {
+  flex: 1;
+  min-height: 0;
+  margin: 0 var(--space-4) var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  color: var(--text);
+  font-family: var(--font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  resize: none;
+  outline: none;
+}
+
+.viewer__textarea:focus-visible {
+  border-color: var(--accent);
+}
+
+.viewer__text-preview {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 var(--space-4) var(--space-4);
+  padding: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+}
+
+/* Медиа: плеер по центру, максимум — область окна */
+.viewer--media,
+.viewer--youtube,
+.viewer--pdf {
+  justify-content: center;
+}
+
+.viewer__video {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  max-height: 100%;
+  margin: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: #000;
+}
+
+.viewer__audio {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-5);
+  padding: var(--space-6);
+}
+
+.viewer__audio-element {
+  width: min(560px, 90%);
+}
+
+.viewer__youtube-frame {
+  /* 16:9 — стандартный адаптивный видео-бокс: ширина задаёт
+     высоту, max-height страхует низкие окна (aspect-ratio сам
+     пересчитает ширину); width:auto в flex-колонке схлопывался
+     до нуля — находка e2e: iframe был «hidden» */
+  position: relative;
+  margin: var(--space-4);
+  width: 100%;
+  max-width: calc((100% - var(--space-8)) * 1.6);
+  aspect-ratio: 16 / 9;
+  max-height: 100%;
+  align-self: center;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: #000;
+}
+
+.viewer__youtube-frame iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.viewer__pdf-frame {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  margin: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--panel-alt);
+}
+
+/* Карточка-плеер видеоссылки в описании (v1.39.0) */
+.video-card {
+  display: block;
+  margin: var(--space-3) 0;
+  max-width: 420px;
+}
+
+.video-card__button {
+  display: flex;
+  gap: var(--space-4);
+  width: 100%;
+  padding: var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  cursor: pointer;
+  text-align: left;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+
+.video-card__button:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+
+.video-card__thumb {
+  position: relative;
+  flex: none;
+  width: 96px;
+  height: 54px;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  display: grid;
+  place-items: center;
+}
+
+.video-card__thumb img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.video-card__thumb-fallback {
+  color: var(--text-muted);
+}
+
+.video-card__play {
+  position: absolute;
+  right: var(--space-2);
+  bottom: var(--space-2);
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+}
+
+.video-card__meta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  justify-content: center;
+}
+
+.video-card__title {
+  font-size: var(--text-sm);
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.video-card__hint {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+/* Ссылка на локальный файл в описании (v1.39.0) */
+.markdown__local-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Кликабельная картинка-вложение в описании (v1.39.0) */
+.markdown__image-link {
+  display: inline-block;
+  cursor: zoom-in;
+  border-radius: var(--radius-sm);
+}
+
+.markdown__image-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Строка вложения с просмотром (v1.39.0) */
+.attachments__item--viewable {
+  cursor: pointer;
+}
+
+.attachments__item--viewable:hover {
+  border-color: var(--accent);
+}
+
 /* ---------- Корзина (v1.37.0) ----------
    Строки, шапка и пустое состояние переиспользуют классы архива
    (.archive__row и соседи) — общий «список карточек» окон; здесь

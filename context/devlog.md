@@ -3888,3 +3888,104 @@ typecheck / lint / unit / integration / build после каждой.
 - Инициализация проекта: каркас Electron + React + Vite, tsconfig-схема
   (renderer / electron), ESLint + Prettier, .gitignore, .env.example,
   скрипты dev/build/start/dist.
+
+## [Доставка] - 2027-01-02 — v1.39.0: просмотр файлов — вложения, текст с правкой, картинки, видео
+
+Запрос (задача-вложение): «Добавь возможность просматривать
+изображения/текстовые файлы/видео из раздела вложений и описания
+задачи» — с уточнениями: локальное видео и пути в описании
+просматриваются, YouTube-ссылки рендерятся плеером с окном
+просмотра, текст (txt, pdf, markdown) — привычное окно чтения/
+правки, картинки — просмотрщик с зумом, поворотом на 90° и
+листанием нескольких вложений.
+
+**Диагностика до кода.** Зонд живого приложения до встройки:
+голая ссылка «https://example.com/demo.mp4» в описании уже тогда
+подсказала главную ловушку линкфикации (ERR-039), а Esc поверх
+двух модалок — вторую (ERR-041). Оба бага пойманы до доставки
+гейтами и зондами, оба закрыты в этом релизе.
+
+**Чистые ядра (unit + fuzz, без DOM/Node).** Четыре модуля:
+fileKinds (классификация имени+MIME → image/video/audio/pdf/text/
+other), localFiles (распознавание путей Windows/UNC/Unix/~/
+file:///localfile:, политика чтения: вид + лимит 8/32/64 МБ +
+MIME по расширению, линкфикация «голых» путей в рендере —
+fence/инлайн-код/markdown-ссылки не трогаются, идемпотентно,
+с границей слева против разрыва URL), videoLinks (все формы
+YouTube → id, прямые медиа-URL, embed/thumb), imageViewer
+(мультипликативный зум ×1.25 — первая редакция с фиксированным
+геометрическим рядом давала асимметрию 1→1.164→0.93, находка
+e2e; поворот кратно 90°, «вписать в окно», размеры при повороте).
+
+**Стор и окно.** viewerStore (Zustand): ViewerTarget — вложение
+{kind, taskId, attachmentId} | локальный путь | video-url |
+youtube; attachmentRevision — после сохранения текста детали
+перечитывают список (размер файла). ViewerModal грузит данные
+по адресу: вложения — из БД (dataUrl → байты), локальные —
+files:read, затем раскладывает на ImageViewer (лайтбокс: зум
+кнопками/колесом/клавишами, поворот, fit, листание всех картинок
+задачи, счётчик), TextViewer (textarea + Tab, счётчик символов,
+у markdown — предпросмотр, «Сохранить» = attachments.updateData,
+битый UTF-8 — lossy-декод с пометкой «только чтение»), MediaViewer
+(<video>/<audio>, YouTube iframe, pdf через встроенный просмотрщик
+Chromium — plugins: true). Ошибки канала — человеческим текстом
+(«Файл «…» не найден»), без префикса «Error invoking remote
+method…».
+
+**Описание как источник медиа.** Markdown-рендер получил
+MediaTaskContext (taskId для лайтбокса по клику на inline-картинку),
+linkifyLocalPaths только для РЕНДЕРА (исходный текст не меняется),
+VideoCard для YouTube/прямых ссылок (превью i.ytimg.com с
+фолбэком на иконку, клик — окно просмотра), MarkdownLocalFileLink
+(localfile: → files:read). CSP расширен точечно: img-src
+i.ytimg.com, media-src data:/blob:/https:, frame-src data: +
+youtube.com/youtube-nocookie.com.
+
+**IPC.** electron/ipc/files.ts: канал files:read — resolveLocalFilePath
+→ политика (белый список видов, лимиты) → fs.stat/размер → readFile
+→ dataUrl+bytes; русские ошибки пользователю. Клад данных:
+attachments:update-data (валидация id/байтов, MAX_ATTACHMENT_SIZE),
+байты перекодируются через bytesToBase64, фолбэк localStorage —
+тот же контракт. Мост типизирован `const api: TaskApi` (урок
+ERR-038), сброс viewerStore при выходе из профиля.
+
+**Esc и стек модалок (ERR-041).** Modal теперь закрывает по Esc
+только верхнюю модалку openModalStack — раньше N окон реагировали
+на одно нажатие разом; обходной dismissible={false} для вложенных
+окон больше не нужен.
+
+**Проверки.** typecheck 0/0, ESLint 0, prettier чисто, audit
+(prod) 0 уязвимостей; unit 588/588 (+32: fileViewers 22,
+videoLinks 10); fuzz 74/74 в ОБОИХ режимах (+11: политика⇔видимость,
+round-trip пути, идемпотентная линкфикация, зум/поворот/fit,
+YouTube id); integration 132/132 (+2: updateData — перезапись
+данных и ошибки); e2e 29/29 (+1 тест просмотра: карточки YouTube/
+mp4, txt правка+сохранение, лайтбокс зум/поворот/листание,
+локальный путь read-only); verify-file-viewers.mjs — 22/22 (txt
+правка/сохранение/переоткрытие/Esc-стек, md-предпросмотр, лайтбокс,
+видео-вложение, YouTube→iframe, mp4→video, локальный путь,
+несуществующий путь, zip некликабелен). Скриншоты сняты с
+собранного приложения (детали с карточками-плеерами; лайтбокс
+с зумом).
+
+**Ошибки выпуска:** ERR-039 (линкфикация рвала голые URL —
+граница слева), ERR-040 (потерян уровень экранирования при
+встройке границы — тело паттерна развалилось, поймано unit-гейтом),
+ERR-041 (Esc закрывал весь стек модалок). Попутные находки
+гейтов: асимметрия зума (переработан в мультипликативный),
+width:auto у YouTube-iframe схлопывался (aspect-ratio 16/9),
+префикс IPC в тексте ошибки (очищен) — в delivery не входили,
+исправлены до сборки.
+
+Артефакты по скиллу: CHANGELOG [1.39.0] (Added/Fixed), testlog
+(+7 строк), dialog (запись выпуска), MANIFEST и readme
+актуализированы, версия 1.39.0. Новые файлы: src/lib/fileKinds.ts,
+src/lib/localFiles.ts, src/lib/videoLinks.ts, src/lib/imageViewer.ts,
+src/store/viewerStore.ts, src/components/viewer/ (ViewerModal,
+ImageViewer, TextViewer, MediaViewer, VideoCard), electron/ipc/files.ts,
+tests/unit/fileViewers.spec.ts, tests/unit/videoLinks.spec.ts,
+tests/fuzz/viewers.fuzz.spec.ts, tests/e2e/verify-file-viewers.mjs;
+остальное — правки существующих (Markdown, TaskDetailModal,
+AttachmentsField, Modal, App, icons, i18n, global.css, index.html,
+electron main/windows/preload/database/repositories, localStorageApi,
+sessionStore, app.spec.ts, integration-спека).

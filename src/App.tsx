@@ -36,6 +36,7 @@ import { ConfirmDialog } from './components/ConfirmDialog';
 import { OnboardingModal } from './components/OnboardingModal';
 import { ArchiveModal } from './components/ArchiveModal';
 import { TrashModal } from './components/TrashModal';
+import { ViewerModal } from './components/viewer/ViewerModal';
 import { SettingsModal } from './components/SettingsModal';
 import { ProfileModal } from './components/ProfileModal';
 import { BoardNameModal } from './components/BoardNameModal';
@@ -237,6 +238,7 @@ export default function App() {
       <BoardNameModal />
       <BoardDeleteConfirm />
       <ExportDialog />
+      <ViewerModal />
     </div>
   );
 }

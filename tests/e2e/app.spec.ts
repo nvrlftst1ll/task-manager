@@ -27,6 +27,7 @@
 import { test, expect } from '@playwright/test';
 import { _electron as electron } from 'playwright';
 import type { ElectronApplication, Page } from 'playwright';
+import * as fs from 'node:fs';
 
 // На CI Electron работает в xvfb: сандбокс и GPU недоступны
 const CI_ARGS = process.env.CI ? ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'] : [];
@@ -667,6 +668,126 @@ test('нативное меню правки текста: поля ввода �
   log = await readMenuLog();
   expect(log).toHaveLength(1);
   expect(log[0][0]).toMatchObject({ role: 'copy', label: 'Копировать' });
+
+  await app.close();
+});
+
+test('просмотр файлов: вложения, текст с правкой, картинки, YouTube (v1.39.0)', async () => {
+  const app = await launchApp();
+  const window = await mainWindow(app);
+  await window.waitForLoadState('domcontentloaded');
+  await signInAndOnboard(window);
+
+  // Локальный файл для сценария «путь в описании»: тест живёт в
+  // Node — создаём настоящий файл в песочнице обычным fs
+  const localDir = `/tmp/e2e-viewer-${Date.now()}`;
+  const localPath = `${localDir}/note.txt`;
+  fs.mkdirSync(localDir, { recursive: true });
+  fs.writeFileSync(localPath, 'Текст из файла на компьютере', 'utf-8');
+
+  // Задача с YouTube-ссылкой и путём в описании; вложения кладём
+  // напрямую через API (две картинки + текстовый файл)
+  const uniqueTitle = `E2E-просмотр-${Date.now()}`;
+  await window.keyboard.press('Control+n');
+  await window.getByRole('dialog', { name: 'Новая задача' }).waitFor({ timeout: 5000 });
+  await window.getByPlaceholder('Что нужно сделать?').fill(uniqueTitle);
+  await window
+    .getByPlaceholder('Детали, ссылки, критерии готовности…')
+    .fill(
+      `Видео с ревью: https://www.youtube.com/watch?v=dQw4w9WgXcQ\nЛокальная заметка: ${localPath}`,
+    );
+  await taskFormSubmitButton(window).click();
+  await window.locator('.task-card', { hasText: uniqueTitle }).waitFor({ timeout: 5000 });
+
+  // Вложения через API: минимальные PNG (1×1) + текстовый файл
+  await window.evaluate(async (title) => {
+    const api = window.taskApi;
+    const ownerId = localStorage.getItem('tm:session');
+    const tasks = await api.tasks.list(ownerId);
+    const task = tasks.find((item) => item.title === title);
+    if (!task) throw new Error('задача не найдена');
+    const pngBase64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const png = Uint8Array.from(atob(pngBase64), (c) => c.charCodeAt(0));
+    await api.attachments.add(task.id, { name: 'первая.png', mime: 'image/png', data: png });
+    await api.attachments.add(task.id, { name: 'вторая.png', mime: 'image/png', data: png });
+    const text = new TextEncoder().encode('версия один');
+    await api.attachments.add(task.id, { name: 'заметка.txt', mime: 'text/plain', data: text });
+  }, uniqueTitle);
+
+  // Детали задачи
+  await window.locator('.task-card', { hasText: uniqueTitle }).first().click();
+  const details = window.getByRole('dialog', { name: 'Детали задачи' });
+  await details.waitFor({ timeout: 5000 });
+
+  // 1. Карточка-плеер вместо голой YouTube-ссылки; клик открывает
+  //    окно просмотра с iframe-плеером
+  const videoCard = details.locator('.video-card__button').first();
+  await expect(videoCard).toBeVisible();
+  await expect(videoCard.locator('.video-card__title')).toContainText('youtube.com');
+  await videoCard.click();
+  const videoViewer = window.getByRole('dialog', { name: 'Просмотр видео' });
+  await expect(videoViewer).toBeVisible({ timeout: 5000 });
+  await expect(videoViewer.locator('iframe[src*="youtube.com/embed"]')).toBeVisible();
+  await window.keyboard.press('Escape');
+  await videoViewer.waitFor({ state: 'detached', timeout: 5000 });
+
+  // 2. Текстовое вложение: правка + сохранение + перечитывание
+  const textRow = details
+    .locator('.attachments__item--viewable', { hasText: 'заметка.txt' })
+    .first();
+  await textRow.click();
+  const fileViewer = window.getByRole('dialog', { name: 'Просмотр файла' });
+  await expect(fileViewer).toBeVisible({ timeout: 5000 });
+  const textArea = fileViewer.locator('textarea');
+  await expect(textArea).toHaveValue('версия один');
+  await textArea.fill('версия два — с правками');
+  await fileViewer.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(window.locator('.toast--success', { hasText: 'Файл сохранён' })).toBeVisible();
+  await window.keyboard.press('Escape');
+  await fileViewer.waitFor({ state: 'detached', timeout: 5000 });
+
+  // 3. Картинки: лайтбокс с листанием, зумом и поворотом
+  await textRow.scrollIntoViewIfNeeded();
+  const imageRow = details
+    .locator('.attachments__item--viewable', { hasText: 'первая.png' })
+    .first();
+  await imageRow.click();
+  await expect(fileViewer).toBeVisible({ timeout: 5000 });
+  const stage = fileViewer.locator('.viewer__stage');
+  await expect(stage).toBeVisible();
+  // Лайтбокс открывается НА кликнутой картинке. Порядок двух PNG
+  // в списке недетерминирован (одинаковый created_at → id ASC),
+  // поэтому счётчик проверяем форматом, картинку — по имени
+  await expect(fileViewer.locator('.viewer__name')).toContainText('первая.png');
+  await expect(fileViewer.locator('.viewer__counter')).toHaveText(/[12] \/ 2/);
+  await expect(fileViewer.locator('.viewer__zoom-value')).toHaveText('100%');
+  // зум: процент меняется, кнопка «отдалить» активируется
+  await fileViewer.getByRole('button', { name: 'Приблизить' }).click();
+  await expect(fileViewer.locator('.viewer__zoom-value')).not.toHaveText('100%');
+  await fileViewer.getByRole('button', { name: 'Отдалить' }).click();
+  await expect(fileViewer.locator('.viewer__zoom-value')).toHaveText('100%');
+  // поворот: transform картинки получает rotate(90deg)
+  await fileViewer.getByRole('button', { name: 'Повернуть вправо' }).click();
+  await expect(fileViewer.locator('.viewer__image')).toHaveCSS('transform', /matrix/);
+  // листание: циклично — вперёд ко второй картинке, назад — возврат
+  await fileViewer.getByRole('button', { name: 'Следующая картинка' }).click();
+  await expect(fileViewer.locator('.viewer__name')).toContainText('вторая.png');
+  await fileViewer.locator('.viewer__nav--prev').click();
+  await expect(fileViewer.locator('.viewer__name')).toContainText('первая.png');
+  await window.keyboard.press('Escape');
+  await fileViewer.waitFor({ state: 'detached', timeout: 5000 });
+
+  // 4. Путь в описании: клик по линкфицированному пути открывает
+  //    файл с компьютера (только чтение)
+  const localLink = details.locator('.markdown__local-file', { hasText: 'note.txt' });
+  await expect(localLink).toBeVisible();
+  await localLink.click();
+  await expect(fileViewer).toBeVisible({ timeout: 5000 });
+  await expect(fileViewer.locator('textarea')).toHaveValue('Текст из файла на компьютере');
+  await expect(fileViewer.getByRole('button', { name: 'Сохранить' })).toHaveCount(0);
+  await window.keyboard.press('Escape');
+  await fileViewer.waitFor({ state: 'detached', timeout: 5000 });
 
   await app.close();
 });

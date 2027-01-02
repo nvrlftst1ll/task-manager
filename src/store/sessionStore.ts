@@ -24,6 +24,7 @@ import { getCurrentLanguage, t } from '../lib/i18n';
 import { useBoardsStore } from './boardsStore';
 import { useTagsStore } from './tagsStore';
 import { useTrashStore } from './trashStore';
+import { useViewerStore } from './viewerStore';
 import { useTasksStore } from './tasksStore';
 import { useUiStore } from './uiStore';
 
@@ -98,6 +99,7 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
     useBoardsStore.getState().reset();
     useTagsStore.getState().reset();
     useTrashStore.getState().reset();
+    useViewerStore.getState().reset();
     useUiStore.getState().resetOverlays();
     useUiStore.getState().showToast(t(getCurrentLanguage(), 'toast.signedOut'), 'info');
     set({ profile: null, onboarded: false });
