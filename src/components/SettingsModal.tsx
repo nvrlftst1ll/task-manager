@@ -50,7 +50,12 @@ import {
   diagnosticsReport,
 } from '../lib/appInfo';
 import { getTaskApi } from '../lib/api';
-import { PROFILE_SWATCHES, clonePaletteFor, profileCloneExtras } from '../lib/palettes';
+import {
+  PROFILE_SWATCHES,
+  baseThemeCloneExtras,
+  clonePaletteFor,
+  profileCloneExtras,
+} from '../lib/palettes';
 import { useTranslation, type TranslationKey } from '../lib/i18n';
 import { validatePassword } from '../lib/auth';
 import { useSettingsStore } from '../store/settingsStore';
@@ -701,6 +706,9 @@ export function SettingsModal() {
         name: '',
         colors: clonePaletteFor(settings.colorProfile, effectiveBase),
         ...profileCloneExtras(settings.colorProfile),
+        // Сигнатурные эффекты базовой темы (v1.40.0): тёмная —
+        // полупрозрачные столбцы 60%, как у встроенной темы
+        ...(settings.colorProfile === 'default' ? baseThemeCloneExtras(effectiveBase) : {}),
       });
     }
     setEditorTheme(null);
@@ -749,6 +757,8 @@ export function SettingsModal() {
       // «Розовое золото» без стеклянных столбцов и градиентного
       // сайдбара теряет половину характера
       ...profileCloneExtras(profile),
+      // Базовая тёмная несёт свой эффект — столбцы 60% (v1.40.0)
+      ...(profile === 'default' ? baseThemeCloneExtras(effectiveBase) : {}),
     });
     setEditorOpen(true);
   };

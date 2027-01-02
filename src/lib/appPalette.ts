@@ -32,9 +32,9 @@ export interface AppPalette {
  */
 export const DEFAULT_APP_PALETTE: AppPalette = {
   mode: 'dark',
-  bg: '#0f172a',
-  accent: '#10b981',
-  fg: '#052e21',
+  bg: '#171717',
+  accent: '#ffffff',
+  fg: '#333333',
 };
 
 /**
@@ -54,7 +54,7 @@ const PROFILE_PALETTES: Record<Exclude<ColorProfile, 'default'>, { bg: string; a
 /** Палитры профиля 'default' по базовому режиму (global.css, :root и [data-theme='dark']). */
 const BASE_PALETTES: Record<'light' | 'dark', { bg: string; accent: string }> = {
   light: { bg: '#f1f5f9', accent: '#059669' },
-  dark: { bg: '#0f172a', accent: '#10b981' },
+  dark: { bg: '#171717', accent: '#ffffff' },
 };
 
 /**

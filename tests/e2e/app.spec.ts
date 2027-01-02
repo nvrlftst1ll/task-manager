@@ -1666,6 +1666,103 @@ test('вкладка «Данные»: срок «безвозвратно» у�
 
   await app.close();
 });
+
+test('встроенная тёмная тема v1.40.0: нейтральная палитра, слоты не протекают в профили', async () => {
+  const app = await launchApp();
+  const window = await mainWindow(app);
+  await window.waitForLoadState('domcontentloaded');
+
+  await signInAndOnboard(window);
+
+  // Настройки → «Внешний вид»; самовосстановление: свои темы
+  // прошлого прогона закрепили бы базовый режим — убираем их
+  await window.getByRole('button', { name: 'Настройки' }).click();
+  const dialog = window.getByRole('dialog', { name: 'Настройки' });
+  await expect(dialog).toBeVisible({ timeout: 5000 });
+  while ((await dialog.locator('.ct-card').count()) > 0) {
+    await dialog.locator('.ct-card').first().getByRole('button', { name: 'Удалить тему?' }).click();
+    const confirm = window.getByRole('dialog', { name: 'Удалить тему?' });
+    await confirm.getByRole('button', { name: 'Удалить', exact: true }).click();
+    await expect.poll(() => dialog.locator('.ct-card').count()).toBeLessThan(1);
+  }
+
+  // Включаем встроенную тёмную тему
+  await dialog.getByRole('radio', { name: 'Тёмная' }).click();
+  await expect(window.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(window.locator('html')).not.toHaveAttribute('data-profile');
+
+  // Палитра «настоящей» тёмной (v1.40.0): нейтральный монохром
+  // вместо прежней slate-синевы — вычисленные значения на <html>
+  const darkVars = await window.evaluate(() => {
+    const cs = getComputedStyle(document.documentElement);
+    const pick = (name: string) => cs.getPropertyValue(name).trim();
+    return {
+      bg: pick('--bg'),
+      panel: pick('--panel'),
+      modalBg: pick('--modal-bg'),
+      listBg: pick('--list-bg'),
+      columnBg: pick('--column-bg'),
+      columnSurface: pick('--column-surface'),
+      border: pick('--border'),
+      borderStrong: pick('--border-strong'),
+      text: pick('--text'),
+      accent: pick('--accent'),
+      accentContrast: pick('--accent-contrast'),
+      titlebar: pick('--titlebar-bg'),
+      toastBg: pick('--toast-bg'),
+      overlay: pick('--overlay'),
+    };
+  });
+  // Шесть цветов задачи-вложения + производные customThemeCssVars
+  expect(darkVars.bg).toBe('#171717');
+  expect(darkVars.panel).toBe('#212121');
+  expect(darkVars.modalBg).toBe('#191919');
+  expect(darkVars.listBg).toBe('#2c2c2c');
+  expect(darkVars.columnBg).toBe('#3b3b3b');
+  // Chromium приводит rgba() в custom property к hex8-нотации
+  // (0.6 → 0x99 альфа-канал)
+  expect(darkVars.columnSurface).toBe('#3b3b3b99');
+  expect(darkVars.border).toBe('#3c3c3c');
+  expect(darkVars.borderStrong).toBe('#616161');
+  // Шестизначный hex с повторяющимися парами Chromium сокращает
+  // до трёхсимвольной формы в computed custom property
+  expect(darkVars.text).toBe('#fff');
+  expect(darkVars.accent).toBe('#fff');
+  expect(darkVars.accentContrast).toBe('#333');
+  expect(darkVars.titlebar).toBe('#2e2e2e');
+  expect(darkVars.toastBg).toBe('#191919');
+  expect(darkVars.overlay).toBe('#ffffff73'); // 0.45 → 0x73
+
+  // Столбец доски реально полупрозрачный (эффект 60% из темы
+  // пользователя), модалка — #191919, а не панель
+  const columnBg = await window
+    .locator('.board-col')
+    .first()
+    .evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(columnBg).toBe('rgba(59, 59, 59, 0.6)');
+
+  // Профиль на тёмной базе (лес) не наследует слоты новой темы:
+  // модалки леса = его панели, столбцы сплошные — протечка
+  // нейтральных #191919/#3b3b3b в оливковую палитру исключена
+  await dialog.getByRole('radio', { name: 'Лес' }).click();
+  await expect(window.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(window.locator('html')).toHaveAttribute('data-profile', 'forest');
+  const forestVars = await window.evaluate(() => {
+    const cs = getComputedStyle(document.documentElement);
+    const pick = (name: string) => cs.getPropertyValue(name).trim();
+    return { modalBg: pick('--modal-bg'), columnSurface: pick('--column-surface') };
+  });
+  expect(forestVars.modalBg).not.toBe('#191919');
+  // column-surface у леса не объявлен: фолбэк --column-bg (panel-alt)
+  expect(forestVars.columnSurface).not.toBe('rgba(59, 59, 59, 0.6)');
+
+  // Возврат к системной теме — следующие тесты стартуют чисто
+  await dialog.getByRole('radio', { name: 'Системная' }).click();
+  await window.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0, { timeout: 5000 });
+
+  await app.close();
+});
 // ============================================================
 // [END: E2E-тесты]
 // ============================================================

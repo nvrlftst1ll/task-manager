@@ -108,14 +108,14 @@ export const BASE_LIGHT_CLONE_COLORS: CustomThemeColors = {
   lists: '#ffffff',
 };
 
-/** Клон базовой тёмной темы (переменные [data-theme='dark']). */
+/** Клон базовой тёмной темы (переменные [data-theme='dark'], v1.40.0). */
 export const BASE_DARK_CLONE_COLORS: CustomThemeColors = {
-  appBg: '#0f172a',
-  columns: '#16202f',
-  cards: '#1e293b',
-  font: '#e2e8f0',
-  modals: '#1e293b',
-  lists: '#1e293b',
+  appBg: '#171717',
+  columns: '#3b3b3b',
+  cards: '#212121',
+  font: '#ffffff',
+  modals: '#191919',
+  lists: '#2c2c2c',
 };
 
 /**
@@ -210,6 +210,21 @@ export const PROFILE_CLONE_EXTRAS: Partial<
 export function profileCloneExtras(profile: ColorProfile): ProfileCloneExtras {
   if (profile === 'default') return {};
   return PROFILE_CLONE_EXTRAS[profile] ?? {};
+}
+
+/**
+ * Эффекты клона БАЗОВОЙ темы по режиму (v1.40.0): «настоящая»
+ * тёмная несёт сигнатурный эффект — полупрозрачные (60%) столбцы
+ * без размытия, как в исходной теме пользователя; светлой базе
+ * эффекты не заданы ({} — спред no-op). Без этого клон тёмной
+ * получал бы сплошные столбцы и терял характер встроенной темы.
+ * @param effectiveBase фактический базовый режим (data-theme на <html>)
+ */
+export function baseThemeCloneExtras(effectiveBase: 'light' | 'dark'): ProfileCloneExtras {
+  if (effectiveBase === 'dark') {
+    return { columnEffects: { opacity: 60, blur: 0 } };
+  }
+  return {};
 }
 
 /**

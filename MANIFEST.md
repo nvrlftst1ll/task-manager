@@ -1,4 +1,4 @@
-# MANIFEST — Task Manager (v1.39.0)
+# MANIFEST — Task Manager (v1.40.0)
 
 > Назначение: таблица «файл / папка → назначение → этап» для проверки полноты
 > поставки за 10 секунд (методология Based v1.1.5, Этап 7). Столбец «Этап» —
@@ -105,6 +105,15 @@
 > global.css, index.html (CSP), electron main/windows/preload/
 > database/repositories, localStorageApi, sessionStore,
 > app.spec.ts (+e2e), integration-спека (+2 updateData).
+> Актуализация 2027-01-02 (v1.40.0): «настоящая» встроенная тёмная
+> тема — правки только существующих файлов: global.css (блок
+> [data-theme='dark'] — нейтральная палитра + новый слотный блок
+> [data-theme='dark']:not([data-profile])), src/lib/palettes.ts
+> (BASE_DARK_CLONE_COLORS + baseThemeCloneExtras), src/lib/appPalette.ts
+> (DEFAULT_APP_PALETTE/BASE_PALETTES), SettingsModal.tsx (перенос
+> эффекта 60% в клон), app.spec.ts (+e2e); НОВЫЕ файлы —
+> tests/unit/builtInDarkTheme.spec.ts (контракт: CSS-литералы =
+> customThemeCssVars), tests/e2e/verify-dark-theme.mjs (11 пунктов).
 
 > **Чек-лист использования скиллов (Based v1.1.5, гейт 7.5):** заполнен в
 > `handoff.md`, раздел «Использованные скиллы» — 5/5 применены
@@ -138,9 +147,9 @@
 | `electron/ipc/files.ts` | IPC files:read v1.39.0: resolveLocalFilePath → политика (белый список видов, лимиты 8/32/64 МБ) → stat/размер → readFile → dataUrl+bytes; русские ошибки («не найден», «не файл», «больше N МБ») | 1, 5 |
 | `src/` | Renderer (React 18): `components/` (включая AppSidebar — v1.22.0), `store/` (Zustand), `lib/` (чистая логика), `pages/`, `hooks/` (useHotkeys, usePopoverFlip, useTheme, useClosing — v1.21.0, useDeadlineToast — v1.22.0, useWindowShape — v1.23.0), `styles/global.css`, `types/`, `assets/fonts/` (43 woff2: Roboto/Inter/JetBrains Mono/Monaspace Neon v1.21.0 + OpenMono/Product Sans/IBM Plex Sans Variable/YouTube Marquee v1.27.0), `App.tsx`, `main.tsx` | 1–5 |
 | `index.html` | Точка входа renderer для Vite | 1 |
-| `tests/unit/` | Unit-тесты: 22 файла (последний прогон v1.39.0: unit+регрессия 588/588 — fileViewers.spec.ts и videoLinks.spec.ts: классификация видов, пути/лимиты/линкфикация, видеоссылки, геометрия лайтбокса, v1.39.0) | 5 |
+| `tests/unit/` | Unit-тесты: 24 файла (последний прогон v1.40.0: unit+регрессия 593/593 — builtInDarkTheme.spec.ts: контракт встроенной тёмной темы с customThemeCssVars, v1.40.0; fileViewers/videoLinks — v1.39.0) | 5 |
 | `tests/integration/` | Integration-тесты SQLite-репозиториев: 130 тестов (in-memory, ABI Node; v1.37.0 — +16 сценариев TrashRepository: каскады, восстановление, чистка по сроку, изоляция, миграция) | 5 |
-| `tests/e2e/` | E2E-сценарии Playwright: 29 тестов (Xvfb + CI=true; v1.39.0 — просмотр файлов: карточки-плееры YouTube/mp4 в описании, txt с правкой, лайтбокс, локальный путь) + `verify-*.mjs` живые проверки (…, file-viewers — v1.39.0: 22 пункта — вложения/текст/картинки/видео/локальные пути) | 5 |
+| `tests/e2e/` | E2E-сценарии Playwright: 30 тестов (Xvfb + CI=true; v1.40.0 — тёмная тема: 15 переменных, полупрозрачный столбец, непротекание слотов в лес/океан) + `verify-*.mjs` живые проверки (…, dark-theme — v1.40.0: 11 пунктов — палитра/элементы/профили/клон; file-viewers — v1.39.0: 22 пункта) | 5 |
 | `tests/fuzz/` | Property-тесты fast-check: 74 свойства (…, viewers — политика чтения⇔видимость, round-trip пути, идемпотентность линкфикации, зум/поворот/fit, v1.39.0) + `fuzz.setup.ts` | 6 |
 | `tests/regression/` | Контрпримеры фаззинга: `tags-prototype-key.spec.ts` (3 теста, ERR-017) | 6 |
 | `fixtures/` | Тестовые данные и seed (`.gitkeep`; наполняется по мере необходимости) | 1–6 |
@@ -171,6 +180,7 @@
 | `src/components/viewer/VideoCard.tsx` | Карточка-плеер в описании v1.39.0: YouTube и прямые медиа-ссылки — превью i.ytimg.com с фолбэком, кнопка воспроизведения, клик открывает окно просмотра | 5 |
 | `tests/e2e/verify-trash.mjs` | Живая проверка корзины v1.37.0 (18 пунктов): честный диалог и тост, бейдж, «удалить навсегда», поддерево папки и восстановление, «очистить корзину», вкладка «Данные» и режим «безвозвратно» | 5 |
 | `tests/e2e/verify-text-menu.mjs` | Живая проверка меню правки текста v1.38.0 (12 пунктов): подмена Menu.buildFromTemplate в main-процессе — шаблоны полей ввода, выделение на карточке/в деталях/в Markdown, тематические меню без побочных нативных, языки EN/RU | 5 |
+| `tests/e2e/verify-dark-theme.mjs` | Живая проверка тёмной темы v1.40.0 (11 пунктов): палитра на <html> (15 переменных), полупрозрачный столбец 60%, окно создания #191919, primary-кнопка монохром, лес/океан без протечек слотов, клон «Стандарта» с эффектом 60% (ERR-042) | 5 |
 | `tests/e2e/verify-file-viewers.mjs` | Живая проверка просмотра файлов v1.39.0 (22 пункта): txt правка/сохранение/переоткрытие/Esc-стек, md-предпросмотр, лайтбокс (зум/колесо/поворот/листание/счётчик), видео-вложение, YouTube карточка→iframe, mp4→video, локальный путь read-only, несуществующий путь, zip некликабелен | 5 |
 | `tests/e2e/verify-edit-guard.mjs` | Живая проверка защиты правок v1.35.0 (13 пунктов): диалог «Несохранённые изменения» при Esc/оверлее/крестике, три кнопки диалога, Esc-в-диалоге, без правок — сразу, «Отмена», регресс черновика создания | 5 |
 | `tests/e2e/verify-draft-autosave.mjs` | Живая проверка черновика v1.34.0 (11 пунктов): Esc/оверлей/крестик сохраняют черновик с тегом «черновик», «Отмена» и пустые формы — нет, дедуп тега case-insensitive, fallback-название, перелив вложением | 5 |
