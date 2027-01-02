@@ -196,16 +196,45 @@ function parseTagColorPayload(payload: unknown): {
   };
 }
 
-/** Разбирает payload канала columns:reorder: string[] (id в новом порядке). */
-function parseReorderPayload(payload: unknown): string[] {
+/**
+ * Разбирает payload каналов со скоупом доски (v1.42.0):
+ * { boardId: string } для list, { boardId, input } для create,
+ * { boardId, orderedIds } для reorder.
+ */
+function parseBoardScopedPayload(payload: unknown): { boardId: string } {
   if (
-    !Array.isArray(payload) ||
-    payload.length === 0 ||
-    payload.some((id) => typeof id !== 'string' || id === '')
+    typeof payload !== 'object' ||
+    payload === null ||
+    typeof (payload as { boardId?: unknown }).boardId !== 'string' ||
+    (payload as { boardId: string }).boardId === ''
+  ) {
+    throw new Error('Некорректный запрос: не указана доска');
+  }
+  return { boardId: (payload as { boardId: string }).boardId };
+}
+
+/** Разбирает payload канала columns:create: { boardId, input }. */
+function parseCreateColumnPayload(payload: unknown): { boardId: string; input: unknown } {
+  const { boardId } = parseBoardScopedPayload(payload);
+  const input = (payload as { input?: unknown }).input;
+  if (typeof input !== 'object' || input === null) {
+    throw new Error('Некорректные данные столбца');
+  }
+  return { boardId, input };
+}
+
+/** Разбирает payload канала columns:reorder: { boardId, orderedIds }. */
+function parseReorderPayload(payload: unknown): { boardId: string; orderedIds: string[] } {
+  const { boardId } = parseBoardScopedPayload(payload);
+  const orderedIds = (payload as { orderedIds?: unknown }).orderedIds;
+  if (
+    !Array.isArray(orderedIds) ||
+    orderedIds.length === 0 ||
+    orderedIds.some((id) => typeof id !== 'string' || id === '')
   ) {
     throw new Error('Некорректный запрос сортировки столбцов');
   }
-  return payload as string[];
+  return { boardId, orderedIds: orderedIds as string[] };
 }
 
 /** Разбирает payload канала columns:delete: { id: string; moveToColumnId?: string }. */
@@ -384,11 +413,7 @@ export function registerDatabaseIpc(
     logErrors((_event: IpcMainInvokeEvent, id: unknown, ownerId: unknown) => {
       if (typeof id !== 'string') throw new Error('Некорректный идентификатор задачи');
       // v1.37.0: срок хранения настроек решает — корзина или навсегда
-      const removed = getTaskRepository().remove(
-        id,
-        assertOwnerId(ownerId),
-        readTrashRetention(),
-      );
+      const removed = getTaskRepository().remove(id, assertOwnerId(ownerId), readTrashRetention());
       if (removed) options.onTaskMutated?.(id);
       return removed;
     }),
@@ -474,12 +499,17 @@ export function registerDatabaseIpc(
 
   ipcMain.handle(
     'columns:list',
-    logErrors((_event: IpcMainInvokeEvent) => getColumnRepository().list()),
+    logErrors((_event: IpcMainInvokeEvent, payload: unknown) =>
+      getColumnRepository().list(parseBoardScopedPayload(payload).boardId),
+    ),
   );
 
   ipcMain.handle(
     'columns:create',
-    logErrors((_event: IpcMainInvokeEvent, input: unknown) => getColumnRepository().create(input)),
+    logErrors((_event: IpcMainInvokeEvent, payload: unknown) => {
+      const { boardId, input } = parseCreateColumnPayload(payload);
+      return getColumnRepository().create(boardId, input);
+    }),
   );
 
   ipcMain.handle(
@@ -518,13 +548,14 @@ export function registerDatabaseIpc(
     }),
   );
 
-  // Пересортировка столбцов: payload — массив id в новом порядке.
+  // Пересортировка столбцов ДОСКИ: payload { boardId, orderedIds }.
   // Точный состав списка проверяет репозиторий (assertReorderIds)
   ipcMain.handle(
     'columns:reorder',
-    logErrors((_event: IpcMainInvokeEvent, payload: unknown) =>
-      getColumnRepository().reorder(parseReorderPayload(payload)),
-    ),
+    logErrors((_event: IpcMainInvokeEvent, payload: unknown) => {
+      const { boardId, orderedIds } = parseReorderPayload(payload);
+      return getColumnRepository().reorder(boardId, orderedIds);
+    }),
   );
 
   ipcMain.handle(
@@ -671,26 +702,22 @@ export function registerDatabaseIpc(
 
   ipcMain.handle(
     'trash:restore',
-    logErrors(
-      (_event: IpcMainInvokeEvent, kind: unknown, id: unknown, ownerId: unknown) => {
-        if (typeof id !== 'string' || id === '') {
-          throw new Error('Некорректный идентификатор элемента');
-        }
-        getTrashRepository().restore(parseTrashKind(kind), id, assertOwnerId(ownerId));
-      },
-    ),
+    logErrors((_event: IpcMainInvokeEvent, kind: unknown, id: unknown, ownerId: unknown) => {
+      if (typeof id !== 'string' || id === '') {
+        throw new Error('Некорректный идентификатор элемента');
+      }
+      getTrashRepository().restore(parseTrashKind(kind), id, assertOwnerId(ownerId));
+    }),
   );
 
   ipcMain.handle(
     'trash:purge',
-    logErrors(
-      (_event: IpcMainInvokeEvent, kind: unknown, id: unknown, ownerId: unknown) => {
-        if (typeof id !== 'string' || id === '') {
-          throw new Error('Некорректный идентификатор элемента');
-        }
-        getTrashRepository().purge(parseTrashKind(kind), id, assertOwnerId(ownerId));
-      },
-    ),
+    logErrors((_event: IpcMainInvokeEvent, kind: unknown, id: unknown, ownerId: unknown) => {
+      if (typeof id !== 'string' || id === '') {
+        throw new Error('Некорректный идентификатор элемента');
+      }
+      getTrashRepository().purge(parseTrashKind(kind), id, assertOwnerId(ownerId));
+    }),
   );
 
   ipcMain.handle(

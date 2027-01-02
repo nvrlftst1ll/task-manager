@@ -35,14 +35,16 @@ async function main() {
   await registerProfile(window);
 
   // ↑ размеры окна побольше — доска дышит, колонки свободнее
-  await app
-    .evaluate(({ BrowserWindow }, { w, h }) => {
+  await app.evaluate(
+    ({ BrowserWindow }, { w, h }) => {
       const win = BrowserWindow.getAllWindows().find((x) =>
         x.webContents.getURL().includes('index.html'),
       );
       win?.setSize(w, h);
       win?.center();
-    }, { w: 1480, h: 920 });
+    },
+    { w: 1480, h: 920 },
+  );
 
   // ---- Наполнение данных через IPC-мост ----
   const seed = await window.evaluate(async () => {
@@ -59,6 +61,13 @@ async function main() {
       folderId: folderProjects.id,
     });
     await api.boards.createBoard(ownerId, { name: 'Входящие', folderId: folderWork.id });
+    // v1.42.0: у каждой доски свой набор столбцов — берём доску «Релиз»
+    const releaseColumns = await api.columns.list(release.id);
+    const col = {
+      todo: releaseColumns[0].id,
+      prog: releaseColumns[1].id,
+      done: releaseColumns[2].id,
+    };
 
     const iso = (days) => new Date(Date.now() + days * 86400000).toISOString();
     const mk = (task) => api.tasks.create(task, ownerId);
@@ -78,7 +87,7 @@ async function main() {
       deadline: iso(1),
       priority: 'high',
       tags: ['дизайн'],
-      columnId: 'in_progress',
+      columnId: col.prog,
       boardId: release.id,
     });
     await mk({
@@ -87,7 +96,7 @@ async function main() {
       deadline: iso(2),
       priority: 'high',
       tags: ['дизайн'],
-      columnId: 'todo',
+      columnId: col.todo,
       boardId: release.id,
     });
     await mk({
@@ -96,7 +105,7 @@ async function main() {
       deadline: iso(4),
       priority: 'medium',
       tags: ['аналитика'],
-      columnId: 'todo',
+      columnId: col.todo,
       boardId: release.id,
     });
     await mk({
@@ -105,7 +114,7 @@ async function main() {
       deadline: iso(0),
       priority: 'medium',
       tags: ['код', 'релиз'],
-      columnId: 'in_progress',
+      columnId: col.prog,
       boardId: release.id,
     });
     await mk({
@@ -113,7 +122,7 @@ async function main() {
       description: '',
       priority: 'low',
       tags: ['инфра'],
-      columnId: 'done',
+      columnId: col.done,
       boardId: release.id,
     });
     await mk({
@@ -122,7 +131,7 @@ async function main() {
       deadline: iso(-1),
       priority: 'high',
       tags: ['релиз'],
-      columnId: 'done',
+      columnId: col.done,
       boardId: release.id,
     });
     return { ownerId, boardId: release.id };
@@ -282,7 +291,10 @@ async function openSettings(win) {
   await win.getByRole('button', { name: 'Настройки' }).click();
   const dialog = win.getByRole('dialog', { name: 'Настройки' });
   await dialog.waitFor({ state: 'visible', timeout: 5000 });
-  await dialog.getByRole('tab', { name: 'Внешний вид' }).click().catch(() => {});
+  await dialog
+    .getByRole('tab', { name: 'Внешний вид' })
+    .click()
+    .catch(() => {});
   await win.waitForTimeout(500);
   return dialog;
 }

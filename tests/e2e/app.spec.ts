@@ -158,8 +158,9 @@ test('онбординг (первый запуск) → создание зад
   await window.getByPlaceholder('Что нужно сделать?').fill(uniqueTitle);
   await taskFormSubmitButton(window).click();
 
-  // Карточка появилась в столбце To Do (data-column-id вместо классов статуса)
-  const todoColumn = window.locator("[data-column-id='todo']");
+  // Карточка появилась в столбце To Do (v1.42.0: id столбцов доски
+  // — uuid, локатор по заголовку столбца)
+  const todoColumn = window.locator('.board-col', { hasText: 'To Do' });
   await expect(todoColumn.getByText(uniqueTitle)).toBeVisible({ timeout: 5000 });
 
   await app.close();
@@ -284,7 +285,9 @@ test('архивация выполненной задачи и возврат �
 
   // Возвращаем задачу на доску — она появляется в столбце Done
   await archivedRow.getByRole('button', { name: /^Вернуть задачу/ }).click();
-  await expect(window.locator("[data-column-id='done']").getByText(uniqueTitle)).toBeVisible({
+  await expect(
+    window.locator('.board-col', { hasText: 'Done' }).getByText(uniqueTitle),
+  ).toBeVisible({
     timeout: 5000,
   });
 
@@ -316,7 +319,7 @@ test('массовая архивация выполненных из меню �
   await window.getByRole('dialog', { name: 'Детали задачи' }).getByLabel('Столбец задачи').click();
   await window.getByRole('option', { name: 'Done', exact: true }).click();
   await window.keyboard.press('Escape'); // закрываем детали — дальше работаем с доской
-  const doneColumn = window.locator("[data-column-id='done']");
+  const doneColumn = window.locator('.board-col', { hasText: 'Done' });
   await expect(doneColumn.getByText(uniqueTitle)).toBeVisible({ timeout: 5000 });
 
   // Меню «⋮» столбца Done → «Все выполненные (N)». N считаем по факту:
@@ -1128,7 +1131,7 @@ test('цвет тега из палитры в деталях и цвет сто
   await expect(dialog).toHaveCount(0, { timeout: 5000 });
 
   // Цвет столбца: меню «⋮» To Do → бирюзовый свотч → класс доски меняется
-  const todoColumn = window.locator("[data-column-id='todo']");
+  const todoColumn = window.locator('.board-col', { hasText: 'To Do' });
   await todoColumn.getByRole('button', { name: 'Меню столбца To Do' }).click();
   await todoColumn.getByRole('menuitemradio', { name: 'Бирюзовый' }).click();
   await expect(todoColumn).toHaveClass(/board-col--teal/);
@@ -1480,14 +1483,18 @@ test('дедлайн-уведомление доносит тост в теку�
   // донесено по 'app-ready'
   const title = `E2E-дедлайн-${Date.now()}`;
   await window.evaluate(async (taskTitle) => {
-    await window.taskApi.tasks.create(
+    const api = window.taskApi;
+    // v1.42.0: столбцы в разрезе досок — берём первую доску и её To Do
+    const { boards } = await api.boards.list('local');
+    const columns = await api.columns.list(boards[0].id);
+    await api.tasks.create(
       {
         title: taskTitle,
         description: '',
         deadline: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
         priority: 'medium',
         tags: [],
-        columnId: 'todo',
+        columnId: columns[0].id,
       },
       'local',
     );
@@ -1761,6 +1768,95 @@ test('встроенная тёмная тема v1.40.0: нейтральная
   await dialog.getByRole('radio', { name: 'Системная' }).click();
   await window.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0, { timeout: 5000 });
+
+  await app.close();
+});
+test('столбцы в разрезе досок: у каждой доски свой набор (v1.42.0)', async () => {
+  const app = await launchApp();
+  const window = await mainWindow(app);
+  await window.waitForLoadState('domcontentloaded');
+
+  await signInAndOnboard(window);
+
+  // Дефолтная доска накапливает столбцы предыдущих тестов прогона
+  // (userData переиспользуется) — берём её id для проверки изоляции
+  const firstBoardColumns = await window.evaluate(async () => {
+    const api = window.taskApi;
+    const ownerId = localStorage.getItem('tm:session');
+    const { boards } = await api.boards.list(ownerId);
+    const columns = await api.columns.list(boards[0].id);
+    return {
+      boardId: boards[0].id,
+      titles: columns.map((c) => c.title),
+      ids: columns.map((c) => c.id),
+    };
+  });
+  // id столбцов — свежие uuid, литеральных 'todo'/'done' больше нет
+  expect(firstBoardColumns.ids.some((id) => id === 'todo' || id === 'done')).toBe(false);
+
+  // Новая доска через сайдбар: «+» → диалог «Новая доска»
+  const secondBoardName = `E2E-доска-${Date.now()}`;
+  await window.getByRole('button', { name: 'Новая доска' }).click();
+  const boardDialog = window.getByRole('dialog', { name: 'Новая доска' });
+  await expect(boardDialog).toBeVisible({ timeout: 5000 });
+  await window.getByPlaceholder('например, Спринт 12').fill(secondBoardName);
+  await boardDialog.getByRole('button', { name: 'Создать', exact: true }).click();
+  await expect(boardDialog).toHaveCount(0, { timeout: 5000 });
+
+  // Переключаемся на новую доску (клик по чипу в сайдбаре)
+  await window.locator('.sidebar-board', { hasText: secondBoardName }).click();
+  await window.waitForTimeout(300);
+
+  // У второй доски — СВОИ три столбца, id не пересекаются с первой
+  const second = await window.evaluate(async (name) => {
+    const api = window.taskApi;
+    const ownerId = localStorage.getItem('tm:session');
+    const { boards } = await api.boards.list(ownerId);
+    const board = boards.find((item) => item.name === name);
+    const columns = await api.columns.list(board.id);
+    return {
+      boardId: board.id,
+      ids: columns.map((c) => c.id),
+      titles: columns.map((c) => c.title),
+    };
+  }, secondBoardName);
+  // свежая доска несёт ровно дефолтный набор (свои три столбца)
+  expect(second.titles).toEqual(['To Do', 'In Progress', 'Done']);
+  expect(second.ids).toHaveLength(3);
+  // и ни один id не совпадает со столбцами первой доски
+  expect(second.ids.filter((id) => firstBoardColumns.ids.includes(id))).toEqual([]);
+
+  // Кастомный столбец на второй доске через «+» канбана
+  const uniqueColumn = `E2E-ревью-${Date.now()}`;
+  await window.locator('.board-add').click();
+  await window.getByPlaceholder('Например: Ревью').fill(uniqueColumn);
+  await window.getByRole('button', { name: 'Создать', exact: true }).click();
+  const createdOnSecond = window.locator('.board-col', { hasText: uniqueColumn });
+  await expect(createdOnSecond).toBeVisible({ timeout: 5000 });
+
+  // Задача на второй доске — в её столбце
+  const taskTitle = `E2E-своя-${Date.now()}`;
+  await window.keyboard.press('Control+n');
+  const form = window.getByRole('dialog', { name: 'Новая задача' });
+  await form.waitFor({ timeout: 5000 });
+  await window.getByPlaceholder('Что нужно сделать?').fill(taskTitle);
+  await form.getByRole('button', { name: 'Создать задачу' }).click();
+  // задача появилась на ВТОРОЙ доске (в её первом столбце)
+  await expect(window.locator('.task-card', { hasText: taskTitle })).toBeVisible({
+    timeout: 5000,
+  });
+
+  // Возврат на первую доску: ни кастомного столбца, ни задачи
+  await window.locator('.sidebar-board').first().click();
+  await window.waitForTimeout(300);
+  await expect(window.locator('.board-col', { hasText: uniqueColumn })).toHaveCount(0);
+  await expect(window.locator('.task-card', { hasText: taskTitle })).toHaveCount(0);
+  // столбцы первой доски не изменились (тот же набор id)
+  const firstColumnsAfter = await window.evaluate(async (boardId) => {
+    const api = window.taskApi;
+    return (await api.columns.list(boardId)).map((c) => c.id);
+  }, firstBoardColumns.boardId);
+  expect(firstColumnsAfter).toEqual(firstBoardColumns.ids);
 
   await app.close();
 });

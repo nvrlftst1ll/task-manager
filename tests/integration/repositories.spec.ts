@@ -31,6 +31,7 @@ import type { CustomThemeColors, TaskInput } from '../../src/types';
 let db: InstanceType<typeof Database>;
 let repo: TaskRepository;
 let columns: ColumnRepository;
+let boards: BoardRepository;
 let tags: TagRepository;
 let customThemes: CustomThemeRepository;
 
@@ -39,35 +40,54 @@ beforeEach(() => {
   prepareDatabase(db);
   repo = createTaskRepository(db);
   columns = createColumnRepository(db);
+  boards = createBoardRepository(db);
   tags = createTagRepository(db);
   customThemes = createCustomThemeRepository(db);
 });
 
-afterEach(() => {
-  db.close();
-});
-
-const validInput: TaskInput = {
+/** Базовый валидный ввод задачи без столбца (столбец — от доски, v1.42.0). */
+const baseTaskInput: Omit<TaskInput, 'columnId'> = {
   title: 'Интеграционная задача',
   description: 'проверка CRUD',
   deadline: new Date(Date.now() + 3_600_000).toISOString(),
   priority: 'high',
   tags: ['тест', 'инфра'],
-  columnId: 'todo',
 };
+
+/**
+ * Дефолтная доска владельца и её столбцы (v1.42.0): boards.list
+ * сеет доску при пустоте, доска несёт свой дефолтный набор.
+ */
+function ownerBoard(ownerId: string) {
+  const { boards: list } = boards.list(ownerId);
+  const board = list[0];
+  const cols = columns.list(board.id);
+  return { board, first: cols[0], mid: cols[1], done: cols[2] };
+}
+
+/** Валидный ввод задачи со столбцом дефолтной доски владельца. */
+function validInputFor(ownerId: string): TaskInput {
+  return { ...baseTaskInput, columnId: ownerBoard(ownerId).first.id };
+}
+
+afterEach(() => {
+  db.close();
+});
 
 describe('TaskRepository', () => {
   it('полный CRUD-цикл: create → list → update → remove', () => {
-    const created = repo.create(validInput, 'local');
+    const input = validInputFor('local');
+    const created = repo.create(input, 'local');
     expect(created.title).toBe('Интеграционная задача');
     expect(created.tags).toEqual(['тест', 'инфра']);
-    expect(created.columnId).toBe('todo');
+    expect(created.columnId).toBe(input.columnId);
 
     const listed = repo.list('local');
     expect(listed).toHaveLength(1);
 
-    const updated = repo.update(created.id, { columnId: 'done', priority: 'low' }, 'local');
-    expect(updated.columnId).toBe('done');
+    const doneId = ownerBoard('local').done.id;
+    const updated = repo.update(created.id, { columnId: doneId, priority: 'low' }, 'local');
+    expect(updated.columnId).toBe(doneId);
     expect(updated.priority).toBe('low');
     expect(updated.title).toBe('Интеграционная задача');
     expect(updated.updatedAt >= created.updatedAt).toBe(true);
@@ -78,7 +98,10 @@ describe('TaskRepository', () => {
   });
 
   it('теги переживают JSON-сериализацию в SQLite; дубликаты нормализуются', () => {
-    const created = repo.create({ ...validInput, tags: ['работа', 'дом', 'работа'] }, 'local');
+    const created = repo.create(
+      { ...validInputFor('local'), tags: ['работа', 'дом', 'работа'] },
+      'local',
+    );
     expect(repo.get(created.id)?.tags).toEqual(['работа', 'дом']);
   });
 
@@ -89,55 +112,69 @@ describe('TaskRepository', () => {
   });
 
   it('update чужой задачи (другой владелец) — «не найдена» (SEC-004)', () => {
-    const created = repo.create(validInput, 'local');
+    const created = repo.create(validInputFor('local'), 'local');
     expect(() => repo.update(created.id, { title: 'взлом' }, 'чужой')).toThrow('Задача не найдена');
     // задача владельца не пострадала
     expect(repo.get(created.id)?.title).toBe('Интеграционная задача');
   });
 
   it('create/update с несуществующим столбцом — ошибка', () => {
-    expect(() => repo.create({ ...validInput, columnId: 'нет-такого-столбца' }, 'local')).toThrow(
-      'Столбец не найден',
-    );
-    const created = repo.create(validInput, 'local');
+    expect(() =>
+      repo.create({ ...validInputFor('local'), columnId: 'нет-такого-столбца' }, 'local'),
+    ).toThrow('Столбец не найден');
+    const created = repo.create(validInputFor('local'), 'local');
     expect(() => repo.update(created.id, { columnId: 'ghost' }, 'local')).toThrow(
       'Столбец не найден',
     );
   });
 
+  it('задача не может встать в столбец ЧУЖОЙ доски (v1.42.0)', () => {
+    const local = ownerBoard('local');
+    const second = boards.createBoard('local', { name: 'Вторая доска' });
+    const secondFirst = columns.list(second.id)[0];
+    // столбец второй доски при boardId первой — ошибка
+    expect(() =>
+      repo.create({ ...baseTaskInput, columnId: secondFirst.id, boardId: local.board.id }, 'local'),
+    ).toThrow('Столбец не найден');
+    // и без явной доски: дефолтная доска ≠ доска столбца
+    expect(() => repo.create({ ...baseTaskInput, columnId: secondFirst.id }, 'local')).toThrow(
+      'Столбец не найден',
+    );
+  });
+
   it('create задачи с кастомным columnId', () => {
-    const custom = columns.create({ title: 'Ревью', color: 'teal' });
-    const created = repo.create({ ...validInput, columnId: custom.id }, 'local');
+    const { board } = ownerBoard('local');
+    const custom = columns.create(board.id, { title: 'Ревью', color: 'teal' });
+    const created = repo.create({ ...validInputFor('local'), columnId: custom.id }, 'local');
 
     expect(created.columnId).toBe(custom.id);
     expect(repo.get(created.id)?.columnId).toBe(custom.id);
 
     // и update между пользовательскими столбцами
-    const second = columns.create({ title: 'Тестирование', color: 'rose' });
+    const second = columns.create(board.id, { title: 'Тестирование', color: 'rose' });
     const moved = repo.update(created.id, { columnId: second.id }, 'local');
     expect(moved.columnId).toBe(second.id);
   });
 
   it.each([
-    ['пустое название', { ...validInput, title: '' }],
-    ['неверный приоритет', { ...validInput, priority: 'mega' as never }],
-    ['сломанный дедлайн', { ...validInput, deadline: 'не-дата' }],
-    ['пустой столбец', { ...validInput, columnId: '' }],
-  ])('server-side валидация отклоняет: %s', (_, input) => {
-    expect(() => repo.create(input, 'local')).toThrow();
+    ['пустое название', { title: '' }],
+    ['неверный приоритет', { priority: 'mega' as never }],
+    ['сломанный дедлайн', { deadline: 'не-дата' }],
+    ['пустой столбец', { columnId: '' }],
+  ])('server-side валидация отклоняет: %s', (_, patch) => {
+    expect(() => repo.create({ ...validInputFor('local'), ...patch }, 'local')).toThrow();
   });
 
   it('findWithDeadlines: только задачи НЕ в столбце с isDone', () => {
-    const withDeadline = repo.create(validInput, 'local');
-    repo.create({ ...validInput, title: 'Без дедлайна', deadline: null, tags: [] }, 'local');
-    const done = repo.create(
-      { ...validInput, title: 'Закрытая', columnId: 'done', tags: [] },
-      'local',
-    );
-    const custom = columns.create({ title: 'Ревью', color: 'teal' });
+    const input = validInputFor('local');
+    const doneId = ownerBoard('local').done.id;
+    const withDeadline = repo.create(input, 'local');
+    repo.create({ ...input, title: 'Без дедлайна', deadline: null, tags: [] }, 'local');
+    const done = repo.create({ ...input, title: 'Закрытая', columnId: doneId, tags: [] }, 'local');
+    const custom = columns.create(ownerBoard('local').board.id, { title: 'Ревью', color: 'teal' });
     const inCustom = repo.create(
       {
-        ...validInput,
+        ...input,
         title: 'В кастомном столбце',
         columnId: custom.id,
         tags: [],
@@ -152,17 +189,18 @@ describe('TaskRepository', () => {
   });
 
   it('list сортирует: срочные сверху, без дедлайна — в конце', () => {
+    const input = validInputFor('local');
     const later = repo.create(
       {
-        ...validInput,
+        ...input,
         deadline: new Date(Date.now() + 7_200_000).toISOString(),
         tags: [],
       },
       'local',
     );
-    const sooner = repo.create({ ...validInput, title: 'Скоро', tags: [] }, 'local');
+    const sooner = repo.create({ ...input, title: 'Скоро', tags: [] }, 'local');
     const none = repo.create(
-      { ...validInput, title: 'Когда-нибудь', deadline: null, tags: [] },
+      { ...input, title: 'Когда-нибудь', deadline: null, tags: [] },
       'local',
     );
 
@@ -172,13 +210,13 @@ describe('TaskRepository', () => {
 
 describe('TaskRepository — архив', () => {
   it('create отдаёт задачу не в архиве: archived=false, archivedAt=null', () => {
-    const created = repo.create(validInput, 'local');
+    const created = repo.create(validInputFor('local'), 'local');
     expect(created.archived).toBe(false);
     expect(created.archivedAt).toBeNull();
   });
 
   it('archive убирает задачу из list и отдаёт её из listArchived', () => {
-    const created = repo.create(validInput, 'local');
+    const created = repo.create(validInputFor('local'), 'local');
     const archived = repo.archive(created.id, 'local');
 
     expect(archived.id).toBe(created.id);
@@ -191,8 +229,8 @@ describe('TaskRepository — архив', () => {
   });
 
   it('listArchived сортирует по моменту архивации: новые выше', () => {
-    const first = repo.create({ ...validInput, title: 'Первая', tags: [] }, 'local');
-    const second = repo.create({ ...validInput, title: 'Вторая', tags: [] }, 'local');
+    const first = repo.create({ ...validInputFor('local'), title: 'Первая', tags: [] }, 'local');
+    const second = repo.create({ ...validInputFor('local'), title: 'Вторая', tags: [] }, 'local');
     repo.archive(first.id, 'local');
     // разделение моментов архивации (ISO-строки могли бы совпасть)
     db.prepare('UPDATE tasks SET archived_at = ? WHERE id = ?').run(
@@ -206,13 +244,16 @@ describe('TaskRepository — архив', () => {
   });
 
   it('restore возвращает задачу на доску в прежний столбец и чистит archivedAt', () => {
-    const created = repo.create({ ...validInput, columnId: 'done', tags: [] }, 'local');
+    const created = repo.create(
+      { ...validInputFor('local'), columnId: ownerBoard('local').done.id, tags: [] },
+      'local',
+    );
     repo.archive(created.id, 'local');
     const restored = repo.restore(created.id, 'local');
 
     expect(restored.archived).toBe(false);
     expect(restored.archivedAt).toBeNull();
-    expect(restored.columnId).toBe('done'); // вернулась туда, где была
+    expect(restored.columnId).toBe(ownerBoard('local').done.id); // вернулась туда, где была
 
     expect(repo.listArchived('local')).toHaveLength(0);
     expect(repo.list('local').map((t) => t.id)).toEqual([created.id]);
@@ -225,14 +266,24 @@ describe('TaskRepository — архив', () => {
 
   it('archiveDone без тега архивирует только выполненные задачи', () => {
     const doneFirst = repo.create(
-      { ...validInput, title: 'Готово 1', columnId: 'done', tags: [] },
+      {
+        ...validInputFor('local'),
+        title: 'Готово 1',
+        columnId: ownerBoard('local').done.id,
+        tags: [],
+      },
       'local',
     );
     const doneSecond = repo.create(
-      { ...validInput, title: 'Готово 2', columnId: 'done', tags: [] },
+      {
+        ...validInputFor('local'),
+        title: 'Готово 2',
+        columnId: ownerBoard('local').done.id,
+        tags: [],
+      },
       'local',
     );
-    const open = repo.create({ ...validInput, title: 'В работе', tags: [] }, 'local');
+    const open = repo.create({ ...validInputFor('local'), title: 'В работе', tags: [] }, 'local');
 
     const count = repo.archiveDone(undefined, 'local');
 
@@ -249,9 +300,33 @@ describe('TaskRepository — архив', () => {
   });
 
   it('archiveDone с тегом архивирует только задачи с этим тегом', () => {
-    repo.create({ ...validInput, title: 'Релиз', columnId: 'done', tags: ['релиз'] }, 'local');
-    repo.create({ ...validInput, title: 'Быт', columnId: 'done', tags: ['дом'] }, 'local');
-    repo.create({ ...validInput, title: 'Без тегов', columnId: 'done', tags: [] }, 'local');
+    repo.create(
+      {
+        ...validInputFor('local'),
+        title: 'Релиз',
+        columnId: ownerBoard('local').done.id,
+        tags: ['релиз'],
+      },
+      'local',
+    );
+    repo.create(
+      {
+        ...validInputFor('local'),
+        title: 'Быт',
+        columnId: ownerBoard('local').done.id,
+        tags: ['дом'],
+      },
+      'local',
+    );
+    repo.create(
+      {
+        ...validInputFor('local'),
+        title: 'Без тегов',
+        columnId: ownerBoard('local').done.id,
+        tags: [],
+      },
+      'local',
+    );
 
     const count = repo.archiveDone('релиз', 'local');
 
@@ -267,8 +342,24 @@ describe('TaskRepository — архив', () => {
   });
 
   it('archiveDone сравнивает тег без учёта регистра', () => {
-    repo.create({ ...validInput, title: 'Работа', columnId: 'done', tags: ['Работа'] }, 'local');
-    repo.create({ ...validInput, title: 'Дом', columnId: 'done', tags: ['дом'] }, 'local');
+    repo.create(
+      {
+        ...validInputFor('local'),
+        title: 'Работа',
+        columnId: ownerBoard('local').done.id,
+        tags: ['Работа'],
+      },
+      'local',
+    );
+    repo.create(
+      {
+        ...validInputFor('local'),
+        title: 'Дом',
+        columnId: ownerBoard('local').done.id,
+        tags: ['дом'],
+      },
+      'local',
+    );
 
     // тег хранится как «Работа», запрос — «РАБОТА»
     expect(repo.archiveDone('РАБОТА', 'local')).toBe(1);
@@ -277,15 +368,21 @@ describe('TaskRepository — архив', () => {
   });
 
   it('archiveDone с пустым тегом ведёт себя как «все выполненные»', () => {
-    repo.create({ ...validInput, columnId: 'done', tags: [] }, 'local');
-    repo.create({ ...validInput, columnId: 'done', tags: [] }, 'local');
+    repo.create(
+      { ...validInputFor('local'), columnId: ownerBoard('local').done.id, tags: [] },
+      'local',
+    );
+    repo.create(
+      { ...validInputFor('local'), columnId: ownerBoard('local').done.id, tags: [] },
+      'local',
+    );
 
     expect(repo.archiveDone('   ', 'local')).toBe(2);
     expect(repo.list('local')).toHaveLength(0);
   });
 
   it('archiveDone возвращает 0 и ничего не меняет без выполненных', () => {
-    repo.create(validInput, 'local'); // невыполненная
+    repo.create(validInputFor('local'), 'local'); // невыполненная
 
     expect(repo.archiveDone(undefined, 'local')).toBe(0);
     expect(repo.list('local')).toHaveLength(1);
@@ -293,7 +390,10 @@ describe('TaskRepository — архив', () => {
   });
 
   it('archiveDone не трогает уже архивированные выполненные задачи', () => {
-    const done = repo.create({ ...validInput, columnId: 'done', tags: [] }, 'local');
+    const done = repo.create(
+      { ...validInputFor('local'), columnId: ownerBoard('local').done.id, tags: [] },
+      'local',
+    );
     repo.archive(done.id, 'local');
     const archivedAt = repo.get(done.id)?.archivedAt;
 
@@ -304,12 +404,17 @@ describe('TaskRepository — архив', () => {
 
   it('archiveDoneInColumn архивирует выполненные только указанного столбца', () => {
     const doneTask = repo.create(
-      { ...validInput, title: 'Готово', columnId: 'done', tags: [] },
+      {
+        ...validInputFor('local'),
+        title: 'Готово',
+        columnId: ownerBoard('local').done.id,
+        tags: [],
+      },
       'local',
     );
-    const open = repo.create({ ...validInput, title: 'В работе', tags: [] }, 'local');
+    const open = repo.create({ ...validInputFor('local'), title: 'В работе', tags: [] }, 'local');
 
-    const count = repo.archiveDoneInColumn('done', undefined, 'local');
+    const count = repo.archiveDoneInColumn(ownerBoard('local').done.id, undefined, 'local');
 
     expect(count).toBe(1);
     expect(repo.listArchived('local').map((t) => t.id)).toEqual([doneTask.id]);
@@ -318,12 +423,28 @@ describe('TaskRepository — архив', () => {
   });
 
   it('archiveDoneInColumn с тегом фильтрует по столбцу И тегу, регистр не важен', () => {
-    repo.create({ ...validInput, title: 'Релиз', columnId: 'done', tags: ['релиз'] }, 'local');
-    repo.create({ ...validInput, title: 'Быт', columnId: 'done', tags: ['дом'] }, 'local');
+    repo.create(
+      {
+        ...validInputFor('local'),
+        title: 'Релиз',
+        columnId: ownerBoard('local').done.id,
+        tags: ['релиз'],
+      },
+      'local',
+    );
+    repo.create(
+      {
+        ...validInputFor('local'),
+        title: 'Быт',
+        columnId: ownerBoard('local').done.id,
+        tags: ['дом'],
+      },
+      'local',
+    );
     // тот же тег, но в другом столбце — вне скопа операции столбца
-    repo.create({ ...validInput, title: 'План релиза', tags: ['релиз'] }, 'local');
+    repo.create({ ...validInputFor('local'), title: 'План релиза', tags: ['релиз'] }, 'local');
 
-    const count = repo.archiveDoneInColumn('done', 'РЕЛИЗ', 'local');
+    const count = repo.archiveDoneInColumn(ownerBoard('local').done.id, 'РЕЛИЗ', 'local');
 
     expect(count).toBe(1);
     expect(repo.listArchived('local').map((t) => t.title)).toEqual(['Релиз']);
@@ -336,10 +457,10 @@ describe('TaskRepository — архив', () => {
   });
 
   it('archiveDoneInColumn с пустым тегом и пустым столбцом возвращает 0', () => {
-    repo.create(validInput, 'local'); // невыполненная в To Do
+    repo.create(validInputFor('local'), 'local'); // невыполненная в To Do
 
-    expect(repo.archiveDoneInColumn('done', undefined, 'local')).toBe(0);
-    expect(repo.archiveDoneInColumn('done', '   ', 'local')).toBe(0);
+    expect(repo.archiveDoneInColumn(ownerBoard('local').done.id, undefined, 'local')).toBe(0);
+    expect(repo.archiveDoneInColumn(ownerBoard('local').done.id, '   ', 'local')).toBe(0);
     expect(repo.list('local')).toHaveLength(1);
   });
 
@@ -350,7 +471,7 @@ describe('TaskRepository — архив', () => {
   });
 
   it('remove удаляет архивную задачу навсегда', () => {
-    const created = repo.create(validInput, 'local');
+    const created = repo.create(validInputFor('local'), 'local');
     repo.archive(created.id, 'local');
 
     expect(repo.remove(created.id, 'local')).toBe(true);
@@ -360,12 +481,12 @@ describe('TaskRepository — архив', () => {
   });
 
   it('findWithDeadlines исключает архивные задачи', () => {
-    const open = repo.create(validInput, 'local'); // с дедлайном, не выполнена
+    const open = repo.create(validInputFor('local'), 'local'); // с дедлайном, не выполнена
     const doneWithDeadline = repo.create(
       {
-        ...validInput,
+        ...validInputFor('local'),
         title: 'Архивная с дедлайном',
-        columnId: 'done',
+        columnId: ownerBoard('local').done.id,
         tags: [],
       },
       'local',
@@ -379,7 +500,7 @@ describe('TaskRepository — архив', () => {
 
 describe('TaskRepository — изоляция по владельцу', () => {
   it('create записывает owner_id из аргумента, а не из input', () => {
-    const created = repo.create(validInput, 'owner-a');
+    const created = repo.create(validInputFor('owner-a'), 'owner-a');
     expect(created.ownerId).toBe('owner-a');
 
     const row = db.prepare('SELECT owner_id AS owner FROM tasks WHERE id = ?').get(created.id) as {
@@ -389,8 +510,8 @@ describe('TaskRepository — изоляция по владельцу', () => {
   });
 
   it('list и listArchived изолированы по владельцу', () => {
-    const taskA = repo.create(validInput, 'owner-a');
-    const taskB = repo.create({ ...validInput, title: 'Задача Б' }, 'owner-b');
+    const taskA = repo.create(validInputFor('owner-a'), 'owner-a');
+    const taskB = repo.create({ ...validInputFor('owner-b'), title: 'Задача Б' }, 'owner-b');
     repo.archive(taskB.id, 'owner-b');
 
     expect(repo.list('owner-a').map((t) => t.id)).toEqual([taskA.id]);
@@ -401,7 +522,7 @@ describe('TaskRepository — изоляция по владельцу', () => {
   });
 
   it('archive/restore/remove чужой задачи — «Задача не найдена»', () => {
-    const created = repo.create(validInput, 'owner-a');
+    const created = repo.create(validInputFor('owner-a'), 'owner-a');
 
     expect(() => repo.archive(created.id, 'owner-b')).toThrow('Задача не найдена');
     expect(() => repo.restore(created.id, 'owner-b')).toThrow('Задача не найдена');
@@ -416,16 +537,18 @@ describe('TaskRepository — изоляция по владельцу', () => {
   });
 
   it('remove удаляет только задачу владельца (WHERE id AND owner_id)', () => {
-    const created = repo.create(validInput, 'owner-a');
+    const created = repo.create(validInputFor('owner-a'), 'owner-a');
     expect(repo.remove(created.id, 'owner-a')).toBe(true);
     expect(repo.list('owner-a')).toHaveLength(0);
     expect(repo.remove(created.id, 'owner-a')).toBe(false);
   });
 
   it('archiveDone архивирует выполненные только указанного владельца', () => {
-    repo.create({ ...validInput, columnId: 'done', tags: [] }, 'owner-a');
-    repo.create({ ...validInput, columnId: 'done', tags: [] }, 'owner-b');
-    repo.create(validInput, 'owner-a'); // невыполненная
+    const doneA = ownerBoard('owner-a').done;
+    const doneB = ownerBoard('owner-b').done;
+    repo.create({ ...baseTaskInput, columnId: doneA.id, tags: [] }, 'owner-a');
+    repo.create({ ...baseTaskInput, columnId: doneB.id, tags: [] }, 'owner-b');
+    repo.create(validInputFor('owner-a'), 'owner-a'); // невыполненная
 
     const count = repo.archiveDone(undefined, 'owner-a');
 
@@ -436,8 +559,8 @@ describe('TaskRepository — изоляция по владельцу', () => {
   });
 
   it('findWithDeadlines фильтрует по владельцу', () => {
-    const taskA = repo.create(validInput, 'owner-a');
-    repo.create({ ...validInput, title: 'Чужой дедлайн' }, 'owner-b');
+    const taskA = repo.create(validInputFor('owner-a'), 'owner-a');
+    repo.create({ ...validInputFor('owner-b'), title: 'Чужой дедлайн' }, 'owner-b');
 
     const upcoming = repo.findWithDeadlines('owner-a');
     expect(upcoming.map((t) => t.id)).toEqual([taskA.id]);
@@ -446,15 +569,18 @@ describe('TaskRepository — изоляция по владельцу', () => {
   });
 
   it('create с некорректным владельцем — ошибка', () => {
-    expect(() => repo.create(validInput, '')).toThrow('Некорректный владелец задачи');
-    expect(() => repo.create(validInput, 'x'.repeat(65))).toThrow('не больше 64 символов');
+    const input = validInputFor('local');
+    expect(() => repo.create(input, '')).toThrow('Некорректный владелец задачи');
+    expect(() => repo.create(input, 'x'.repeat(65))).toThrow('не больше 64 символов');
     expect(() => repo.list('')).toThrow('Некорректный владелец задачи');
   });
 
   it('deleteAll удаляет все задачи владельца (доска + архив) и возвращает число', () => {
-    const open = repo.create(validInput, 'owner-a');
-    const second = repo.create({ ...validInput, title: 'Ещё' }, 'owner-a');
-    const done = repo.create({ ...validInput, columnId: 'done' }, 'owner-a');
+    const inputA = validInputFor('owner-a');
+    const doneA = ownerBoard('owner-a').done;
+    const open = repo.create(inputA, 'owner-a');
+    const second = repo.create({ ...inputA, title: 'Ещё' }, 'owner-a');
+    const done = repo.create({ ...inputA, columnId: doneA.id }, 'owner-a');
     repo.archive(done.id, 'owner-a');
     expect(repo.listArchived('owner-a')).toHaveLength(1);
 
@@ -473,9 +599,11 @@ describe('TaskRepository — изоляция по владельцу', () => {
   });
 
   it('deleteAll изолирован по владельцу: чужие задачи не тронуты', () => {
-    repo.create(validInput, 'owner-a');
-    const foreignOpen = repo.create({ ...validInput, title: 'Чужая' }, 'owner-b');
-    const foreignDone = repo.create({ ...validInput, columnId: 'done' }, 'owner-b');
+    repo.create(validInputFor('owner-a'), 'owner-a');
+    const inputB = validInputFor('owner-b');
+    const doneB = ownerBoard('owner-b').done;
+    const foreignOpen = repo.create({ ...inputB, title: 'Чужая' }, 'owner-b');
+    const foreignDone = repo.create({ ...inputB, columnId: doneB.id }, 'owner-b');
     repo.archive(foreignDone.id, 'owner-b');
 
     const removed = repo.deleteAll('owner-a');
@@ -492,17 +620,21 @@ describe('TaskRepository — изоляция по владельцу', () => {
   });
 });
 
-describe('ColumnRepository', () => {
-  it('list возвращает три засеянных дефолтных столбца в порядке position', () => {
-    const list = columns.list();
-    expect(list.map((c) => c.id)).toEqual(['todo', 'in_progress', 'done']);
+describe('ColumnRepository (v1.42.0: столбцы в разрезе досок)', () => {
+  it('дефолтная доска несёт три дефолтных столбца в порядке position', () => {
+    const { board, first, mid, done } = ownerBoard('local');
+    const list = columns.list(board.id);
+    expect(list.map((c) => c.id)).toEqual([first.id, mid.id, done.id]);
     expect(list.map((c) => c.position)).toEqual([0, 1, 2]);
-    expect(list.find((c) => c.id === 'done')?.isDone).toBe(true);
+    expect(list.find((c) => c.id === done.id)?.isDone).toBe(true);
     expect(list.filter((c) => c.isDone)).toHaveLength(1);
+    // id свежие (uuid), а не слаги дефолтов
+    expect(list.some((c) => c.id === 'todo' || c.id === 'done')).toBe(false);
   });
 
   it('create добавляет столбец: uuid, isDone=false, позиция max+1, цвет', () => {
-    const created = columns.create({ title: 'Ревью', color: 'rose' });
+    const { board } = ownerBoard('local');
+    const created = columns.create(board.id, { title: 'Ревью', color: 'rose' });
     expect(created.id).not.toBe('todo'); // uuid, а не слаг
     expect(created.title).toBe('Ревью');
     expect(created.color).toBe('rose');
@@ -510,9 +642,9 @@ describe('ColumnRepository', () => {
     expect(created.position).toBe(3);
     expect(created.createdAt).toBeTruthy();
 
-    const second = columns.create({ title: 'Тестирование', color: 'teal' });
+    const second = columns.create(board.id, { title: 'Тестирование', color: 'teal' });
     expect(second.position).toBe(4);
-    expect(columns.list().map((c) => c.title)).toEqual([
+    expect(columns.list(board.id).map((c) => c.title)).toEqual([
       'To Do',
       'In Progress',
       'Done',
@@ -521,147 +653,207 @@ describe('ColumnRepository', () => {
     ]);
   });
 
+  it('create на несуществующую доску — ошибка', () => {
+    expect(() => columns.create('нет-доски', { title: 'Ревью', color: 'teal' })).toThrow(
+      'Доска не найдена',
+    );
+  });
+
   it('create обрезает пробелы и нормализует невалидный цвет в slate', () => {
-    const created = columns.create({ title: '  Ревью  ', color: 'indigo' as never });
+    const { board } = ownerBoard('local');
+    const created = columns.create(board.id, { title: '  Ревью  ', color: 'indigo' as never });
     expect(created.title).toBe('Ревью');
     expect(created.color).toBe('slate');
   });
 
   it('create с кастомным hex: нормализация при записи, чтение возвращает hex', () => {
-    const created = columns.create({ title: 'Ревью', color: '#ABC' });
+    const { board } = ownerBoard('local');
+    const created = columns.create(board.id, { title: 'Ревью', color: '#ABC' });
     expect(created.color).toBe('#aabbcc');
     // записанное в БД значение читается обратно как hex
-    expect(columns.list().find((c) => c.id === created.id)?.color).toBe('#aabbcc');
+    expect(columns.list(board.id).find((c) => c.id === created.id)?.color).toBe('#aabbcc');
 
-    const second = columns.create({ title: 'Тестирование', color: '#34A853' });
+    const second = columns.create(board.id, { title: 'Тестирование', color: '#34A853' });
     expect(second.color).toBe('#34a853');
-    expect(columns.list().find((c) => c.id === second.id)?.color).toBe('#34a853');
+    expect(columns.list(board.id).find((c) => c.id === second.id)?.color).toBe('#34a853');
   });
 
   it('create с битым hex молча нормализуется в slate (как прочий мусор)', () => {
-    const created = columns.create({ title: 'Ревью', color: '#GGG' as never });
+    const { board } = ownerBoard('local');
+    const created = columns.create(board.id, { title: 'Ревью', color: '#GGG' as never });
     expect(created.color).toBe('slate');
   });
 
-  it('create отклоняет дубликат названия без учёта регистра', () => {
-    expect(() => columns.create({ title: 'to do', color: 'teal' })).toThrow(
+  it('create отклоняет дубликат названия на ДОСКЕ без учёта регистра', () => {
+    const { board } = ownerBoard('local');
+    expect(() => columns.create(board.id, { title: 'to do', color: 'teal' })).toThrow(
       'Столбец «to do» уже существует',
     );
-    expect(() => columns.create({ title: 'IN PROGRESS', color: 'teal' })).toThrow(
+    expect(() => columns.create(board.id, { title: 'IN PROGRESS', color: 'teal' })).toThrow(
       'Столбец «IN PROGRESS» уже существует',
     );
   });
 
-  it('create отклоняет пустое/не-строковое/длинное название', () => {
-    expect(() => columns.create({ title: '   ', color: 'teal' })).toThrow(
-      'Укажите название столбца',
-    );
-    expect(() => columns.create({ title: 42 as never, color: 'teal' })).toThrow(
-      'Укажите название столбца',
-    );
-    expect(() => columns.create({ title: 'а'.repeat(41), color: 'teal' })).toThrow('не больше');
-    expect(() => columns.create(null as never)).toThrow('Некорректные данные столбца');
+  it('create: одинаковые названия на РАЗНЫХ досках допустимы (v1.42.0)', () => {
+    const first = ownerBoard('local');
+    const second = boards.createBoard('local', { name: 'Вторая доска' });
+    columns.create(first.board.id, { title: 'Ревью', color: 'teal' });
+    // тот же «Ревью» на другой доске — не дубликат
+    const created = columns.create(second.id, { title: 'Ревью', color: 'rose' });
+    expect(created.title).toBe('Ревью');
+    expect(columns.list(first.board.id).map((c) => c.title)).not.toContain(created.id);
+    expect(columns.list(second.id)).toHaveLength(4);
   });
 
-  it('rename меняет название и следит за уникальностью', () => {
-    const renamed = columns.rename('todo', 'Бэклог');
+  it('create отклоняет пустое/не-строковое/длинное название', () => {
+    const { board } = ownerBoard('local');
+    expect(() => columns.create(board.id, { title: '   ', color: 'teal' })).toThrow(
+      'Укажите название столбца',
+    );
+    expect(() => columns.create(board.id, { title: 42 as never, color: 'teal' })).toThrow(
+      'Укажите название столбца',
+    );
+    expect(() => columns.create(board.id, { title: 'а'.repeat(41), color: 'teal' })).toThrow(
+      'не больше',
+    );
+    expect(() => columns.create(board.id, null as never)).toThrow('Некорректные данные столбца');
+  });
+
+  it('rename меняет название и следит за уникальностью ДОСКИ', () => {
+    const { board, first, done } = ownerBoard('local');
+    const renamed = columns.rename(first.id, 'Бэклог');
     expect(renamed.title).toBe('Бэклог');
-    expect(renamed.id).toBe('todo');
-    expect(columns.list().find((c) => c.id === 'todo')?.title).toBe('Бэклог');
+    expect(renamed.id).toBe(first.id);
+    expect(columns.list(board.id).find((c) => c.id === first.id)?.title).toBe('Бэклог');
 
     // своё (пусть и в другом регистре) имя оставить можно
-    expect(columns.rename('todo', 'бэклог').title).toBe('бэклог');
+    expect(columns.rename(first.id, 'бэклог').title).toBe('бэклог');
     // чужое — нельзя
-    expect(() => columns.rename('todo', 'Done')).toThrow('уже существует');
-    expect(() => columns.rename('todo', '   ')).toThrow('Укажите название столбца');
+    expect(() => columns.rename(first.id, done.title)).toThrow('уже существует');
+    expect(() => columns.rename(first.id, '   ')).toThrow('Укажите название столбца');
+  });
+
+  it('rename: то же название на другой доске — не конфликт', () => {
+    const first = ownerBoard('local');
+    const second = boards.createBoard('local', { name: 'Вторая доска' });
+    const secondFirst = columns.list(second.id)[0];
+    // переименовали столбец второй доски в «Бэклог»…
+    expect(columns.rename(secondFirst.id, 'Бэклог').title).toBe('Бэклог');
+    // …первая доска не возражает против такого же имени
+    expect(columns.rename(first.first.id, 'Бэклог').title).toBe('Бэклог');
   });
 
   it('rename несуществующего столбца — ошибка', () => {
     expect(() => columns.rename('ghost', 'X')).toThrow('Столбец не найден');
   });
 
-  it('reorder транзакционно переписывает position всех столбцов', () => {
-    const custom = columns.create({ title: 'Ревью', color: 'teal' }); // position 3
+  it('reorder транзакционно переписывает position всех столбцов ДОСКИ', () => {
+    const { board, first, mid, done } = ownerBoard('local');
+    const custom = columns.create(board.id, { title: 'Ревью', color: 'teal' }); // position 3
 
-    const reordered = columns.reorder(['done', 'todo', 'in_progress', custom.id]);
+    const reordered = columns.reorder(board.id, [done.id, first.id, mid.id, custom.id]);
 
-    expect(reordered.map((c) => c.id)).toEqual(['done', 'todo', 'in_progress', custom.id]);
+    expect(reordered.map((c) => c.id)).toEqual([done.id, first.id, mid.id, custom.id]);
     expect(reordered.map((c) => c.position)).toEqual([0, 1, 2, 3]);
     // порядок реально в БД (list читает из SQLite по position)
-    expect(columns.list().map((c) => c.id)).toEqual(['done', 'todo', 'in_progress', custom.id]);
+    expect(columns.list(board.id).map((c) => c.id)).toEqual([done.id, first.id, mid.id, custom.id]);
     // поля столбцов не потеряны
-    expect(columns.list().find((c) => c.id === 'done')?.isDone).toBe(true);
+    expect(columns.list(board.id).find((c) => c.id === done.id)?.isDone).toBe(true);
 
     // обратная перестановка тоже работает (позиции перезаписываются с 0)
-    expect(columns.reorder([custom.id, 'in_progress', 'todo', 'done']).map((c) => c.id)).toEqual([
-      custom.id,
-      'in_progress',
-      'todo',
-      'done',
-    ]);
+    expect(
+      columns.reorder(board.id, [custom.id, mid.id, first.id, done.id]).map((c) => c.id),
+    ).toEqual([custom.id, mid.id, first.id, done.id]);
   });
 
   it('reorder: пропуск/лишний/подмена/дубль id — ошибка, позиции не меняются', () => {
-    expect(() => columns.reorder(['todo', 'done'])).toThrow(
+    const { board, first, mid, done } = ownerBoard('local');
+    expect(() => columns.reorder(board.id, [first.id, done.id])).toThrow(
       'Список столбцов для сортировки неполон',
     );
-    expect(() => columns.reorder(['todo', 'in_progress', 'done', 'ghost'])).toThrow(
+    expect(() => columns.reorder(board.id, [first.id, mid.id, done.id, 'ghost'])).toThrow(
       'Список столбцов для сортировки неполон',
     );
-    expect(() => columns.reorder(['todo', 'in_progress', 'ghost'])).toThrow('Столбец не найден');
-    expect(() => columns.reorder(['todo', 'todo', 'done'])).toThrow(
+    expect(() => columns.reorder(board.id, [first.id, mid.id, 'ghost'])).toThrow(
+      'Столбец не найден',
+    );
+    expect(() => columns.reorder(board.id, [first.id, first.id, done.id])).toThrow(
       'Дубликат столбца в списке сортировки',
     );
 
     // ни одна неудачная попытка не переписала позиции в БД
-    expect(columns.list().map((c) => c.id)).toEqual(['todo', 'in_progress', 'done']);
+    expect(columns.list(board.id).map((c) => c.id)).toEqual([first.id, mid.id, done.id]);
+  });
+
+  it('reorder с id столбца ДРУГОЙ доски — ошибка (v1.42.0)', () => {
+    const { board, first, mid, done } = ownerBoard('local');
+    const second = boards.createBoard('local', { name: 'Вторая доска' });
+    const secondFirst = columns.list(second.id)[0];
+    expect(() => columns.reorder(board.id, [first.id, mid.id, secondFirst.id])).toThrow(
+      'Столбец не найден',
+    );
+    expect(done).toBeTruthy();
   });
 
   it('remove запрещает удалять столбец Done', () => {
-    expect(() => columns.remove('done')).toThrow('Столбец Done удалить нельзя');
+    const { done } = ownerBoard('local');
+    expect(() => columns.remove(done.id)).toThrow('Столбец Done удалить нельзя');
   });
 
-  it('remove запрещает удалять последний столбец', () => {
-    // Готовим доску из единственного столбца, удаляя Done напрямую
-    // (repo это запрещает, но инвариант «последний столбец» должен
+  it('remove запрещает удалять последний столбец ДОСКИ', () => {
+    const { board, first, mid, done } = ownerBoard('local');
+    // Готовим доску из единственного столбца, удаляя соседей напрямую
+    // (repo это не запрещает, но инвариант «последний столбец» должен
     // защищать сам remove даже при «битой» доске)
-    db.prepare('DELETE FROM columns WHERE id = ?').run('done');
-    db.prepare('DELETE FROM columns WHERE id = ?').run('in_progress');
+    db.prepare('DELETE FROM columns WHERE id = ?').run(done.id);
+    db.prepare('DELETE FROM columns WHERE id = ?').run(mid.id);
 
-    expect(columns.list()).toHaveLength(1);
-    expect(() => columns.remove('todo')).toThrow('Нельзя удалить последний столбец');
+    expect(columns.list(board.id)).toHaveLength(1);
+    expect(() => columns.remove(first.id)).toThrow('Нельзя удалить последний столбец');
   });
 
   it('remove пустого столбца удаляет его с доски', () => {
-    const created = columns.create({ title: 'Ревью', color: 'teal' });
+    const { board, first, mid, done } = ownerBoard('local');
+    const created = columns.create(board.id, { title: 'Ревью', color: 'teal' });
     columns.remove(created.id);
-    expect(columns.list().map((c) => c.id)).toEqual(['todo', 'in_progress', 'done']);
+    expect(columns.list(board.id).map((c) => c.id)).toEqual([first.id, mid.id, done.id]);
   });
 
   it('remove столбца с задачами без moveToColumnId — ошибка', () => {
-    repo.create(validInput, 'local'); // columnId: 'todo'
-    expect(() => columns.remove('todo')).toThrow('В столбце есть задачи');
+    const { first } = ownerBoard('local');
+    repo.create(validInputFor('local'), 'local'); // columnId — first
+    expect(() => columns.remove(first.id)).toThrow('В столбце есть задачи');
   });
 
   it('remove транзакционно переносит задачи в указанный столбец', () => {
-    const first = repo.create(validInput, 'local');
-    const second = repo.create({ ...validInput, title: 'Вторая', tags: [] }, 'local');
+    const { board, first, mid, done } = ownerBoard('local');
+    const input = validInputFor('local');
+    const firstTask = repo.create(input, 'local');
+    const secondTask = repo.create({ ...input, title: 'Вторая', tags: [] }, 'local');
 
-    columns.remove('todo', 'in_progress');
+    columns.remove(first.id, mid.id);
 
-    expect(columns.list().map((c) => c.id)).toEqual(['in_progress', 'done']);
-    expect(repo.get(first.id)?.columnId).toBe('in_progress');
-    expect(repo.get(second.id)?.columnId).toBe('in_progress');
+    expect(columns.list(board.id).map((c) => c.id)).toEqual([mid.id, done.id]);
+    expect(repo.get(firstTask.id)?.columnId).toBe(mid.id);
+    expect(repo.get(secondTask.id)?.columnId).toBe(mid.id);
   });
 
-  it('remove отклоняет несуществующий/совпадающий moveToColumnId', () => {
-    repo.create(validInput, 'local');
-    expect(() => columns.remove('todo', 'ghost')).toThrow('Столбец для переноса не найден');
-    expect(() => columns.remove('todo', 'todo')).toThrow(
+  it('remove отклоняет несуществующий/совпадающий/ЧУЖОЙ доске moveToColumnId', () => {
+    const { first } = ownerBoard('local');
+    repo.create(validInputFor('local'), 'local');
+    expect(() => columns.remove(first.id, 'ghost')).toThrow('Столбец для переноса не найден');
+    expect(() => columns.remove(first.id, first.id)).toThrow(
       'Нельзя переносить задачи в удаляемый столбец',
     );
+    // v1.42.0: столбец другой доски — не цель переноса
+    const second = boards.createBoard('local', { name: 'Вторая доска' });
+    const secondFirst = columns.list(second.id)[0];
+    expect(() => columns.remove(first.id, secondFirst.id)).toThrow(
+      'Столбец для переноса из другой доски',
+    );
     // столбец с задачами остался на месте
-    expect(columns.list().map((c) => c.id)).toEqual(['todo', 'in_progress', 'done']);
+    const { board, mid, done } = ownerBoard('local');
+    expect(columns.list(board.id).map((c) => c.id)).toEqual([first.id, mid.id, done.id]);
   });
 
   it('remove несуществующего столбца — ошибка', () => {
@@ -671,52 +863,59 @@ describe('ColumnRepository', () => {
 
 describe('ColumnRepository — цвет столбца (setColor)', () => {
   it('меняет цвет и возвращает обновлённый столбец, остальные поля не тронуты', () => {
-    const before = columns.list().find((c) => c.id === 'todo');
+    const { board, first } = ownerBoard('local');
+    const before = columns.list(board.id).find((c) => c.id === first.id);
     expect(before?.color).toBe('slate');
 
-    const updated = columns.setColor('todo', 'teal');
-    expect(updated.id).toBe('todo');
+    const updated = columns.setColor(first.id, 'teal');
+    expect(updated.id).toBe(first.id);
     expect(updated.color).toBe('teal');
     expect(updated.title).toBe(before?.title);
     expect(updated.position).toBe(before?.position);
     expect(updated.isDone).toBe(before?.isDone);
 
     // изменение видно через list (записано в БД)
-    expect(columns.list().find((c) => c.id === 'todo')?.color).toBe('teal');
+    expect(columns.list(board.id).find((c) => c.id === first.id)?.color).toBe('teal');
   });
 
   it('цвет пользовательского столбца тоже меняется', () => {
-    const created = columns.create({ title: 'Ревью', color: 'rose' });
+    const { board } = ownerBoard('local');
+    const created = columns.create(board.id, { title: 'Ревью', color: 'rose' });
     expect(columns.setColor(created.id, 'emerald').color).toBe('emerald');
   });
 
   it('кастомный hex меняется и возвращается, запись нормализуется', () => {
-    const updated = columns.setColor('todo', '#ABC');
+    const { board, first } = ownerBoard('local');
+    const updated = columns.setColor(first.id, '#ABC');
     expect(updated.color).toBe('#aabbcc');
     expect(updated.title).toBe('To Do');
-    expect(columns.list().find((c) => c.id === 'todo')?.color).toBe('#aabbcc');
+    expect(columns.list(board.id).find((c) => c.id === first.id)?.color).toBe('#aabbcc');
 
     // короткая форма/регистр без решётки — тоже валидный вход
-    expect(columns.setColor('todo', '34A853').color).toBe('#34a853');
-    expect(columns.list().find((c) => c.id === 'todo')?.color).toBe('#34a853');
+    expect(columns.setColor(first.id, '34A853').color).toBe('#34a853');
+    expect(columns.list(board.id).find((c) => c.id === first.id)?.color).toBe('#34a853');
   });
 
   it('кастомный hex столбца персистит (чтение после «перезапуска» репозитория)', () => {
-    columns.setColor('in_progress', '#34a853');
+    const { mid } = ownerBoard('local');
+    columns.setColor(mid.id, '#34a853');
     const reopened = createColumnRepository(db);
-    expect(reopened.list().find((c) => c.id === 'in_progress')?.color).toBe('#34a853');
+    const boardId = ownerBoard('local').board.id;
+    expect(reopened.list(boardId).find((c) => c.id === mid.id)?.color).toBe('#34a853');
   });
 
   it('битый hex — ошибка, как невалидный именованный цвет', () => {
-    expect(() => columns.setColor('todo', '#GGG')).toThrow('Некорректный цвет столбца');
+    const { board, first } = ownerBoard('local');
+    expect(() => columns.setColor(first.id, '#GGG')).toThrow('Некорректный цвет столбца');
     // rgb()-строка не входит в допустимые формы
-    expect(() => columns.setColor('todo', 'rgb(1, 2, 3)')).toThrow('Некорректный цвет столбца');
-    expect(columns.list().find((c) => c.id === 'todo')?.color).toBe('slate');
+    expect(() => columns.setColor(first.id, 'rgb(1, 2, 3)')).toThrow('Некорректный цвет столбца');
+    expect(columns.list(board.id).find((c) => c.id === first.id)?.color).toBe('slate');
   });
 
   it('невалидный цвет — ошибка, цвет столбца не меняется', () => {
-    expect(() => columns.setColor('todo', 'indigo')).toThrow('Некорректный цвет столбца');
-    expect(columns.list().find((c) => c.id === 'todo')?.color).toBe('slate');
+    const { board, first } = ownerBoard('local');
+    expect(() => columns.setColor(first.id, 'indigo')).toThrow('Некорректный цвет столбца');
+    expect(columns.list(board.id).find((c) => c.id === first.id)?.color).toBe('slate');
   });
 
   it('несуществующий столбец — ошибка', () => {
@@ -809,7 +1008,7 @@ describe('TagRepository — цвета тегов (tag_colors)', () => {
   });
 });
 
-describe('Миграция старой базы (статусы → столбцы)', () => {
+describe('Миграция старой базы (статусы → столбцы, доски → свои столбцы)', () => {
   /** Создаёт базу «старой» схемы: без column_id и без таблицы columns. */
   function createLegacyDb(): InstanceType<typeof Database> {
     const legacy = new Database(':memory:');
@@ -844,20 +1043,31 @@ describe('Миграция старой базы (статусы → столб�
     return legacy;
   }
 
-  it('prepareDatabase: добавляет column_id, бэкфиллит задачи, сеет столбцы', () => {
+  it('prepareDatabase: column_id, доска-для-сирот, дефолтные столбцы, перемап статусов', () => {
     const legacy = createLegacyDb();
     prepareDatabase(legacy); // идемпотентная миграция
 
-    // таблица columns засеяна тремя дефолтными столбцами
-    const migratedColumns = createColumnRepository(legacy).list();
-    expect(migratedColumns.map((c) => c.id)).toEqual(['todo', 'in_progress', 'done']);
+    // Задачи без доски (база до v1.25) получили дефолтную доску
+    // своего владельца (ERR-044) — раньше зависали невидимыми
+    const migratedBoards = createBoardRepository(legacy);
+    const { boards: ownerBoards } = migratedBoards.list('local');
+    expect(ownerBoards).toHaveLength(1);
+    const board = ownerBoards[0];
 
-    // у задач появился column_id, равный старому статусу
+    // Доска несёт свой дефолтный набор: три столбца, Done семантичен
+    const migratedColumns = createColumnRepository(legacy).list(board.id);
+    expect(migratedColumns).toHaveLength(3);
+    expect(migratedColumns.map((c) => c.title)).toEqual(['To Do', 'In Progress', 'Done']);
+    expect(migratedColumns.filter((c) => c.isDone)).toHaveLength(1);
+
+    // Статусы перемаплены в столбцы ЭТОЙ доски (не в литеральные id)
     const migratedRepo = createTaskRepository(legacy);
     const byId = new Map(migratedRepo.list('local').map((t) => [t.id, t]));
-    expect(byId.get('old-todo')?.columnId).toBe('todo');
-    expect(byId.get('old-progress')?.columnId).toBe('in_progress');
-    expect(byId.get('old-done')?.columnId).toBe('done');
+    expect(byId.get('old-todo')?.columnId).toBe(migratedColumns[0].id);
+    expect(byId.get('old-progress')?.columnId).toBe(migratedColumns[1].id);
+    expect(byId.get('old-done')?.columnId).toBe(migratedColumns[2].id);
+    // доска проставлена всем
+    expect([...byId.values()].every((t) => t.boardId === board.id)).toBe(true);
 
     legacy.close();
   });
@@ -879,21 +1089,27 @@ describe('Миграция старой базы (статусы → столб�
     prepareDatabase(legacy);
     prepareDatabase(legacy); // второй прогон — no-op
 
-    const migratedColumns = createColumnRepository(legacy).list();
+    const { boards: ownerBoards } = createBoardRepository(legacy).list('local');
+    const board = ownerBoards[0];
+    const migratedColumns = createColumnRepository(legacy).list(board.id);
     expect(migratedColumns).toHaveLength(3);
     expect(createTaskRepository(legacy).list('local')).toHaveLength(3);
 
     legacy.close();
   });
 
-  it('миграция свежей базы: таблица создаётся сразу с column_id и owner_id', () => {
+  it('миграция свежей базы: доска сеет столбцы при первом обращении', () => {
     const fresh = new Database(':memory:');
     prepareDatabase(fresh);
 
     const info = fresh.prepare('PRAGMA table_info(tasks)').all() as { name: string }[];
     expect(info.map((c) => c.name)).toContain('column_id');
     expect(info.map((c) => c.name)).toContain('owner_id');
-    expect(createColumnRepository(fresh).list()).toHaveLength(3);
+    // v1.42.0: свежая база не сеет глобальных столбцов — набор
+    // появляется вместе с первой доской
+    expect(createColumnRepository(fresh).list('нет-доски')).toEqual([]);
+    const { boards: ownerBoards } = createBoardRepository(fresh).list('local');
+    expect(createColumnRepository(fresh).list(ownerBoards[0].id)).toHaveLength(3);
 
     fresh.close();
   });
@@ -919,19 +1135,16 @@ describe('Миграция старой базы (статусы → столб�
 
   it('миграция добавляет колонки archived/archived_at со значениями по умолчанию', () => {
     const legacy = createLegacyDb();
-    // до миграции колонок архива в таблице нет
     const before = legacy.prepare('PRAGMA table_info(tasks)').all() as { name: string }[];
     expect(before.map((c) => c.name)).not.toContain('archived');
     expect(before.map((c) => c.name)).not.toContain('archived_at');
 
     prepareDatabase(legacy); // идемпотентная миграция
 
-    // колонки появились
     const after = legacy.prepare('PRAGMA table_info(tasks)').all() as { name: string }[];
     expect(after.map((c) => c.name)).toContain('archived');
     expect(after.map((c) => c.name)).toContain('archived_at');
 
-    // значения дефолтные: все старые задачи «на доске», не в архиве
     const migratedRepo = createTaskRepository(legacy);
     for (const task of migratedRepo.list('local')) {
       expect(task.archived).toBe(false);
@@ -947,6 +1160,8 @@ describe('Миграция старой базы (статусы → столб�
     prepareDatabase(legacy);
 
     const migratedRepo = createTaskRepository(legacy);
+    const doneColumnId = migratedRepo.get('old-done')?.columnId;
+    expect(doneColumnId).toBeTruthy();
     // старая задача из Done архивируется и возвращается
     const archived = migratedRepo.archive('old-done', 'local');
     expect(archived.archived).toBe(true);
@@ -960,7 +1175,149 @@ describe('Миграция старой базы (статусы → столб�
 
     const restored = migratedRepo.restore('old-done', 'local');
     expect(restored.archived).toBe(false);
-    expect(restored.columnId).toBe('done');
+    expect(restored.columnId).toBe(doneColumnId);
+
+    legacy.close();
+  });
+
+  it('v1.42.0: общие столбцы клонируются каждой доске, задачи перемапливаются', () => {
+    // База «прошлого релиза»: общие столбцы (без board_id), две
+    // доски, задачи у обеих
+    const legacy = new Database(':memory:');
+    legacy.exec(`
+      CREATE TABLE tasks (
+        id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+        deadline TEXT, priority TEXT NOT NULL DEFAULT 'medium', tags TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL DEFAULT 'todo', column_id TEXT, board_id TEXT,
+        owner_id TEXT NOT NULL DEFAULT 'local',
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+        archived INTEGER NOT NULL DEFAULT 0, archived_at TEXT, deleted_at TEXT
+      );
+      CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE columns (
+        id TEXT PRIMARY KEY, title TEXT NOT NULL, position INTEGER NOT NULL,
+        color TEXT NOT NULL DEFAULT 'slate', is_done INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+      CREATE TABLE board_folders (
+        id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, parent_id TEXT, name TEXT NOT NULL,
+        position INTEGER NOT NULL, created_at TEXT NOT NULL, deleted_at TEXT
+      );
+      CREATE TABLE boards (
+        id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, folder_id TEXT, name TEXT NOT NULL,
+        position INTEGER NOT NULL, created_at TEXT NOT NULL, deleted_at TEXT
+      );
+      CREATE TABLE tag_colors (owner_id TEXT NOT NULL, tag TEXT NOT NULL, color TEXT NOT NULL, PRIMARY KEY (owner_id, tag));
+      CREATE TABLE custom_themes (id TEXT PRIMARY KEY, name TEXT NOT NULL, colors TEXT NOT NULL, created_at TEXT NOT NULL);
+      CREATE TABLE task_attachments (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, data BLOB NOT NULL, created_at TEXT NOT NULL);
+    `);
+    const now = new Date().toISOString();
+    const insertColumn = legacy.prepare(
+      `INSERT INTO columns (id, title, position, color, is_done, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    );
+    insertColumn.run('todo', 'To Do', 0, 'slate', 0, now);
+    insertColumn.run('in_progress', 'In Progress', 1, 'amber', 0, now);
+    insertColumn.run('done', 'Done', 2, 'emerald', 1, now);
+    insertColumn.run('extra', 'Ревью', 3, 'teal', 0, now);
+    const insertBoard = legacy.prepare(
+      `INSERT INTO boards (id, owner_id, folder_id, name, position, created_at)
+       VALUES (?, 'local', NULL, ?, ?, ?)`,
+    );
+    insertBoard.run('b1', 'Первая', 0, now);
+    insertBoard.run('b2', 'Вторая', 1, now);
+    const insertTask = legacy.prepare(
+      `INSERT INTO tasks (id, title, description, deadline, priority, tags, status, column_id, board_id, owner_id, created_at, updated_at)
+       VALUES (?, ?, '', NULL, 'medium', '[]', 'todo', ?, ?, 'local', ?, ?)`,
+    );
+    insertTask.run('t1', 'На первой', 'extra', 'b1', now, now);
+    insertTask.run('t2', 'На второй', 'done', 'b2', now, now);
+
+    prepareDatabase(legacy); // миграция v1.42.0
+
+    const columnRepo = createColumnRepository(legacy);
+    const first = columnRepo.list('b1');
+    const second = columnRepo.list('b2');
+    // каждая доска получила СВОЮ копию общих четырёх
+    expect(first.map((c) => c.title)).toEqual(['To Do', 'In Progress', 'Done', 'Ревью']);
+    expect(second.map((c) => c.title)).toEqual(['To Do', 'In Progress', 'Done', 'Ревью']);
+    // id свежие, между досками не пересекаются, литеральных нет
+    expect(new Set([...first, ...second].map((c) => c.id)).size).toBe(8);
+    expect([...first, ...second].some((c) => c.id === 'todo' || c.id === 'done')).toBe(false);
+    // isDone перенесён
+    expect(second.find((c) => c.title === 'Done')?.isDone).toBe(true);
+    // задачи перемаплены в копии СВОИХ досок
+    const taskRepo = createTaskRepository(legacy);
+    expect(taskRepo.get('t1')?.columnId).toBe(first.find((c) => c.title === 'Ревью')?.id);
+    expect(taskRepo.get('t2')?.columnId).toBe(second.find((c) => c.title === 'Done')?.id);
+    // общих строк не осталось
+    const leftover = legacy
+      .prepare('SELECT COUNT(*) AS n FROM columns WHERE board_id IS NULL')
+      .get() as { n: number };
+    expect(leftover.n).toBe(0);
+
+    legacy.close();
+  });
+
+  it('v1.42.0: доска в корзине тоже получает столбцы (восстановление согласовано)', () => {
+    const legacy = new Database(':memory:');
+    legacy.exec(`
+      CREATE TABLE tasks (
+        id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+        deadline TEXT, priority TEXT NOT NULL DEFAULT 'medium', tags TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL DEFAULT 'todo', column_id TEXT, board_id TEXT,
+        owner_id TEXT NOT NULL DEFAULT 'local',
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+        archived INTEGER NOT NULL DEFAULT 0, archived_at TEXT, deleted_at TEXT
+      );
+      CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE columns (
+        id TEXT PRIMARY KEY, title TEXT NOT NULL, position INTEGER NOT NULL,
+        color TEXT NOT NULL DEFAULT 'slate', is_done INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+      CREATE TABLE board_folders (
+        id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, parent_id TEXT, name TEXT NOT NULL,
+        position INTEGER NOT NULL, created_at TEXT NOT NULL, deleted_at TEXT
+      );
+      CREATE TABLE boards (
+        id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, folder_id TEXT, name TEXT NOT NULL,
+        position INTEGER NOT NULL, created_at TEXT NOT NULL, deleted_at TEXT
+      );
+      CREATE TABLE tag_colors (owner_id TEXT NOT NULL, tag TEXT NOT NULL, color TEXT NOT NULL, PRIMARY KEY (owner_id, tag));
+      CREATE TABLE custom_themes (id TEXT PRIMARY KEY, name TEXT NOT NULL, colors TEXT NOT NULL, created_at TEXT NOT NULL);
+      CREATE TABLE task_attachments (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, data BLOB NOT NULL, created_at TEXT NOT NULL);
+    `);
+    const now = new Date().toISOString();
+    const insertColumn = legacy.prepare(
+      `INSERT INTO columns (id, title, position, color, is_done, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    );
+    insertColumn.run('todo', 'To Do', 0, 'slate', 0, now);
+    insertColumn.run('done', 'Done', 1, 'emerald', 1, now);
+    const insertBoard = legacy.prepare(
+      `INSERT INTO boards (id, owner_id, folder_id, name, position, created_at, deleted_at)
+       VALUES (?, 'local', NULL, ?, ?, ?, ?)`,
+    );
+    // доска уже в корзине (v1.37.0) и живая
+    insertBoard.run('b-trash', 'Удалённая', 0, now, now);
+    insertBoard.run('b-live', 'Живая', 1, now, null);
+    const insertTask = legacy.prepare(
+      `INSERT INTO tasks (id, title, description, deadline, priority, tags, status, column_id, board_id, owner_id, created_at, updated_at, deleted_at)
+       VALUES (?, ?, '', NULL, 'medium', '[]', 'todo', ?, ?, 'local', ?, ?, ?)`,
+    );
+    insertTask.run('t-trash', 'Удалённая задача', 'done', 'b-trash', now, now, now);
+
+    prepareDatabase(legacy);
+
+    // у доски из корзины — свой набор; восстановление вернёт
+    // согласованное состояние (задача смотрит на столбец своей доски)
+    const trashColumns = createColumnRepository(legacy).list('b-trash');
+    expect(trashColumns.map((c) => c.title)).toEqual(['To Do', 'Done']);
+    const restoredTask = createTaskRepository(legacy).get('t-trash');
+    expect(restoredTask?.columnId).toBe(trashColumns.find((c) => c.title === 'Done')?.id);
+    // и у живой — свой
+    expect(createColumnRepository(legacy).list('b-live')).toHaveLength(2);
 
     legacy.close();
   });
@@ -1348,7 +1705,7 @@ describe('TrashRepository — корзина (v1.37.0)', () => {
   });
 
   it('мягкое удаление задачи скрывает её из списков и показывает в корзине', () => {
-    const created = repo.create(validInput, 'local');
+    const created = repo.create(validInputFor('local'), 'local');
     expect(repo.remove(created.id, 'local', '30d')).toBe(true);
 
     expect(repo.list('local')).toHaveLength(0);
@@ -1365,7 +1722,7 @@ describe('TrashRepository — корзина (v1.37.0)', () => {
   });
 
   it('повторное удаление не сбрасывает таймер; «безвозвратно» удаляет сразу', () => {
-    const soft = repo.create(validInput, 'local');
+    const soft = repo.create(validInputFor('local'), 'local');
     repo.remove(soft.id, 'local', '30d');
     const firstDeletedAt = trash.list('local')[0].deletedAt;
 
@@ -1374,7 +1731,7 @@ describe('TrashRepository — корзина (v1.37.0)', () => {
     expect(trash.list('local')[0].deletedAt).toBe(firstDeletedAt);
 
     // 'off' — безвозвратно: строки и корзины чисты
-    const hard = repo.create(validInput, 'local');
+    const hard = repo.create(validInputFor('local'), 'local');
     expect(repo.remove(hard.id, 'local', 'off')).toBe(true);
     expect(trash.list('local')).toHaveLength(1); // только мягко удалённая
     const rows = db.prepare('SELECT COUNT(*) AS c FROM tasks').get() as { c: number };
@@ -1383,7 +1740,7 @@ describe('TrashRepository — корзина (v1.37.0)', () => {
 
   it('доска мягко удаляется вместе с задачами; список досок её не видит', () => {
     const boardId = boards.list('local').boards[0].id; // дефолтная доска
-    repo.create({ ...validInput, boardId }, 'local');
+    repo.create({ ...validInputFor('local'), boardId }, 'local');
     boards.removeBoard(boardId, 'local', '30d');
 
     expect(repo.list('local')).toHaveLength(0);
@@ -1401,7 +1758,10 @@ describe('TrashRepository — корзина (v1.37.0)', () => {
     const folder = boards.createFolder('local', { name: 'Работа' });
     const child = boards.createFolder('local', { name: 'Проекты', parentId: folder.id });
     const board = boards.createBoard('local', { name: 'Релиз', folderId: child.id });
-    repo.create({ ...validInput, boardId: board.id }, 'local');
+    repo.create(
+      { ...validInputFor('local'), columnId: columns.list(board.id)[0].id, boardId: board.id },
+      'local',
+    );
 
     boards.removeFolder(folder.id, '30d');
 
@@ -1422,7 +1782,10 @@ describe('TrashRepository — корзина (v1.37.0)', () => {
   it('«безвозвратно» у папки: содержимое переезжает на уровень выше', () => {
     const folder = boards.createFolder('local', { name: 'Работа' });
     const board = boards.createBoard('local', { name: 'Релиз', folderId: folder.id });
-    repo.create({ ...validInput, boardId: board.id }, 'local');
+    repo.create(
+      { ...validInputFor('local'), columnId: columns.list(board.id)[0].id, boardId: board.id },
+      'local',
+    );
 
     boards.removeFolder(folder.id, 'off');
 
@@ -1439,7 +1802,10 @@ describe('TrashRepository — корзина (v1.37.0)', () => {
   it('восстановление задачи возвращает её доску и цепочку папок-предков', () => {
     const folder = boards.createFolder('local', { name: 'Работа' });
     const board = boards.createBoard('local', { name: 'Релиз', folderId: folder.id });
-    const task = repo.create({ ...validInput, boardId: board.id }, 'local');
+    const task = repo.create(
+      { ...validInputFor('local'), columnId: columns.list(board.id)[0].id, boardId: board.id },
+      'local',
+    );
     boards.removeFolder(folder.id, '30d');
     expect(trash.list('local')).toHaveLength(3);
 
@@ -1472,7 +1838,10 @@ describe('TrashRepository — корзина (v1.37.0)', () => {
     const folder = boards.createFolder('local', { name: 'Работа' });
     const child = boards.createFolder('local', { name: 'Проекты', parentId: folder.id });
     const board = boards.createBoard('local', { name: 'Релиз', folderId: child.id });
-    const task = repo.create({ ...validInput, boardId: board.id }, 'local');
+    const task = repo.create(
+      { ...validInputFor('local'), columnId: columns.list(board.id)[0].id, boardId: board.id },
+      'local',
+    );
     boards.removeFolder(folder.id, '30d');
     // корень уровня занят новой живой папкой с тем же именем
     boards.createFolder('local', { name: 'Работа' });
@@ -1488,7 +1857,10 @@ describe('TrashRepository — корзина (v1.37.0)', () => {
   it('purge удаляет навсегда: задача — с вложениями, папка — с поддеревом', () => {
     const folder = boards.createFolder('local', { name: 'Работа' });
     const board = boards.createBoard('local', { name: 'Релиз', folderId: folder.id });
-    repo.create({ ...validInput, boardId: board.id }, 'local');
+    repo.create(
+      { ...validInputFor('local'), columnId: columns.list(board.id)[0].id, boardId: board.id },
+      'local',
+    );
     boards.removeFolder(folder.id, '30d');
 
     trash.purge('folder', folder.id, 'local');
@@ -1503,7 +1875,7 @@ describe('TrashRepository — корзина (v1.37.0)', () => {
     );
 
     // задача вне поддерева: purge по ней
-    const solo = repo.create(validInput, 'local');
+    const solo = repo.create(validInputFor('local'), 'local');
     repo.remove(solo.id, 'local', '30d');
     trash.purge('task', solo.id, 'local');
     expect(trash.list('local')).toHaveLength(0);
@@ -1511,9 +1883,9 @@ describe('TrashRepository — корзина (v1.37.0)', () => {
   });
 
   it('empty очищает корзину владельца и не трогает чужую', () => {
-    const mine = repo.create(validInput, 'local');
+    const mine = repo.create(validInputFor('local'), 'local');
     repo.remove(mine.id, 'local', '30d');
-    const theirs = repo.create(validInput, 'other');
+    const theirs = repo.create(validInputFor('other'), 'other');
     repo.remove(theirs.id, 'other', '30d');
 
     expect(trash.empty('local')).toBe(1);
@@ -1527,19 +1899,22 @@ describe('TrashRepository — корзина (v1.37.0)', () => {
 
   it('purgeExpired вычищает истёкшие поддеревья, свежие остаются', () => {
     // истёкшая задача: удалена 31 день назад (окно 30 дней)
-    const stale = repo.create({ ...validInput, title: 'Старая' }, 'local');
+    const stale = repo.create({ ...validInputFor('local'), title: 'Старая' }, 'local');
     repo.remove(stale.id, 'local', '30d');
     db.prepare('UPDATE tasks SET deleted_at = ? WHERE id = ?').run(
       new Date(Date.now() - 31 * DAY_MS).toISOString(),
       stale.id,
     );
     // свежая задача остаётся
-    const fresh = repo.create(validInput, 'local');
+    const fresh = repo.create(validInputFor('local'), 'local');
     repo.remove(fresh.id, 'local', '30d');
     // истёкшая папка с поддеревом (доска и задача каскадом)
     const folder = boards.createFolder('local', { name: 'Работа' });
     const board = boards.createBoard('local', { name: 'Релиз', folderId: folder.id });
-    repo.create({ ...validInput, boardId: board.id }, 'local');
+    repo.create(
+      { ...validInputFor('local'), columnId: columns.list(board.id)[0].id, boardId: board.id },
+      'local',
+    );
     boards.removeFolder(folder.id, '30d');
     const longAgo = new Date(Date.now() - 40 * DAY_MS).toISOString();
     db.prepare('UPDATE board_folders SET deleted_at = ? WHERE id = ?').run(longAgo, folder.id);
@@ -1560,7 +1935,7 @@ describe('TrashRepository — корзина (v1.37.0)', () => {
   });
 
   it('purgeExpired при «безвозвратно» вычищает корзину целиком', () => {
-    const task = repo.create(validInput, 'local');
+    const task = repo.create(validInputFor('local'), 'local');
     repo.remove(task.id, 'local', '30d');
     const folder = boards.createFolder('local', { name: 'Работа' });
     boards.removeFolder(folder.id, '30d');
@@ -1570,9 +1945,9 @@ describe('TrashRepository — корзина (v1.37.0)', () => {
   });
 
   it('purgeTrashForAllOwners чистит корзины всех владельцев', () => {
-    const a = repo.create(validInput, 'local');
+    const a = repo.create(validInputFor('local'), 'local');
     repo.remove(a.id, 'local', '30d');
-    const b = repo.create(validInput, 'other');
+    const b = repo.create(validInputFor('other'), 'other');
     repo.remove(b.id, 'other', '30d');
 
     expect(purgeTrashForAllOwners(db, 'off')).toBe(2);
@@ -1581,7 +1956,7 @@ describe('TrashRepository — корзина (v1.37.0)', () => {
   });
 
   it('чужая корзина невидима, восстановление/чистка чужого невозможны', () => {
-    const mine = repo.create(validInput, 'local');
+    const mine = repo.create(validInputFor('local'), 'local');
     repo.remove(mine.id, 'local', '30d');
 
     expect(trash.list('other')).toHaveLength(0);
@@ -1642,7 +2017,7 @@ describe('AttachmentRepository.updateData — правки текста (v1.39.0
   });
 
   it('перезапись данных обновляет size, сохраняет имя/MIME/дату', () => {
-    const task = repo.create(validInput, 'local');
+    const task = repo.create(validInputFor('local'), 'local');
     const added = attachments.add(task.id, {
       name: 'заметки.txt',
       mime: 'text/plain',
@@ -1669,7 +2044,7 @@ describe('AttachmentRepository.updateData — правки текста (v1.39.0
   });
 
   it('несуществующее вложение и мусорные данные — ошибки', () => {
-    const task = repo.create(validInput, 'local');
+    const task = repo.create(validInputFor('local'), 'local');
     const added = attachments.add(task.id, {
       name: 'a.txt',
       mime: 'text/plain',

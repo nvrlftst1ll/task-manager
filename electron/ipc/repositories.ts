@@ -91,15 +91,18 @@ interface TaskRow {
   deleted_at: string | null;
 }
 
-/** Сырая строка таблицы columns. */
+/** Сырая строка таблицы columns (board_id — v1.42.0). */
 interface ColumnRow {
   id: string;
+  board_id: string | null;
   title: string;
   position: number;
   color: string;
   is_done: number;
   created_at: string;
 }
+
+/* (прежний интерфейс ColumnRow объявлялся без board_id) */
 
 /** Сырая строка таблицы board_folders (v1.25.0; parent_id — v1.26.2). */
 interface BoardFolderRow {
@@ -189,8 +192,12 @@ export function prepareDatabase(db: Database.Database): void {
       key   TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );
+    /* v1.42.0: столбцы принадлежат ДОСКЕ (board_id) — у каждой
+       доски свой набор. board_id в CREATE — для новых баз; старые
+       получают его защищённым ALTER в migrateColumnsPerBoard */
     CREATE TABLE IF NOT EXISTS columns (
       id         TEXT PRIMARY KEY,
+      board_id   TEXT,
       title      TEXT NOT NULL,
       position   INTEGER NOT NULL,
       color      TEXT NOT NULL DEFAULT 'slate',
@@ -345,35 +352,175 @@ export function prepareDatabase(db: Database.Database): void {
      WHERE board_id IS NULL OR board_id = ''`,
   );
 
-  seedDefaultColumns(db);
+  migrateColumnsPerBoard(db);
 }
 
 /**
- * Засеивает три дефолтных столбца, если таблица columns пуста.
+ * Засеивает дефолтные столбцы НОВОЙ доске (v1.42.0): три столбца
+ * с fresh-UUID (id уникален глобально — PK), семантика is_done
+ * сохранена у третьего. Вызывается из createBoard и
+ * ensureDefaultBoard в одной транзакции с доской.
  * @param db открытое соединение (схема уже создана)
+ * @param boardId доска, получающая дефолтный набор
+ * @returns созданные столбцы (по position)
  */
-function seedDefaultColumns(db: Database.Database): void {
-  const counter = db.prepare('SELECT COUNT(*) AS n FROM columns').get() as { n: number };
-  if (counter.n > 0) return;
-
+export function seedBoardColumns(db: Database.Database, boardId: string): BoardColumn[] {
   const insert = db.prepare(
-    `INSERT INTO columns (id, title, position, color, is_done, created_at)
-     VALUES (@id, @title, @position, @color, @is_done, @created_at)`,
+    `INSERT INTO columns (id, board_id, title, position, color, is_done, created_at)
+     VALUES (@id, @board_id, @title, @position, @color, @is_done, @created_at)`,
   );
   const createdAt = new Date().toISOString();
-  const seed = db.transaction(() => {
-    for (const def of DEFAULT_COLUMNS) {
-      insert.run({
-        id: def.id,
-        title: def.title,
-        position: def.position,
-        color: def.color,
-        is_done: def.isDone ? 1 : 0,
-        created_at: createdAt,
-      });
-    }
+  return DEFAULT_COLUMNS.map((def) => {
+    const column: BoardColumn = {
+      id: randomUUID(),
+      title: def.title,
+      position: def.position,
+      color: def.color,
+      isDone: def.isDone,
+      createdAt,
+    };
+    insert.run({
+      id: column.id,
+      board_id: boardId,
+      title: column.title,
+      position: column.position,
+      color: column.color,
+      is_done: column.isDone ? 1 : 0,
+      created_at: column.createdAt,
+    });
+    return column;
   });
-  seed();
+}
+
+/**
+ * Миграция v1.42.0: столбцы становятся достоянием ДОСКИ (раньше —
+ * один общий набор на все доски, columns без board_id). Шаги:
+ * 1) защищённый ALTER columns ADD board_id + индекс (старые базы);
+ * 2) осиротевшие задачи (board_id пуст — базы до v1.25 или доски,
+ *    удалённые в обход) получают дефолтную доску своего владельца —
+ *    без доски задачу не к какой доске не привязать столбец
+ *    (заодно закрывается дыра видимости pre-v1.25 задач, ERR-044);
+ * 3) каждой доске (живой И в корзине — восстановление должно вернуть
+ *    согласованное состояние) клонируется текущий набор: источник —
+ *    прежние общие столбцы (board_id IS NULL), а если таблица пуста
+ *    (базы со статусами до динамических столбцов) — дефолтный набор;
+ *    id копий свежие (PK глобален), задачи доски перемапливаются
+ *    старый id → новый;
+ * 4) прежние общие строки удаляются.
+ * @param db открытое соединение (схема и бэкфиллы задач уже сделаны)
+ */
+function migrateColumnsPerBoard(db: Database.Database): void {
+  const columnInfo = db.prepare('PRAGMA table_info(columns)').all() as { name: string }[];
+  if (!columnInfo.some((column) => column.name === 'board_id')) {
+    db.exec('ALTER TABLE columns ADD COLUMN board_id TEXT');
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_columns_board ON columns(board_id)');
+
+  const legacyRows = db
+    .prepare(
+      'SELECT * FROM columns WHERE board_id IS NULL ORDER BY position ASC, datetime(created_at) ASC',
+    )
+    .all() as ColumnRow[];
+  const alreadyMigrated = db
+    .prepare('SELECT COUNT(*) AS n FROM columns WHERE board_id IS NOT NULL')
+    .get() as { n: number };
+  // Уже мигрировано (перезапуск) — выходим; общие строки поверх
+  // досковых — недостижимое смешанное состояние, звоночек о порче
+  if (alreadyMigrated.n > 0) {
+    if (legacyRows.length > 0) {
+      throw new Error('Смешанное состояние столбцов: общие и досковые одновременно');
+    }
+    return;
+  }
+  // Нет прежних общих столбцов: если и задач нет — совсем свежая
+  // база, столбцы сеются при создании досок. Задачи БЕЗ столбцов —
+  // база эпохи статусов (column_id только что бэкфиллился из
+  // 'todo'/'in_progress'/'done') — им нужен дефолтный набор
+  if (legacyRows.length === 0) {
+    const taskCount = db.prepare('SELECT COUNT(*) AS n FROM tasks').get() as { n: number };
+    if (taskCount.n === 0) return;
+  }
+
+  // Осиротевшие задачи → дефолтная доска владельца (ERR-044):
+  // без доски столбец не привязать, а задачи без доски были
+  // невидимы на kanban с v1.25
+  const orphanOwners = db
+    .prepare(`SELECT DISTINCT owner_id FROM tasks WHERE board_id IS NULL OR board_id = ''`)
+    .all() as { owner_id: string }[];
+  for (const { owner_id } of orphanOwners) {
+    const board = ensureDefaultBoard(db, owner_id);
+    db.prepare(
+      `UPDATE tasks SET board_id = ? WHERE owner_id = ? AND (board_id IS NULL OR board_id = '')`,
+    ).run(board.id, owner_id);
+  }
+
+  const boardIds = (db.prepare('SELECT id FROM boards').all() as { id: string }[]).map(
+    (row) => row.id,
+  );
+  if (boardIds.length === 0) {
+    // Досок нет вовсе (и задач после исправления сирот тоже) —
+    // общие столбцы недостижимы; новые доски сеют свои
+    db.prepare('DELETE FROM columns WHERE board_id IS NULL').run();
+    return;
+  }
+
+  // Источник клонирования: прежний общий набор либо дефолт
+  // (для баз, где столбцов ещё не было — статусы только что
+  // бэкфиллились в 'todo'/'in_progress'/'done')
+  const source: Array<{
+    id: string;
+    title: string;
+    position: number;
+    color: string;
+    isDone: boolean;
+  }> =
+    legacyRows.length > 0
+      ? legacyRows.map((row) => ({
+          id: row.id,
+          title: row.title,
+          position: row.position,
+          color: normalizeColumnColor(row.color),
+          isDone: row.is_done === 1,
+        }))
+      : DEFAULT_COLUMNS.map((def) => ({
+          id: def.id,
+          title: def.title,
+          position: def.position,
+          color: def.color,
+          isDone: def.isDone,
+        }));
+
+  const insert = db.prepare(
+    `INSERT INTO columns (id, board_id, title, position, color, is_done, created_at)
+     VALUES (@id, @board_id, @title, @position, @color, @is_done, @created_at)`,
+  );
+  const remapTask = db.prepare(
+    'UPDATE tasks SET column_id = ? WHERE board_id = ? AND column_id = ?',
+  );
+  const createdAt = new Date().toISOString();
+  const columnsOfBoard = db.prepare('SELECT COUNT(*) AS n FROM columns WHERE board_id = ?');
+  const migrate = db.transaction(() => {
+    for (const boardId of boardIds) {
+      // Доска уже со столбцами (дефолтная доска осиротевших задач
+      // сеет их в ensureDefaultBoard выше) — клонирование пропускаем
+      if ((columnsOfBoard.get(boardId) as { n: number }).n > 0) continue;
+      for (const column of source) {
+        const freshId = randomUUID();
+        insert.run({
+          id: freshId,
+          board_id: boardId,
+          title: column.title,
+          position: column.position,
+          color: column.color,
+          is_done: column.isDone ? 1 : 0,
+          created_at: createdAt,
+        });
+        remapTask.run(freshId, boardId, column.id);
+      }
+    }
+    db.prepare('DELETE FROM columns WHERE board_id IS NULL').run();
+  });
+  migrate();
 }
 
 /**
@@ -506,10 +653,17 @@ function ensureDefaultBoard(db: Database.Database, ownerId: string): Board {
     position: 0,
     createdAt: new Date().toISOString(),
   };
-  db.prepare(
+  const insertBoard = db.prepare(
     `INSERT INTO boards (id, owner_id, folder_id, name, position, created_at)
      VALUES (?, ?, NULL, ?, 0, ?)`,
-  ).run(board.id, ownerId, board.name, board.createdAt);
+  );
+  const seedTx = db.transaction(() => {
+    insertBoard.run(board.id, ownerId, board.name, board.createdAt);
+    // v1.42.0: у каждой доски свой набор столбцов — дефолтная
+    // доска сеет дефолтный набор сразу (как createBoard)
+    seedBoardColumns(db, board.id);
+  });
+  seedTx();
   return board;
 }
 
@@ -703,11 +857,26 @@ export function createTaskRepository(db: Database.Database): TaskRepository {
   }
 
   /**
-   * Гарантирует, что столбец с таким id существует на доске.
+   * Гарантирует, что столбец с таким id существует (адресные
+   * операции по id: массовая архивация столбца).
    * @param columnId проверяемый идентификатор столбца
    */
   function assertColumnExists(columnId: string): void {
     const row = selectColumnExists.get(columnId) as { id: string } | undefined;
+    if (!row) throw new Error('Столбец не найден');
+  }
+
+  /**
+   * Гарантирует, что столбец принадлежит ДОСКЕ задачи (v1.42.0):
+   * столбцы разных досок изолированы — задача не может стоять
+   * в столбце чужой доски. Проверяется при создании и обновлении.
+   * @param columnId идентификатор столбца
+   * @param boardId доска задачи
+   */
+  function assertColumnOnBoard(columnId: string, boardId: string): void {
+    const row = db
+      .prepare('SELECT id FROM columns WHERE id = ? AND board_id = ?')
+      .get(columnId, boardId) as { id: string } | undefined;
     if (!row) throw new Error('Столбец не найден');
   }
 
@@ -742,14 +911,16 @@ export function createTaskRepository(db: Database.Database): TaskRepository {
     create(input: unknown, ownerId: string): Task {
       const taskInput = assertTaskInput(input);
       const owner = assertOwnerId(ownerId);
-      assertColumnExists(taskInput.columnId);
       // Доска задачи (v1.25.0): явная из input либо дефолтная доска
-      // владельца (создаётся при необходимости — как сид данных)
+      // владельца (создаётся при необходимости — как сид данных).
+      // Доска разрешается РАНЬШЕ столбца (v1.42.0): столбец обязан
+      // принадлежать именно этой доске
       const boardId =
         taskInput.boardId !== undefined && taskInput.boardId !== ''
           ? taskInput.boardId
           : ensureDefaultBoard(db, owner).id;
       assertBoardOwnedBy(db, boardId, owner);
+      assertColumnOnBoard(taskInput.columnId, boardId);
       const now = new Date().toISOString();
       const task: Task = {
         id: randomUUID(),
@@ -794,7 +965,9 @@ export function createTaskRepository(db: Database.Database): TaskRepository {
         ...(typeof patch === 'object' && patch !== null ? patch : {}),
       };
       const taskInput: TaskInput = assertTaskInput(merged);
-      assertColumnExists(taskInput.columnId);
+      // v1.42.0: столбец должен принадлежать доске задачи — перенос
+      // в столбец чужой доски невозможен
+      assertColumnOnBoard(taskInput.columnId, existing.boardId);
       const updated: Task = {
         ...existing,
         ...taskInput,
@@ -914,13 +1087,17 @@ export function createTaskRepository(db: Database.Database): TaskRepository {
 
 /** Контракт репозитория столбцов (используется и в integration-тестах). */
 export interface ColumnRepository {
-  list(): BoardColumn[];
-  create(input: unknown): BoardColumn;
+  /** Столбцы доски (v1.42.0) — отсортированные. Несуществующая доска → []. */
+  list(boardId: string): BoardColumn[];
+  /** Столбец по id (экспорт задачи: заголовок её столбца) либо null. */
+  get(id: string): BoardColumn | null;
+  /** Создаёт столбец НА ДОСКЕ (доска обязана существовать). */
+  create(boardId: string, input: unknown): BoardColumn;
   rename(id: string, title: string): BoardColumn;
   /** Меняет цвет существующего столбца: пресет COLUMN_COLORS или hex. */
   setColor(id: string, color: string): BoardColumn;
-  /** Переписывает position по порядку orderedIds (0..n-1), транзакционно. */
-  reorder(orderedIds: string[]): BoardColumn[];
+  /** Переписывает position столбцов ДОСКИ по порядку orderedIds (0..n-1), транзакционно. */
+  reorder(boardId: string, orderedIds: string[]): BoardColumn[];
   remove(id: string, moveToColumnId?: string): void;
 }
 
@@ -932,14 +1109,15 @@ export interface ColumnRepository {
  * @param db открытое соединение better-sqlite3 (схема уже создана)
  */
 export function createColumnRepository(db: Database.Database): ColumnRepository {
-  const selectAll = db.prepare(
-    'SELECT * FROM columns ORDER BY position ASC, datetime(created_at) ASC',
+  const selectByBoard = db.prepare(
+    'SELECT * FROM columns WHERE board_id = ? ORDER BY position ASC, datetime(created_at) ASC',
   );
   const selectById = db.prepare('SELECT * FROM columns WHERE id = ?');
+  const selectBoardExists = db.prepare('SELECT id FROM boards WHERE id = ?');
   const selectTaskCount = db.prepare('SELECT COUNT(*) AS n FROM tasks WHERE column_id = ?');
   const insertColumn = db.prepare(
-    `INSERT INTO columns (id, title, position, color, is_done, created_at)
-     VALUES (@id, @title, @position, @color, 0, @created_at)`,
+    `INSERT INTO columns (id, board_id, title, position, color, is_done, created_at)
+     VALUES (@id, @board_id, @title, @position, @color, 0, @created_at)`,
   );
   const updateTitle = db.prepare('UPDATE columns SET title = ? WHERE id = ?');
   const updateColor = db.prepare('UPDATE columns SET color = ? WHERE id = ?');
@@ -948,26 +1126,29 @@ export function createColumnRepository(db: Database.Database): ColumnRepository 
   const moveTasks = db.prepare('UPDATE tasks SET column_id = ? WHERE column_id = ?');
 
   /** Все столбцы доски (отсортированные). */
-  function list(): BoardColumn[] {
-    return (selectAll.all() as ColumnRow[]).map(rowToColumn);
+  function list(boardId: string): BoardColumn[] {
+    return (selectByBoard.all(boardId) as ColumnRow[]).map(rowToColumn);
   }
 
   /**
    * Валидирует и обрезает заголовок столбца, проверяя уникальность
-   * на доске (без учёта регистра, исключая столбец excludeId).
+   * в пределах ДОСКИ (без учёта регистра, исключая столбец
+   * excludeId) — v1.42.0: на разных досках одинаковые названия
+   * допустимы, как папки одного уровня в разных каталогах.
    * @param rawTitle сырое значение заголовка
+   * @param boardId доска уникальности
    * @param excludeId id столбца, который не участвует в сравнении
    * @returns обрезанный заголовок
    * @throws Error при пустом/длинном/дублирующемся заголовке
    */
-  function assertTitle(rawTitle: unknown, excludeId?: string): string {
+  function assertTitle(rawTitle: unknown, boardId: string, excludeId?: string): string {
     if (typeof rawTitle !== 'string') {
       throw new Error('Укажите название столбца');
     }
     const titleError = validateColumnTitle(rawTitle);
     if (titleError) throw new Error(titleError);
     const title = rawTitle.trim();
-    if (!isColumnTitleUnique(title, list(), excludeId)) {
+    if (!isColumnTitleUnique(title, list(boardId), excludeId)) {
       throw new Error(`Столбец «${title}» уже существует`);
     }
     return title;
@@ -976,13 +1157,19 @@ export function createColumnRepository(db: Database.Database): ColumnRepository 
   return {
     list,
 
-    create(input: unknown): BoardColumn {
+    get(id: string): BoardColumn | null {
+      const row = selectById.get(id) as ColumnRow | undefined;
+      return row ? rowToColumn(row) : null;
+    },
+
+    create(boardId: string, input: unknown): BoardColumn {
       if (typeof input !== 'object' || input === null || Array.isArray(input)) {
         throw new Error('Некорректные данные столбца');
       }
+      if (!selectBoardExists.get(boardId)) throw new Error('Доска не найдена');
       const { title, color } = input as { title?: unknown; color?: unknown };
-      const normalizedTitle = assertTitle(title);
-      const columns = list();
+      const normalizedTitle = assertTitle(title, boardId);
+      const columns = list(boardId);
       // position нового столбца = max(position) + 1 (при пустой доске — 0)
       const position = columns.reduce((max, c) => Math.max(max, c.position), -1) + 1;
       const column: BoardColumn = {
@@ -995,6 +1182,7 @@ export function createColumnRepository(db: Database.Database): ColumnRepository 
       };
       insertColumn.run({
         id: column.id,
+        board_id: boardId,
         title: column.title,
         position: column.position,
         color: column.color,
@@ -1006,7 +1194,7 @@ export function createColumnRepository(db: Database.Database): ColumnRepository 
     rename(id: string, title: string): BoardColumn {
       const row = selectById.get(id) as ColumnRow | undefined;
       if (!row) throw new Error('Столбец не найден');
-      const normalizedTitle = assertTitle(title, id);
+      const normalizedTitle = assertTitle(title, row.board_id ?? '', id);
       updateTitle.run(normalizedTitle, id);
       const updated = selectById.get(id) as ColumnRow;
       return rowToColumn(updated);
@@ -1028,16 +1216,17 @@ export function createColumnRepository(db: Database.Database): ColumnRepository 
       return rowToColumn(updated);
     },
 
-    reorder(orderedIds: string[]): BoardColumn[] {
-      // Набор id обязан точно совпадать с существующими столбцами —
+    reorder(boardId: string, orderedIds: string[]): BoardColumn[] {
+      // Набор id обязан точно совпадать со столбцами ДОСКИ —
       // проверка до транзакции, чтобы не частично переписать позиции
-      assertReorderIds(orderedIds, list());
+      // (чужой id из другой доски — ошибка, не тихий пропуск)
+      assertReorderIds(orderedIds, list(boardId));
       // Атомарно: либо переписаны все позиции, либо ни одной
       const reorderTx = db.transaction(() => {
         orderedIds.forEach((id, index) => updatePosition.run(index, id));
       });
       reorderTx();
-      return list();
+      return list(boardId);
     },
 
     remove(id: string, moveToColumnId?: string): void {
@@ -1047,7 +1236,7 @@ export function createColumnRepository(db: Database.Database): ColumnRepository 
       if (row.id === 'done' || row.is_done === 1) {
         throw new Error('Столбец Done удалить нельзя');
       }
-      if (list().length <= 1) {
+      if (list(row.board_id ?? '').length <= 1) {
         throw new Error('Нельзя удалить последний столбец');
       }
 
@@ -1060,6 +1249,11 @@ export function createColumnRepository(db: Database.Database): ColumnRepository 
         if (!target) throw new Error('Столбец для переноса не найден');
         if (moveToColumnId === id) {
           throw new Error('Нельзя переносить задачи в удаляемый столбец');
+        }
+        // v1.42.0: столбцы разных досок изолированы — перенос задач
+        // возможен только внутри доски удаляемого столбца
+        if ((target.board_id ?? '') !== (row.board_id ?? '')) {
+          throw new Error('Столбец для переноса из другой доски');
         }
       }
 
@@ -1173,6 +1367,8 @@ export function createBoardRepository(db: Database.Database): BoardRepository {
     `DELETE FROM task_attachments
      WHERE task_id IN (SELECT id FROM tasks WHERE board_id = ?)`,
   );
+  // v1.42.0: столбцы доски удаляются вместе с ней
+  const deleteColumnsOfBoard = db.prepare('DELETE FROM columns WHERE board_id = ?');
 
   function folders(ownerId: string): BoardFolder[] {
     return (selectFoldersByOwner.all(ownerId) as BoardFolderRow[]).map(rowToBoardFolder);
@@ -1402,14 +1598,20 @@ export function createBoardRepository(db: Database.Database): BoardRepository {
         position: nextBoardPosition(owner, targetFolder),
         createdAt: new Date().toISOString(),
       };
-      insertBoard.run({
-        id: board.id,
-        owner_id: board.ownerId,
-        folder_id: board.folderId,
-        name: board.name,
-        position: board.position,
-        created_at: board.createdAt,
+      // v1.42.0: у каждой доски свой набор столбцов — новая доска
+      // сразу получает дефолтный (доски без столбцов не бывает)
+      const createTx = db.transaction(() => {
+        insertBoard.run({
+          id: board.id,
+          owner_id: board.ownerId,
+          folder_id: board.folderId,
+          name: board.name,
+          position: board.position,
+          created_at: board.createdAt,
+        });
+        seedBoardColumns(db, board.id);
       });
+      createTx();
       return board;
     },
 
@@ -1469,10 +1671,12 @@ export function createBoardRepository(db: Database.Database): BoardRepository {
         softTx();
         return;
       }
-      // Иначе — навсегда: вложения задач доски → задачи → сама доска
+      // Иначе — навсегда: вложения задач доски → задачи → столбцы
+      // доски (v1.42.0) → сама доска
       const removeTx = db.transaction(() => {
         deleteAttachmentsOfBoardTasks.run(id);
         deleteTasksOfBoard.run(id);
+        deleteColumnsOfBoard.run(id);
         deleteBoardById.run(id);
       });
       removeTx();
@@ -2165,6 +2369,7 @@ export function createTrashRepository(db: Database.Database): TrashRepository {
   const deleteAttachmentsOfTask = db.prepare('DELETE FROM task_attachments WHERE task_id = ?');
   const deleteBoardHard = db.prepare('DELETE FROM boards WHERE id = ?');
   const deleteTasksOfBoardHard = db.prepare('DELETE FROM tasks WHERE board_id = ?');
+  const deleteColumnsOfBoardHard = db.prepare('DELETE FROM columns WHERE board_id = ?');
   const deleteAttachmentsOfBoardTasks = db.prepare(
     'DELETE FROM task_attachments WHERE task_id IN (SELECT id FROM tasks WHERE board_id = ?)',
   );
@@ -2222,10 +2427,11 @@ export function createTrashRepository(db: Database.Database): TrashRepository {
     }
   }
 
-  /** Навсегда удаляет доску (вложения → задачи → доска). */
+  /** Навсегда удаляет доску (вложения → задачи → столбцы → доска). */
   function purgeBoardTree(boardId: string): number {
     deleteAttachmentsOfBoardTasks.run(boardId);
     const tasksInfo = deleteTasksOfBoardHard.run(boardId);
+    deleteColumnsOfBoardHard.run(boardId);
     deleteBoardHard.run(boardId);
     return 1 + tasksInfo.changes;
   }

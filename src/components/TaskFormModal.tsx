@@ -62,14 +62,21 @@ import { IconCopy, IconPlus } from './icons';
 /** Режим поля описания: редактирование Markdown-текста или предпросмотр. */
 type DescriptionMode = 'editor' | 'preview';
 
-function emptyValues(): TaskFormValues {
+/**
+ * Пустая форма создания: столбец по умолчанию — ПЕРВЫЙ столбец
+ * активной доски (v1.42.0: наборы у досок свои, литерального
+ * 'todo' больше не существует). Пустая строка невозможна: форма
+ * открывается при загруженной доске; селект всё равно валидирует
+ * непустой выбор.
+ */
+function emptyValues(defaultColumnId: string): TaskFormValues {
   return {
     title: '',
     description: '',
     deadline: '',
     priority: 'medium',
     tags: [],
-    columnId: 'todo',
+    columnId: defaultColumnId,
   };
 }
 
@@ -116,7 +123,7 @@ function TaskForm({ mode, task, registerDiscard }: TaskFormProps) {
   const { t } = useTranslation();
 
   const [values, setValues] = useState<TaskFormValues>(() =>
-    task ? valuesFromTask(task) : emptyValues(),
+    task ? valuesFromTask(task) : emptyValues(columns[0]?.id ?? ''),
   );
   const [errors, setErrors] = useState<FormErrors>({});
   const [tagInput, setTagInput] = useState('');

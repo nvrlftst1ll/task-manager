@@ -9,7 +9,11 @@ import { dialog, ipcMain, type IpcMainInvokeEvent, type BrowserWindow } from 'el
 import fs from 'node:fs/promises';
 import type Database from 'better-sqlite3';
 import type { ExportFormat, ExportTaskPayload } from '../../src/lib/taskExport';
-import { buildBoardExportEntries, buildTaskExportEntries, sanitizeFileName } from '../../src/lib/taskExport';
+import {
+  buildBoardExportEntries,
+  buildTaskExportEntries,
+  sanitizeFileName,
+} from '../../src/lib/taskExport';
 import { buildZip } from '../../src/lib/zip';
 import type { Task } from '../../src/types';
 import {
@@ -62,8 +66,9 @@ function parseExportPayload(payload: unknown): {
  * @param task доменная задача (уже проверена принадлежность владельцу)
  */
 function buildTaskPayload(task: Task): ExportTaskPayload {
-  const columns = getColumnRepository().list();
-  const column = columns.find((c) => c.id === task.columnId);
+  // v1.42.0: столбцы в разрезе досок — адресный поиск по id
+  // (id глобально уникален, доска столбца не важна для заголовка)
+  const column = getColumnRepository().get(task.columnId);
   const attachments = getAttachmentRepository()
     .list(task.id)
     .map((attachment) => ({
@@ -115,11 +120,7 @@ export function registerExportIpc(options: {
       }
 
       const zipBytes = buildZip(entries);
-      const buffer = Buffer.from(
-        zipBytes.buffer,
-        zipBytes.byteOffset,
-        zipBytes.byteLength,
-      );
+      const buffer = Buffer.from(zipBytes.buffer, zipBytes.byteOffset, zipBytes.byteLength);
 
       // Системный диалог сохранения: родитель — главное окно; отмена
       // возвращает undefined → канал отвечает null (не ошибка).

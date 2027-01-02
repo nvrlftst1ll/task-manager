@@ -17,10 +17,17 @@ import { useTasksStore } from './tasksStore';
 import { useUiStore } from './uiStore';
 
 interface ColumnsState {
+  /** Столбцы АКТИВНОЙ доски (v1.42.0: у каждой доски свой набор). */
   columns: BoardColumn[];
+  /**
+   * Доска, чьи столбцы загружены (v1.42.0): операции создания/
+   * сортировки скоупятся в неё; null — доска ещё не выбрана
+   * (экран входа/дерево грузится) — столбцы пусты.
+   */
+  boardId: string | null;
   loading: boolean;
   error: string | null;
-  load: () => Promise<void>;
+  load: (boardId: string | null) => Promise<void>;
   createColumn: (input: ColumnInput) => Promise<BoardColumn>;
   renameColumn: (id: string, title: string) => Promise<BoardColumn>;
   /**
@@ -46,16 +53,26 @@ interface ColumnsState {
 
 export const useColumnsStore = create<ColumnsState>()((set, get) => ({
   columns: [],
+  boardId: null,
   loading: true,
   error: null,
 
-  load: async () => {
-    set({ loading: true, error: null });
+  load: async (boardId) => {
+    set({ loading: true, error: null, boardId });
+    // Доска ещё не выбрана (вход/загрузка дерева) — столбцов нет;
+    // канбан появится вместе с активной доской
+    if (boardId === null) {
+      set({ columns: [], loading: false });
+      return;
+    }
     try {
-      const columns = await getTaskApi().columns.list();
+      const columns = await getTaskApi().columns.list(boardId);
+      // Пока грузили, доска сменилась — ответ устарел, не применяем
+      if (get().boardId !== boardId) return;
       set({ columns, loading: false });
     } catch (error) {
       console.error('[columns] ошибка загрузки:', error);
+      if (get().boardId !== boardId) return;
       const message = t(getCurrentLanguage(), 'toast.columnsLoadFailed');
       set({ loading: false, error: message });
       useUiStore.getState().showToast(message, 'error');
@@ -63,15 +80,21 @@ export const useColumnsStore = create<ColumnsState>()((set, get) => ({
   },
 
   createColumn: async (input) => {
+    const boardId = get().boardId;
+    if (boardId === null) {
+      const message = t(getCurrentLanguage(), 'toast.columnsLoadFailed');
+      useUiStore.getState().showToast(message, 'error');
+      throw new Error('Доска не выбрана');
+    }
     try {
-      const column = await getTaskApi().columns.create(input);
+      const column = await getTaskApi().columns.create(boardId, input);
       set((s) => ({ columns: [...s.columns, column] }));
       return column;
     } catch (error) {
       // откат не нужен (состояние не менялось), но reload подстрахует
       // от рассинхрона при внешних изменениях (второе окно и т.п.)
       console.error('[columns] ошибка создания:', error);
-      await get().load();
+      await get().load(get().boardId);
       throw error;
     }
   },
@@ -83,7 +106,7 @@ export const useColumnsStore = create<ColumnsState>()((set, get) => ({
       return column;
     } catch (error) {
       console.error('[columns] ошибка переименования:', error);
-      await get().load();
+      await get().load(get().boardId);
       throw error;
     }
   },
@@ -99,7 +122,7 @@ export const useColumnsStore = create<ColumnsState>()((set, get) => ({
       console.error('[columns] ошибка смены цвета:', error);
       const message = t(getCurrentLanguage(), 'toast.columnColorFailed');
       useUiStore.getState().showToast(message, 'error');
-      await get().load();
+      await get().load(get().boardId);
       throw error;
     }
   },
@@ -122,14 +145,16 @@ export const useColumnsStore = create<ColumnsState>()((set, get) => ({
     if (optimistic.length === orderedIds.length && optimistic.length > 0) {
       set({ columns: optimistic });
     }
+    const boardId = get().boardId;
+    if (boardId === null) throw new Error('Доска не выбрана');
     try {
-      const columns = await getTaskApi().columns.reorder(orderedIds);
+      const columns = await getTaskApi().columns.reorder(boardId, orderedIds);
       set({ columns });
     } catch (error) {
       console.error('[columns] ошибка сортировки:', error);
       const message = t(getCurrentLanguage(), 'toast.columnsReorderFailed');
       useUiStore.getState().showToast(message, 'error');
-      await get().load();
+      await get().load(get().boardId);
       throw error;
     }
   },
@@ -150,7 +175,7 @@ export const useColumnsStore = create<ColumnsState>()((set, get) => ({
       }
     } catch (error) {
       console.error('[columns] ошибка удаления:', error);
-      await get().load();
+      await get().load(get().boardId);
       throw error;
     }
   },

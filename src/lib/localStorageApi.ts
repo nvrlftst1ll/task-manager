@@ -76,6 +76,10 @@ export type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 const TASKS_KEY = 'tm:tasks';
 const COLUMNS_KEY = 'tm:columns';
+/* v1.42.0: столбцы в разрезе досок — Record boardId → столбцы.
+   Ключ COLUMNS_KEY — прежний общий набор: мигрируется в map
+   при первом обращении (см. readColumnsByBoard) и удаляется */
+const COLUMNS_BY_BOARD_KEY = 'tm:columns-by-board';
 const SETTINGS_KEY = 'tm:settings';
 /**
  * Цвета тегов: Record<ownerId, Record<тег, TagColorValue>> — изоляция
@@ -238,27 +242,110 @@ export class LocalStorageApi implements TaskApi {
     this.storage.setItem(TASKS_KEY, JSON.stringify(tasks));
   }
 
-  private readColumns(): BoardColumn[] {
-    try {
-      const raw = this.storage.getItem(COLUMNS_KEY);
-      if (raw === null) {
-        // Первый запуск в браузере — засеиваем дефолтные столбцы
-        const seeded = DEFAULT_COLUMNS.map((def) =>
-          defaultColumnToDate(def, new Date(0).toISOString()),
-        );
-        this.storage.setItem(COLUMNS_KEY, JSON.stringify(seeded));
-        return seeded;
+  /**
+   * Столбцы всех досок: Record boardId → столбцы (v1.42.0). При
+   * первом обращении мигрирует прежний общий набор (tm:columns):
+   * каждая доска получает клон с fresh-идентификаторами, задачи
+   * доски перемапливаются старый id → новый; пустой источник (новое
+   * хранилище без столбцов) клонирует дефолтный набор — так базы
+   * времён статусов ('todo'/'in_progress'/'done' в columnId)
+   * получают честные столбцы. Осиротевшие задачи (без boardId)
+   * не трогаются: их подложит ensureDefaultBoard при первом
+   * boards.list с перемапом дефолтных id.
+   */
+  private readColumnsByBoard(): Record<string, BoardColumn[]> {
+    const raw = this.storage.getItem(COLUMNS_BY_BOARD_KEY);
+    if (raw !== null) {
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+          ? (parsed as Record<string, BoardColumn[]>)
+          : {};
+      } catch (error) {
+        console.error('[localStorage-api] не удалось прочитать столбцы:', error);
+        return {};
       }
-      const parsed: unknown = JSON.parse(raw);
-      return Array.isArray(parsed) ? (parsed as BoardColumn[]) : [];
-    } catch (error) {
-      console.error('[localStorage-api] не удалось прочитать столбцы:', error);
-      return DEFAULT_COLUMNS.map((def) => defaultColumnToDate(def, new Date(0).toISOString()));
     }
+    // Миграция с общего ключа (или свежий старт)
+    const legacyRaw = this.storage.getItem(COLUMNS_KEY);
+    let legacy: BoardColumn[] = [];
+    if (legacyRaw !== null) {
+      try {
+        const parsed: unknown = JSON.parse(legacyRaw);
+        legacy = Array.isArray(parsed) ? (parsed as BoardColumn[]) : [];
+      } catch (error) {
+        console.error('[localStorage-api] не удалось прочитать прежние столбцы:', error);
+      }
+    }
+    const source: BoardColumn[] =
+      legacy.length > 0
+        ? legacy
+        : DEFAULT_COLUMNS.map((def) => defaultColumnToDate(def, new Date(0).toISOString()));
+    const createdAt = new Date(0).toISOString();
+    const map: Record<string, BoardColumn[]> = {};
+    const remaps: Array<{ boardId: string; from: string; to: string }> = [];
+    for (const board of this.readBoards()) {
+      map[board.id] = source.map((column) => {
+        const fresh: BoardColumn = { ...column, id: makeId(), createdAt };
+        remaps.push({ boardId: board.id, from: column.id, to: fresh.id });
+        return fresh;
+      });
+    }
+    // Перемап задач: только пары «доска + старый id»
+    if (remaps.length > 0) {
+      const pairKey = (boardId: string, columnId: string) => `${boardId}\u0000${columnId}`;
+      const remapByPair = new Map(remaps.map((r) => [pairKey(r.boardId, r.from), r.to]));
+      const tasks = this.readTasks();
+      let mutated = false;
+      const remapped = tasks.map((task) => {
+        const to = remapByPair.get(pairKey(task.boardId ?? '', task.columnId));
+        if (to === undefined) return task;
+        mutated = true;
+        return { ...task, columnId: to };
+      });
+      if (mutated) this.writeTasks(remapped);
+    }
+    this.storage.setItem(COLUMNS_BY_BOARD_KEY, JSON.stringify(map));
+    this.storage.removeItem(COLUMNS_KEY);
+    return map;
   }
 
-  private writeColumns(columns: BoardColumn[]): void {
-    this.storage.setItem(COLUMNS_KEY, JSON.stringify(columns));
+  private writeColumnsByBoard(map: Record<string, BoardColumn[]>): void {
+    this.storage.setItem(COLUMNS_BY_BOARD_KEY, JSON.stringify(map));
+  }
+
+  /** Столбцы одной доски (отсортированные). */
+  private readBoardColumns(boardId: string): BoardColumn[] {
+    return (this.readColumnsByBoard()[boardId] ?? [])
+      .map((column) => ({ ...column, color: normalizeColumnColor(column.color) }))
+      .sort((a, b) => a.position - b.position);
+  }
+
+  /** Записывает столбцы одной доски, не трогая остальные. */
+  private writeBoardColumns(boardId: string, columns: BoardColumn[]): void {
+    const map = this.readColumnsByBoard();
+    map[boardId] = columns;
+    this.writeColumnsByBoard(map);
+  }
+
+  /**
+   * Засеивает дефолтный набор столбцов НОВОЙ доске (v1.42.0) —
+   * fresh-идентификаторы, is_done у третьего. Зеркалит
+   * seedBoardColumns репозитория.
+   */
+  private seedColumnsForBoard(boardId: string): void {
+    const createdAt = new Date().toISOString();
+    this.writeBoardColumns(
+      boardId,
+      DEFAULT_COLUMNS.map((def) => ({
+        id: makeId(),
+        title: def.title,
+        position: def.position,
+        color: def.color,
+        isDone: def.isDone,
+        createdAt,
+      })),
+    );
   }
 
   /**
@@ -435,12 +522,28 @@ export class LocalStorageApi implements TaskApi {
   }
 
   /**
-   * Гарантирует, что столбец с таким id существует, иначе бросает
-   * ошибку (зеркалит проверку TaskRepository в main-процессе).
+   * Гарантирует, что столбец с таким id существует (адресные
+   * операции: массовая архивация столбца).
    * @param columnId проверяемый идентификатор столбца
    */
   private assertColumnExists(columnId: string): void {
-    if (!this.readColumns().some((column) => column.id === columnId)) {
+    const map = this.readColumnsByBoard();
+    const found = Object.values(map).some((columns) =>
+      columns.some((column) => column.id === columnId),
+    );
+    if (!found) throw new Error('Столбец не найден');
+  }
+
+  /**
+   * Гарантирует, что столбец принадлежит ДОСКЕ задачи (v1.42.0):
+   * id столбцов глобально уникальны, но изоляция досок требует,
+   * чтобы задача стояла в столбце своей доски (зеркалит
+   * assertColumnOnBoard репозитория).
+   * @param columnId идентификатор столбца
+   * @param boardId доска задачи
+   */
+  private assertColumnOnBoard(columnId: string, boardId: string): void {
+    if (!(this.readColumnsByBoard()[boardId] ?? []).some((column) => column.id === columnId)) {
       throw new Error('Столбец не найден');
     }
   }
@@ -453,14 +556,21 @@ export class LocalStorageApi implements TaskApi {
    * @returns обрезанный заголовок
    * @throws Error при пустом/длинном/дублирующемся заголовке
    */
-  private assertColumnTitle(rawTitle: unknown, excludeId?: string): string {
+  /**
+   * Валидирует заголовок столбца с уникальностью в пределах ДОСКИ
+   * (v1.42.0): на разных досках одинаковые названия допустимы.
+   * @param rawTitle сырое значение
+   * @param boardId доска уникальности ('' — без скоупа, только формат)
+   * @param excludeId id столбца, не участвующего в сравнении
+   */
+  private assertColumnTitle(rawTitle: unknown, boardId: string, excludeId?: string): string {
     if (typeof rawTitle !== 'string') {
       throw new Error('Укажите название столбца');
     }
     const titleError = validateColumnTitle(rawTitle);
     if (titleError) throw new Error(titleError);
     const title = rawTitle.trim();
-    if (!isColumnTitleUnique(title, this.readColumns(), excludeId)) {
+    if (boardId !== '' && !isColumnTitleUnique(title, this.readBoardColumns(boardId), excludeId)) {
       throw new Error(`Столбец «${title}» уже существует`);
     }
     return title;
@@ -471,7 +581,8 @@ export class LocalStorageApi implements TaskApi {
    * (для поиска кандидатов массовой архивации).
    */
   private doneColumnIds(): string[] {
-    return this.readColumns()
+    return Object.values(this.readColumnsByBoard())
+      .flat()
       .filter((column) => column.isDone)
       .map((column) => column.id);
   }
@@ -573,14 +684,23 @@ export class LocalStorageApi implements TaskApi {
     };
     if (existing === null) {
       this.writeBoards([...this.readBoards(), board]);
+      // v1.42.0: у новой доски сразу свой дефолтный набор столбцов
+      this.seedColumnsForBoard(board.id);
     }
-    // Бэкфилл задач без доски (миграция браузерного хранилища)
+    // Бэкфилл задач без доски (миграция браузерного хранилища) +
+    // перемап дефолтных id ('todo'/'in_progress'/'done') в столбцы
+    // полученной доски — демо-сид и старые записи до v1.42.0
+    const boardColumns = this.readBoardColumns(board.id);
+    const defaultIndexById = new Map(DEFAULT_COLUMNS.map((def) => [def.id, def.position]));
     const tasks = this.readTasks();
     let mutated = false;
     const backfilled = tasks.map((task) => {
       if (task.ownerId === ownerId && (!task.boardId || task.boardId === '')) {
         mutated = true;
-        return { ...task, boardId: board.id };
+        const position = defaultIndexById.get(task.columnId);
+        const target =
+          position !== undefined ? boardColumns.find((c) => c.position === position) : undefined;
+        return { ...task, boardId: board.id, columnId: target?.id ?? task.columnId };
       }
       return task;
     });
@@ -659,8 +779,10 @@ export class LocalStorageApi implements TaskApi {
     const owner = assertOwnerId(ownerId);
     const legacySeeded = owner === 'local' && this.storage.getItem(SEED_FLAG_KEY) === 'true';
     if (legacySeeded || this.storage.getItem(seedFlagKey(owner)) === 'true') return;
-    // Сид столбцов выполняется при первом чтении readColumns
-    this.readColumns();
+    // Миграция/сид столбцов выполняется при первом чтении
+    // (v1.42.0: map по доскам; демо-задачи с дефолтными id
+    // перемапятся в бэкфилле ensureDefaultBoard)
+    this.readColumnsByBoard();
     if (this.readTasks().some((task) => task.ownerId === owner)) {
       this.storage.setItem(seedFlagKey(owner), 'true');
       return;
@@ -795,6 +917,12 @@ export class LocalStorageApi implements TaskApi {
       this.writeTasks(tasks.filter((task) => (task.boardId ?? '') !== boardId));
     }
     this.writeBoards(this.readBoards().filter((board) => board.id !== boardId));
+    // v1.42.0: столбцы доски удаляются вместе с ней
+    const map = this.readColumnsByBoard();
+    if (map[boardId] !== undefined) {
+      delete map[boardId];
+      this.writeColumnsByBoard(map);
+    }
   }
 
   /**
@@ -877,13 +1005,15 @@ export class LocalStorageApi implements TaskApi {
     create: async (input: TaskInput, ownerId: string): Promise<Task> => {
       const owner = assertOwnerId(ownerId);
       const taskInput = assertTaskInput(input);
-      this.assertColumnExists(taskInput.columnId);
-      // Доска (v1.25.0): явная из input либо дефолтная владельца
+      // Доска (v1.25.0): явная из input либо дефолтная владельца.
+      // Разрешается РАНЬШЕ столбца (v1.42.0): столбец обязан
+      // принадлежать именно этой доске
       const boardId =
         taskInput.boardId !== undefined && taskInput.boardId !== ''
           ? taskInput.boardId
           : this.ensureDefaultBoard(owner).id;
       this.assertBoardOwned(boardId, owner);
+      this.assertColumnOnBoard(taskInput.columnId, boardId);
       const now = new Date().toISOString();
       const task: Task = {
         id: makeId(),
@@ -906,7 +1036,8 @@ export class LocalStorageApi implements TaskApi {
       const index = tasks.findIndex((t) => t.id === id && t.ownerId === owner);
       if (index === -1) throw new Error('Задача не найдена');
       const taskInput = mergePatch(tasks[index], patch);
-      this.assertColumnExists(taskInput.columnId);
+      // v1.42.0: столбец должен принадлежать доске задачи
+      this.assertColumnOnBoard(taskInput.columnId, tasks[index].boardId ?? '');
       const updated: Task = {
         ...tasks[index],
         ...taskInput,
@@ -1258,6 +1389,8 @@ export class LocalStorageApi implements TaskApi {
         createdAt: new Date().toISOString(),
       };
       this.writeBoards([...this.readBoards(), board]);
+      // v1.42.0: у каждой доски свой набор столбцов — сеем дефолт
+      this.seedColumnsForBoard(board.id);
       return board;
     },
 
@@ -1351,12 +1484,18 @@ export class LocalStorageApi implements TaskApi {
         );
         return;
       }
-      // Доска удаляется вместе с задачами и вложениями
+      // Доска удаляется вместе с задачами, вложениями и столбцами
       const tasks = this.readTasks();
       const removedIds = new Set(tasks.filter((t) => t.boardId === id).map((t) => t.id));
       this.writeTasks(tasks.filter((t) => t.boardId !== id));
       this.writeAttachments(this.readAttachments().filter((a) => !removedIds.has(a.taskId)));
       this.writeBoards(this.readBoards().filter((b) => b.id !== id));
+      // v1.42.0: столбцы доски больше недостижимы
+      const map = this.readColumnsByBoard();
+      if (map[id] !== undefined) {
+        delete map[id];
+        this.writeColumnsByBoard(map);
+      }
     },
   };
 
@@ -1701,10 +1840,12 @@ export class LocalStorageApi implements TaskApi {
       format: ExportFormat;
     }): Promise<string | null> => {
       const owner = assertOwnerId(payload?.ownerId);
-      const columns = this.readColumns();
+      // v1.42.0: столбцы в разрезе досок — поиск по id глобально
+      // (id уникален, заголовок столбца не зависит от доски)
+      const allColumns: BoardColumn[] = Object.values(this.readColumnsByBoard()).flat();
       const buildPayload = (task: Task) => ({
         task,
-        columnTitle: columns.find((c) => c.id === task.columnId)?.title ?? '—',
+        columnTitle: allColumns.find((c) => c.id === task.columnId)?.title ?? '—',
         attachments: this.readAttachments()
           .filter((a) => a.taskId === task.id)
           .map((a) => ({ attachment: a, data: base64ToBytes(a.data) })),
@@ -1779,19 +1920,20 @@ export class LocalStorageApi implements TaskApi {
   };
 
   readonly columns = {
-    list: async (): Promise<BoardColumn[]> =>
-      [...this.readColumns()]
-        // цвета нормализуются при чтении — защита от «руками»
-        // правленого хранилища (зеркалит rowToColumn репозитория)
-        .map((column) => ({ ...column, color: normalizeColumnColor(column.color) }))
-        .sort((a, b) => a.position - b.position),
+    // v1.42.0: все операции — в разрезе досок; переименование/цвет/
+    // удаление адресные по id (id глобально уникален), уникальность
+    // заголовка и «последний столбец» — в пределах доски
+    list: async (boardId: string): Promise<BoardColumn[]> => this.readBoardColumns(boardId),
 
-    create: async (input: ColumnInput): Promise<BoardColumn> => {
+    create: async (boardId: string, input: ColumnInput): Promise<BoardColumn> => {
       if (typeof input !== 'object' || input === null || Array.isArray(input)) {
         throw new Error('Некорректные данные столбца');
       }
-      const title = this.assertColumnTitle((input as { title?: unknown }).title);
-      const columns = this.readColumns();
+      if (!this.readBoards().some((board) => board.id === boardId)) {
+        throw new Error('Доска не найдена');
+      }
+      const title = this.assertColumnTitle((input as { title?: unknown }).title, boardId);
+      const columns = this.readBoardColumns(boardId);
       // position нового столбца = max(position) + 1 (при пустой доске — 0)
       const position = columns.reduce((max, c) => Math.max(max, c.position), -1) + 1;
       const column: BoardColumn = {
@@ -1802,19 +1944,22 @@ export class LocalStorageApi implements TaskApi {
         isDone: false,
         createdAt: new Date().toISOString(),
       };
-      this.writeColumns([...columns, column]);
+      this.writeBoardColumns(boardId, [...columns, column]);
       return column;
     },
 
     rename: async (id: string, title: string): Promise<BoardColumn> => {
-      const columns = this.readColumns();
+      const map = this.readColumnsByBoard();
+      const boardId = Object.keys(map).find((key) => map[key].some((column) => column.id === id));
+      if (boardId === undefined) throw new Error('Столбец не найден');
+      const columns = this.readBoardColumns(boardId);
       const index = columns.findIndex((c) => c.id === id);
       if (index === -1) throw new Error('Столбец не найден');
-      const normalizedTitle = this.assertColumnTitle(title, id);
+      const normalizedTitle = this.assertColumnTitle(title, boardId, id);
       const updated: BoardColumn = { ...columns[index], title: normalizedTitle };
       const next = [...columns];
       next[index] = updated;
-      this.writeColumns(next);
+      this.writeBoardColumns(boardId, next);
       return updated;
     },
 
@@ -1829,20 +1974,24 @@ export class LocalStorageApi implements TaskApi {
       if (!isValidColumnColorValue(color)) {
         throw new Error('Некорректный цвет столбца');
       }
-      const columns = this.readColumns();
+      const map = this.readColumnsByBoard();
+      const boardId = Object.keys(map).find((key) => map[key].some((column) => column.id === id));
+      if (boardId === undefined) throw new Error('Столбец не найден');
+      const columns = this.readBoardColumns(boardId);
       const index = columns.findIndex((c) => c.id === id);
       if (index === -1) throw new Error('Столбец не найден');
       const updated: BoardColumn = { ...columns[index], color: normalizeColumnColor(color) };
       const next = [...columns];
       next[index] = updated;
-      this.writeColumns(next);
+      this.writeBoardColumns(boardId, next);
       return updated;
     },
 
-    /** Переписывает position по порядку orderedIds (0..n-1), зеркалит SQLite-репозиторий. */
-    reorder: async (orderedIds: string[]): Promise<BoardColumn[]> => {
-      const columns = this.readColumns();
+    /** Переписывает position столбцов ДОСКИ по порядку orderedIds (0..n-1), зеркалит SQLite-репозиторий. */
+    reorder: async (boardId: string, orderedIds: string[]): Promise<BoardColumn[]> => {
+      const columns = this.readBoardColumns(boardId);
       // Валидация зеркалит main-процесс: набор id обязан совпадать
+      // со столбцами этой доски (чужой id — ошибка)
       assertReorderIds(orderedIds, columns);
       const positionById = new Map<string, number>(
         orderedIds.map((id, index) => [id, index] as [string, number]),
@@ -1853,18 +2002,22 @@ export class LocalStorageApi implements TaskApi {
           position: positionById.get(column.id) ?? column.position,
         }))
         .sort((a, b) => a.position - b.position);
-      this.writeColumns(sorted);
+      this.writeBoardColumns(boardId, sorted);
       return sorted;
     },
 
     remove: async (id: string, moveToColumnId?: string): Promise<void> => {
-      const columns = this.readColumns();
+      const map = this.readColumnsByBoard();
+      const boardId = Object.keys(map).find((key) => map[key].some((column) => column.id === id));
+      if (boardId === undefined) throw new Error('Столбец не найден');
+      const columns = this.readBoardColumns(boardId);
       const target = columns.find((c) => c.id === id);
       if (!target) throw new Error('Столбец не найден');
       // Done — семантический «выполнено», его удалять нельзя
       if (target.id === 'done' || target.isDone) {
         throw new Error('Столбец Done удалить нельзя');
       }
+      // «Последний столбец» — в пределах ДОСКИ (v1.42.0)
       if (columns.length <= 1) {
         throw new Error('Нельзя удалить последний столбец');
       }
@@ -1878,6 +2031,7 @@ export class LocalStorageApi implements TaskApi {
         if (moveToColumnId === id) {
           throw new Error('Нельзя переносить задачи в удаляемый столбец');
         }
+        // v1.42.0: перенос только в столбец ТОЙ ЖЕ доски
         if (!columns.some((c) => c.id === moveToColumnId)) {
           throw new Error('Столбец для переноса не найден');
         }
@@ -1889,7 +2043,10 @@ export class LocalStorageApi implements TaskApi {
           tasks.map((t) => (t.columnId === id ? { ...t, columnId: moveToColumnId } : t)),
         );
       }
-      this.writeColumns(columns.filter((c) => c.id !== id));
+      this.writeBoardColumns(
+        boardId,
+        columns.filter((c) => c.id !== id),
+      );
     },
   };
 

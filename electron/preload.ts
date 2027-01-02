@@ -164,8 +164,7 @@ const api: TaskApi = {
   // Локальные файлы по пути (v1.39.0): путь из описания задачи →
   // данные для окна просмотра (видео/картинки/текст/pdf с диска)
   files: {
-    read: (path: string): Promise<LocalFileData | null> =>
-      ipcRenderer.invoke('files:read', path),
+    read: (path: string): Promise<LocalFileData | null> => ipcRenderer.invoke('files:read', path),
   },
 
   // Экспорт задач/досок в zip-архив (v1.25.0): диалог сохранения в main
@@ -179,18 +178,19 @@ const api: TaskApi = {
   },
 
   columns: {
-    list: (): Promise<BoardColumn[]> => ipcRenderer.invoke('columns:list'),
-    create: (input: ColumnInput): Promise<BoardColumn> =>
-      ipcRenderer.invoke('columns:create', input),
+    list: (boardId: string): Promise<BoardColumn[]> =>
+      ipcRenderer.invoke('columns:list', { boardId }),
+    create: (boardId: string, input: ColumnInput): Promise<BoardColumn> =>
+      ipcRenderer.invoke('columns:create', { boardId, input }),
     rename: (id: string, title: string): Promise<BoardColumn> =>
       ipcRenderer.invoke('columns:rename', { id, title }),
     // смена цвета существующего столбца (меню «⋮» → секция «Цвет»):
     // именованный пресет либо кастомный `#rrggbb`
     setColor: (id: string, color: ColumnColorValue): Promise<BoardColumn> =>
       ipcRenderer.invoke('columns:set-color', { id, color }),
-    // порядок id = новый порядок столбцов (position 0..n-1)
-    reorder: (orderedIds: string[]): Promise<BoardColumn[]> =>
-      ipcRenderer.invoke('columns:reorder', orderedIds),
+    // порядок id = новый порядок столбцов ДОСКИ (position 0..n-1)
+    reorder: (boardId: string, orderedIds: string[]): Promise<BoardColumn[]> =>
+      ipcRenderer.invoke('columns:reorder', { boardId, orderedIds }),
     remove: (id: string, moveToColumnId?: string): Promise<void> =>
       ipcRenderer.invoke('columns:delete', { id, moveToColumnId }),
   },

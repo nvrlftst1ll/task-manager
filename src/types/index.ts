@@ -48,13 +48,7 @@ export type ThemeMode = 'light' | 'dark' | 'system';
  * переменных — селектором [data-profile='...'] в global.css.
  */
 export type ColorProfile =
-  | 'default'
-  | 'graphite'
-  | 'forest'
-  | 'ocean'
-  | 'glacier'
-  | 'sandstone'
-  | 'rosegold';
+  'default' | 'graphite' | 'forest' | 'ocean' | 'glacier' | 'sandstone' | 'rosegold';
 
 /**
  * Цвета пользовательской темы: шесть обязательных поверхностей,
@@ -293,8 +287,7 @@ export const FONT_FAMILIES: readonly FontFamily[] = [
 
 /** CSS-стеки семейств: каждое с явным фолбэком на системное (шрифт может быть не установлен — рендер не ломается). */
 export const FONT_STACKS: Record<FontFamily, string> = {
-  system:
-    "'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif",
+  system: "'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif",
   segoe: "'Segoe UI', 'Segoe UI Variable', system-ui, sans-serif",
   roboto: "Roboto, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif",
   inter: "Inter, 'Segoe UI', system-ui, sans-serif",
@@ -572,14 +565,7 @@ export type MenuAction =
 export type TrashRetention = 'off' | '7d' | '14d' | '30d' | '6m' | '12m';
 
 /** Разрешённые значения срока хранения (порядок — как в настройках). */
-export const TRASH_RETENTIONS: readonly TrashRetention[] = [
-  'off',
-  '7d',
-  '14d',
-  '30d',
-  '6m',
-  '12m',
-];
+export const TRASH_RETENTIONS: readonly TrashRetention[] = ['off', '7d', '14d', '30d', '6m', '12m'];
 
 /** Дефолтный срок хранения — 30 дней (запрос пользователя). */
 export const DEFAULT_TRASH_RETENTION: TrashRetention = '30d';
@@ -884,8 +870,15 @@ export interface TaskApi {
     }): Promise<string | null>;
   };
   columns: {
-    list(): Promise<BoardColumn[]>;
-    create(input: ColumnInput): Promise<BoardColumn>;
+    /**
+     * Столбцы КОНКРЕТНОЙ доски (v1.42.0): у каждой доски свой
+     * набор — создание/переименование/порядок одной доски не
+     * трогают другие. Доски без столбцов не бывает: создаётся
+     * доска — сеются дефолтные столбцы.
+     */
+    list(boardId: string): Promise<BoardColumn[]>;
+    /** Создаёт столбец на доске (заголовок уникален в её пределах). */
+    create(boardId: string, input: ColumnInput): Promise<BoardColumn>;
     rename(id: string, title: string): Promise<BoardColumn>;
     /**
      * Меняет цвет СУЩЕСТВУЮЩЕГО столбца (палитра COLUMN_COLORS или
@@ -895,12 +888,12 @@ export interface TaskApi {
      */
     setColor(id: string, color: ColumnColorValue): Promise<BoardColumn>;
     /**
-     * Пересчитывает position всех столбцов по порядку orderedIds
+     * Пересчитывает position столбцов ДОСКИ по порядку orderedIds
      * (0..n-1) в одной транзакции. Набор id обязан точно совпадать
-     * с набором существующих столбцов (пропуск/лишний id — ошибка).
+     * с набором столбцов этой доски (пропуск/лишний id — ошибка).
      * Возвращает столбцы, отсортированные по новому position.
      */
-    reorder(orderedIds: string[]): Promise<BoardColumn[]>;
+    reorder(boardId: string, orderedIds: string[]): Promise<BoardColumn[]>;
     /**
      * Удаляет столбец. Если в нём есть задачи, обязательно передать
      * moveToColumnId — задачи транзакционно переедут туда.
