@@ -1731,7 +1731,8 @@ test('встроенная тёмная тема v1.40.0: нейтральная
   expect(darkVars.accentContrast).toBe('#333');
   expect(darkVars.titlebar).toBe('#2e2e2e');
   expect(darkVars.toastBg).toBe('#191919');
-  expect(darkVars.overlay).toBe('#ffffff73'); // 0.45 → 0x73
+  // Вуаль модалок — чёрная (v1.41.0): белая «засвечивала» фон
+  expect(darkVars.overlay).toBe('#00000073'); // 0.45 → 0x73
 
   // Столбец доски реально полупрозрачный (эффект 60% из темы
   // пользователя), модалка — #191919, а не панель

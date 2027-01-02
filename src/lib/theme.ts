@@ -144,7 +144,8 @@ export interface CustomThemeExtras {
 /**
  * Вычисляет CSS-переменные пользовательской темы: шесть настроенных
  * поверхностей плюс производные (границы, вторичный текст, акцент,
- * оверлей, шапка) — смешением с цветом шрифта/фона, чтобы палитра
+ * оверлей (режимно: светлую базу затемняют чернила шрифта, тёмную —
+ * чёрная вуаль), шапка) — смешением с цветом шрифта/фона, чтобы палитра
  * оставалась согласованной при любом выборе. Акцент монохромный —
  * цвет шрифта (как у профиля «Графит»): в базовой палитре проекта
  * нет обязательного акцента, а произвольный цвет подтекста мог бы
@@ -253,8 +254,16 @@ export function customThemeCssVars(
     // #fff на светлом акценте делал надпись FAB невидимой)
     'accent-contrast': isDarkColor(font) ? '#ffffff' : mixHex(font, '#000000', 0.8),
     'titlebar-bg': colors.titleBar ?? mixHex(appBg, font, dark ? 0.1 : 0.04),
-    // Оверлей: полупрозрачный цвет шрифта
-    overlay: withAlpha(font, 0.45),
+    // Оверлей-вуаль модалок: должен ЗАТЕМНЯТЬ фон за окном, а не
+    // светлить. В светлой базе цвет шрифта — тёмные чернила, вуаль
+    // с ними работает (как в :root). Но в тёмных темах шрифт белый,
+    // и прежняя формула withAlpha(шрифт) красила подложку БЕЛЫМ
+    // 45% — «засвеченный блюр»: фон за модалкой светлел до серого
+    // (находка пользователя, v1.41.0: «блюр не должен быть таким
+    // светлым, а должен просто размывать не засвечивая»). В тёмной
+    // базе вуаль всегда чёрная — затемняет и не трогает цветовой
+    // тон фона
+    overlay: withAlpha(dark ? '#000000' : font, 0.45),
     // v1.22.0 — слоты тонкой настройки («Авто» = производная)
     'btn-bg': btnBg,
     'task-detail-bg': taskDetailBg,
@@ -291,7 +300,11 @@ function buildSurfaceValue(
 }
 
 /** Линейный градиент поверхности либо 'none'; альфа применяется к обоим стопам. */
-function buildSurfaceGradient(base: string, opacity: number, gradient: SurfaceGradient | null): string {
+function buildSurfaceGradient(
+  base: string,
+  opacity: number,
+  gradient: SurfaceGradient | null,
+): string {
   if (gradient === null) return 'none';
   return `linear-gradient(${gradient.angle}deg, ${withAlpha(base, opacity)}, ${withAlpha(gradient.to, opacity)})`;
 }

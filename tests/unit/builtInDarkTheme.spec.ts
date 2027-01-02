@@ -59,7 +59,7 @@ const DARK_CSS_LITERALS: Record<string, string> = {
   'accent-soft': '#333333',
   'accent-contrast': '#333333',
   'titlebar-bg': '#2e2e2e',
-  overlay: 'rgba(255, 255, 255, 0.45)',
+  overlay: 'rgba(0, 0, 0, 0.45)',
   'sidebar-bg': '#212121',
   'sidebar-surface': '#212121',
   'btn-bg': '#212121',

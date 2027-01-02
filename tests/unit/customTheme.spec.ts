@@ -10,11 +10,7 @@
 // значения и их нормализация на границе API.
 // ============================================================
 import { describe, expect, it } from 'vitest';
-import {
-  CUSTOM_THEME_COLOR_KEYS,
-  type CustomTheme,
-  type CustomThemeColors,
-} from '../../src/types';
+import { CUSTOM_THEME_COLOR_KEYS, type CustomTheme, type CustomThemeColors } from '../../src/types';
 import {
   CUSTOM_THEME_VARS,
   customThemeBaseMode,
@@ -126,6 +122,20 @@ describe('customThemeCssVars — CSS-переменные темы', () => {
     // монохромный акцент — цвет шрифта (как у «Графита»)
     expect(vars['accent']).toBe(LIGHT_COLORS.font);
     expect(vars['overlay']).toBe('rgba(15, 23, 42, 0.45)');
+  });
+
+  it('оверлей затемняет в обеих базах: тёмная — чёрная вуаль (v1.41.0)', () => {
+    // Светлая база: чернила шрифта затемняют (прежнее поведение)
+    const light = customThemeCssVars(LIGHT_COLORS, 'light');
+    expect(light['overlay']).toBe('rgba(15, 23, 42, 0.45)');
+    // Тёмная база: шрифт белый — прежде вуаль получалась БЕЛОЙ и
+    // «засвечивала» фон за модалкой до серого (задача v1.41.0);
+    // теперь вуаль чёрная при любом цвете шрифта
+    const dark = customThemeCssVars(DARK_COLORS, 'dark');
+    expect(dark['overlay']).toBe('rgba(0, 0, 0, 0.45)');
+    // Авто-режим (по яркости фона) выбирает то же направление
+    const darkAuto = customThemeCssVars(DARK_COLORS);
+    expect(darkAuto['overlay']).toBe('rgba(0, 0, 0, 0.45)');
   });
 
   it('направление accent-strong зависит от базового режима', () => {
@@ -314,9 +324,15 @@ describe('assertCustomThemeInput — опциональные слоты v1.22.0
   });
 
   it('мусорное значение слота отклоняется', () => {
-    expect(() => assertCustomThemeInput({ ...valid, colors: { ...LIGHT_COLORS, buttons: 'nope' } })).toThrow();
-    expect(() => assertCustomThemeInput({ ...valid, colors: { ...LIGHT_COLORS, toast: 42 } })).toThrow();
-    expect(() => assertCustomThemeInput({ ...valid, colors: { ...LIGHT_COLORS, cardOutline: [] } })).toThrow();
+    expect(() =>
+      assertCustomThemeInput({ ...valid, colors: { ...LIGHT_COLORS, buttons: 'nope' } }),
+    ).toThrow();
+    expect(() =>
+      assertCustomThemeInput({ ...valid, colors: { ...LIGHT_COLORS, toast: 42 } }),
+    ).toThrow();
+    expect(() =>
+      assertCustomThemeInput({ ...valid, colors: { ...LIGHT_COLORS, cardOutline: [] } }),
+    ).toThrow();
   });
 });
 
@@ -354,7 +370,9 @@ describe('customThemeCssVars — эффекты фона приложения v1
       appBgGradient: { to: '#dde6ed', angle: 135 },
       appBgEffects: { opacity: 40, blur: 0 },
     });
-    expect(vars['bg-gradient']).toBe('linear-gradient(135deg, rgba(241, 245, 249, 0.4), rgba(221, 230, 237, 0.4))');
+    expect(vars['bg-gradient']).toBe(
+      'linear-gradient(135deg, rgba(241, 245, 249, 0.4), rgba(221, 230, 237, 0.4))',
+    );
     // размытие 0 — выключено
     expect(vars['bg-blur']).toBe('none');
   });

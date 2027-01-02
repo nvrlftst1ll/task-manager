@@ -111,12 +111,16 @@ try {
     contrast: '#333',
     titlebar: '#2e2e2e',
     toast: '#191919',
-    overlay: '#ffffff73',
+    overlay: '#00000073',
   };
   const mismatches = Object.entries(expected)
     .filter(([key, value]) => vars[key] !== value)
     .map(([key, value]) => `${key}: ${vars[key]} ≠ ${value}`);
-  report('1а. палитра «настоящей» тёмной на <html> (15 переменных)', mismatches.length === 0, mismatches.join('; ') || 'все совпали');
+  report(
+    '1а. палитра «настоящей» тёмной на <html> (15 переменных)',
+    mismatches.length === 0,
+    mismatches.join('; ') || 'все совпали',
+  );
   report('1б. data-theme=dark без профиля', vars.themeAttr === 'dark' && vars.profileAttr === null);
 
   // 2. Реальные элементы: полупрозрачный столбец, модалка, тост
@@ -124,7 +128,11 @@ try {
     .locator('.board-col')
     .first()
     .evaluate((el) => getComputedStyle(el).backgroundColor);
-  report('2а. столбец полупрозрачный rgba(59, 59, 59, 0.6)', columnBg === 'rgba(59, 59, 59, 0.6)', columnBg);
+  report(
+    '2а. столбец полупрозрачный rgba(59, 59, 59, 0.6)',
+    columnBg === 'rgba(59, 59, 59, 0.6)',
+    columnBg,
+  );
 
   await window.keyboard.press('Control+n');
   const form = window.getByRole('dialog', { name: 'Новая задача' });
@@ -161,7 +169,11 @@ try {
     forest.modal === forest.panel && forest.modal !== '#191919',
     `modal=${forest.modal}, panel=${forest.panel}`,
   );
-  report('3б. лес: column-surface не унаследован', !forest.surface.includes('59, 59, 59') && forest.surface !== '#3b3b3b99', forest.surface);
+  report(
+    '3б. лес: column-surface не унаследован',
+    !forest.surface.includes('59, 59, 59') && forest.surface !== '#3b3b3b99',
+    forest.surface,
+  );
 
   await dialog.getByRole('radio', { name: 'Океан' }).click();
   await window.waitForTimeout(300);
@@ -207,8 +219,16 @@ try {
   const allHexes = [...baseHexes, ...bgHexes, ...colHexes];
   const need = ['#212121', '#ffffff', '#191919', '#2c2c2c', '#171717', '#3b3b3b'];
   const missing = need.filter((hex) => !allHexes.includes(hex));
-  report('4а. клон несёт шесть цветов тёмной темы', missing.length === 0, `нет: ${missing.join(', ') || '—'}; снято: ${allHexes.join(', ')}`);
-  report('4б. клон несёт эффект столбцов 60%', colEffectsText.includes('60%'), colEffectsText.match(/\d+%/g)?.join(',') ?? colEffectsText.slice(0, 60));
+  report(
+    '4а. клон несёт шесть цветов тёмной темы',
+    missing.length === 0,
+    `нет: ${missing.join(', ') || '—'}; снято: ${allHexes.join(', ')}`,
+  );
+  report(
+    '4б. клон несёт эффект столбцов 60%',
+    colEffectsText.includes('60%'),
+    colEffectsText.match(/\d+%/g)?.join(',') ?? colEffectsText.slice(0, 60),
+  );
   await window.keyboard.press('Escape');
   await editor.waitFor({ state: 'detached', timeout: 5000 });
 

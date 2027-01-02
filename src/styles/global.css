@@ -690,7 +690,9 @@
   --shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
   --shadow-lg: 0 10px 30px rgba(0, 0, 0, 0.55);
   --titlebar-bg: #2e2e2e; /* фон + шрифт 10% */
-  --overlay: rgba(255, 255, 255, 0.45); /* withAlpha(шрифт, 0.45) */
+  /* Вуаль модалок: чёрная — затемняет (v1.41.0). Прежняя белая
+   * (withAlpha шрифта 45%) «засвечивала» фон за окном до серого */
+  --overlay: rgba(0, 0, 0, 0.45);
   /* Палитра столбцов: в тёмной теме чуть светлее для контраста */
   --col-rose: #f43f5e;
   --col-teal: #14b8a6;
@@ -3224,7 +3226,10 @@ html.window-rounded body::after {
   place-items: center;
   padding: var(--space-10);
   background: var(--overlay);
-  backdrop-filter: blur(2px);
+  /* v1.41.0: 4px — при вуали 45% прежние 2px были неразличимы
+   * (на скриншоте задачи пользователя блюр не читался вовсе);
+   * размывание должно ощущаться, «просто размывать не засвечивая» */
+  backdrop-filter: blur(4px);
   animation: overlay-in 0.15s ease-out;
 }
 
